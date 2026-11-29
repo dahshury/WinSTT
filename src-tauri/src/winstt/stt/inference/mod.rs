@@ -9,7 +9,7 @@ mod replay;
 mod worker;
 
 use std::io::{self, BufReader, BufWriter, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak, mpsc};
@@ -280,31 +280,54 @@ impl Drop for Session {
 }
 
 fn worker_executable() -> io::Result<PathBuf> {
-    let current = std::env::current_exe()?;
+    resolve_worker_executable(&std::env::current_exe()?, Path::is_file)
+}
+
+/// The application binary that serves `WORKER_FLAG`, given the running executable.
+///
+/// Installed and portable apps relaunch themselves (their owner may rename them). Cargo test
+/// harnesses and examples must launch the `winstt` entry point beside them instead, never
+/// themselves. They live in `<profile>/deps/` or `<profile>/examples/` on Cargo's classic layout
+/// and in `<profile>/build/<package>/<hash>/out/` on its newer build-dir layout (Rust 1.100+),
+/// while `winstt` itself is always uplifted to `<profile>/`.
+fn resolve_worker_executable(
+    current: &Path,
+    is_file: impl Fn(&Path) -> bool,
+) -> io::Result<PathBuf> {
     let name = current
         .file_stem()
         .and_then(|name| name.to_str())
         .unwrap_or_default();
-    let harness_directory = current
-        .parent()
-        .and_then(|path| path.file_name())
-        .is_some_and(|directory| directory == "deps" || directory == "examples");
-    if name.eq_ignore_ascii_case("winstt") || !harness_directory {
-        // Installed and portable applications may be renamed by their owner.
-        return Ok(current);
+    if name.eq_ignore_ascii_case("winstt") {
+        return Ok(current.to_path_buf());
     }
-    // Test harnesses and standalone examples live under deps/ or examples/. They
-    // must launch the application entry point, never recursively launch themselves.
-    let directory = current
-        .parent()
-        .and_then(|path| path.parent())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "cannot locate inference worker"))?;
-    let candidate = directory.join(if cfg!(windows) {
+    fn dir_name(path: &Path) -> &str {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("")
+    }
+    let Some(parent) = current.parent() else {
+        return Ok(current.to_path_buf());
+    };
+    let profile = match dir_name(parent) {
+        "deps" | "examples" => parent.parent(),
+        // <profile>/build/<package>/<hash>/out/<exe>
+        "out" => parent
+            .ancestors()
+            .nth(3)
+            .filter(|build| dir_name(build) == "build")
+            .and_then(Path::parent),
+        _ => None,
+    };
+    let Some(profile) = profile else {
+        return Ok(current.to_path_buf());
+    };
+    let candidate = profile.join(if cfg!(windows) {
         "winstt.exe"
     } else {
         "winstt"
     });
-    if candidate.is_file() {
+    if is_file(&candidate) {
         Ok(candidate)
     } else {
         Err(io::Error::new(
@@ -556,5 +579,59 @@ impl Transcriber for RemoteTranscriber {
     fn shutdown(&mut self) {
         self.session.take();
         self.replay.clear();
+    }
+}
+
+#[cfg(test)]
+mod worker_executable_tests {
+    use super::resolve_worker_executable;
+    use std::path::{Path, PathBuf};
+
+    fn exe(name: &str) -> String {
+        if cfg!(windows) {
+            format!("{name}.exe")
+        } else {
+            name.to_string()
+        }
+    }
+
+    fn resolve(current: &Path, existing: &[PathBuf]) -> std::io::Result<PathBuf> {
+        resolve_worker_executable(current, |path| existing.iter().any(|e| e == path))
+    }
+
+    #[test]
+    fn the_application_and_renamed_installs_launch_themselves() {
+        let app = Path::new("install").join(exe("winstt"));
+        assert_eq!(resolve(&app, &[]).unwrap(), app);
+        let renamed = Path::new("install").join(exe("MyDictation"));
+        assert_eq!(resolve(&renamed, &[]).unwrap(), renamed);
+        // An install that merely sits in a folder named like a Cargo dir is not a harness.
+        let odd = Path::new("C:/build/out").join(exe("MyDictation"));
+        assert_eq!(resolve(&odd, &[]).unwrap(), odd);
+    }
+
+    #[test]
+    fn classic_layout_harnesses_launch_the_profile_binary() {
+        let profile = Path::new("target").join("debug");
+        let app = profile.join(exe("winstt"));
+        for dir in ["deps", "examples"] {
+            let harness = profile.join(dir).join(exe("inference_worker-0123"));
+            assert_eq!(resolve(&harness, std::slice::from_ref(&app)).unwrap(), app);
+        }
+    }
+
+    #[test]
+    fn build_dir_layout_harnesses_launch_the_profile_binary() {
+        let profile = Path::new("target").join("debug");
+        let app = profile.join(exe("winstt"));
+        let harness = profile
+            .join("build")
+            .join("winstt")
+            .join("857ad4d0110b4532")
+            .join("out")
+            .join(exe("inference_worker-857ad4d0110b4532"));
+        assert_eq!(resolve(&harness, std::slice::from_ref(&app)).unwrap(), app);
+        // Never fall back to relaunching the harness itself.
+        assert!(resolve(&harness, &[]).is_err());
     }
 }

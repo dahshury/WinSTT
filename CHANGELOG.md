@@ -30,6 +30,7 @@ Changes since `v0.1.3-beta.2`. Curated notes: [`docs/releases/0.1.3-beta.3.md`](
 
 - Fixed Windows builds on Rust 1.100, whose Cargo build-directory layout made `ort-sys` copy `DirectML.dll` into folders a fresh build never creates. `tauri-build.ps1`, `tauri-dev.ps1`, and Rust CI now create them and pick the DLL up from either layout.
 - Fixed Rust 1.100 Clippy lints and Linux/macOS-only leftovers from the command cleanup.
+- Fixed isolated inference from Cargo test harnesses on Rust 1.100, where test binaries move to `<profile>/build/<package>/<hash>/out/` and the worker launched the harness itself instead of the `winstt` binary.
 - Fixed the tone resampler dropping the end of its input, NaN speech speeds from invalid input, and the Shortcuts-tab reveal flash rendering behind its row.
 
 ### Security
