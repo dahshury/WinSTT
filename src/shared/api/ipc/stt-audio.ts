@@ -3,13 +3,18 @@ import {
 	commands,
 	type MicrophoneLevelMonitorTarget,
 	type ModeTransitionPayload,
-	type Result,
 } from "@/bindings";
 import { decodeSettingsPayload } from "@/shared/config/settings-codec";
 import { hasTauriRuntime } from "@/shared/lib/tauri-runtime";
 import { NATIVE_EVENTS as IPC } from "../native-events";
 import { callPlugin, windowOp } from "../adapter/plugins";
-import { commandOrDefault, on, onCast, onTyped } from "../native-boundary";
+import {
+	commandOrDefault,
+	on,
+	onCast,
+	onTyped,
+	unwrapResult,
+} from "../native-boundary";
 import type {
 	AllowedMethod,
 	AllowedParameter,
@@ -31,13 +36,6 @@ export interface SettingsPatchAck extends SettingsSnapshotPayload {
 }
 
 let lastKnownSettingsSnapshot: SettingsSnapshotPayload | null = null;
-
-function unwrapResult<T, E>(result: Result<T, E>): T {
-	if (result.status === "ok") {
-		return result.data;
-	}
-	throw result.error;
-}
 
 interface AudioDevicesChangedPayload {
 	devices: AudioDevice[];
@@ -81,24 +79,25 @@ export interface ContextAppEntry {
 
 // STT commands
 export const sttSetParameter = (parameter: AllowedParameter, value: unknown) =>
-	void commands.winsttSetParameter(parameter, value as never);
+	void commands.sttSetParameter(parameter, value as never);
 
 export const sttGetParameter = (parameter: AllowedParameter) =>
 	commandOrDefault(
-		"winstt_get_parameter",
-		() => commands.winsttGetParameter(parameter),
+		"stt_get_parameter",
+		() => commands.sttGetParameter(parameter),
 		null,
 	);
 
 export const sttCallMethod = (method: AllowedMethod, args?: unknown[]) =>
-	void commands.winsttCallMethod(method, (args as never[] | undefined) ?? null);
+	void commands.sttCallMethod(method, (args as never[] | undefined) ?? null);
 
 /**
  * Cancel the in-flight dictation session — discards the recording, aborts any
  * running LLM cleanup, and hides the overlay. Mirrors what Escape does; used
  * by the X button on the overlay pill.
  */
-export const sttAbortOperation = () => void commands.cancelCurrentOperation();
+export const sttAbortOperation = () =>
+	void commands.sttCancelCurrentOperation();
 
 /**
  * Subscribe to the "user-initiated cancel just landed" event broadcast by
@@ -131,9 +130,6 @@ export const hotkeyStartRecording = () =>
 export const hotkeyStopRecording = () => void commands.hotkeyStopRecording();
 
 // System
-export const autostartSet = (enabled: boolean) => {
-	void callPlugin("autostart:set", { enabled });
-};
 export const autostartGet = () =>
 	commandOrDefault(
 		"autostart_get",
@@ -142,14 +138,14 @@ export const autostartGet = () =>
 	);
 export const audioGetDevices = () =>
 	commandOrDefault(
-		"get_audio_devices",
-		async () => (await commands.getAudioDevices()) as AudioDevice[],
+		"audio_list_input_devices",
+		async () => (await commands.audioListInputDevices()) as AudioDevice[],
 		[],
 	);
 export const audioRefreshDevices = () =>
 	commandOrDefault(
-		"refresh_audio_devices",
-		async () => (await commands.refreshAudioDevices()) as AudioDevice[],
+		"audio_refresh_input_devices",
+		async () => (await commands.audioRefreshInputDevices()) as AudioDevice[],
 		[],
 	);
 export const onAudioDevicesChanged = (cb: (devices: AudioDevice[]) => void) =>
@@ -162,8 +158,9 @@ export const onAudioDeviceChangeDetected = (cb: () => void) =>
 	on(IPC.AUDIO_DEVICECHANGE_DETECTED, () => cb());
 export const audioGetOutputDevices = () =>
 	commandOrDefault(
-		"get_audio_output_devices",
-		async () => (await commands.getAudioOutputDevices()) as AudioOutputDevice[],
+		"audio_list_output_devices",
+		async () =>
+			(await commands.audioListOutputDevices()) as AudioOutputDevice[],
 		[],
 	);
 export const audioSetSelectedOutputDevice = async (
@@ -172,13 +169,13 @@ export const audioSetSelectedOutputDevice = async (
 	if (!hasTauriRuntime()) {
 		return;
 	}
-	unwrapResult(await commands.setSelectedOutputDevice(deviceName));
+	unwrapResult(await commands.audioSetOutputDevice(deviceName));
 };
 export const audioRefreshOutputDevices = () =>
 	commandOrDefault(
-		"refresh_audio_output_devices",
+		"audio_refresh_output_devices",
 		async () =>
-			(await commands.refreshAudioOutputDevices()) as AudioOutputDevice[],
+			(await commands.audioRefreshOutputDevices()) as AudioOutputDevice[],
 		[],
 	);
 export const onAudioOutputDevicesChanged = (
@@ -193,14 +190,14 @@ export const startMicrophoneLevelMonitor = (
 	targets: MicrophoneLevelMonitorTarget[],
 ) =>
 	commandOrDefault(
-		"start_microphone_level_monitor",
-		() => commands.startMicrophoneLevelMonitor(targets),
+		"audio_start_level_monitor",
+		() => commands.audioStartLevelMonitor(targets),
 		undefined,
 	);
 export const stopMicrophoneLevelMonitor = () =>
 	commandOrDefault(
-		"stop_microphone_level_monitor",
-		() => commands.stopMicrophoneLevelMonitor(),
+		"audio_stop_level_monitor",
+		() => commands.audioStopLevelMonitor(),
 		undefined,
 	);
 export const onMicrophoneLevels = (
@@ -208,8 +205,8 @@ export const onMicrophoneLevels = (
 ) => onCast<MicrophoneLevelsPayload>(IPC.AUDIO_MICROPHONE_LEVELS, cb);
 export const gpuGetInfo = () =>
 	commandOrDefault(
-		"gpu_get_info",
-		async () => (await commands.gpuGetInfo()) as GpuInfo[],
+		"gpu_info",
+		async () => (await commands.gpuInfo()) as GpuInfo[],
 		[],
 	);
 export const getSystemLocale = () =>
@@ -244,7 +241,7 @@ export const settingsSave = (settings: Partial<AppSettings>) =>
  * "last saved" baseline ONLY on confirmed success and keep the section dirty
  * (retry) on failure — the fire-and-forget `settingsSave` above swallowed
  * rejections, letting a section read "clean" after a rejected write and never
- * be re-sent. The backend's fallible `winstt_patch_settings` command surfaces a
+ * be re-sent. The backend's fallible `settings_patch` command surfaces a
  * `Result::Err` on failure, which `invoke` unwraps into a rejected promise.
  */
 export const settingsSaveAck = (
@@ -311,7 +308,7 @@ async function readDevSettingsResponse(
 
 async function loadSettingsSnapshot(): Promise<SettingsSnapshotPayload> {
 	if (!canUseDevSettingsBridge()) {
-		const snapshot = await commands.winsttGetSettingsSnapshot();
+		const snapshot = await commands.settingsSnapshot();
 		return {
 			revision: snapshot.revision,
 			settings: decodeSettingsPayload(snapshot.settings),
@@ -337,7 +334,7 @@ async function saveSettings(
 		(await loadSettingsSnapshot()).revision;
 	if (!canUseDevSettingsBridge()) {
 		const response = unwrapResult(
-			await commands.winsttPatchSettings({
+			await commands.settingsPatch({
 				baseRevision: base,
 				settings: settings as never,
 			}),
@@ -408,26 +405,25 @@ export interface RemoveDownloadedModelsResult {
 
 export const removeApplicationData = async (deleteOllamaModels: boolean) =>
 	(await unwrapResult(
-		await commands.removeApplicationData(deleteOllamaModels),
+		await commands.appDataRemoveAll(deleteOllamaModels),
 	)) as RemoveApplicationDataResult;
 
 export const removeDownloadedModels = async (deleteOllamaModels: boolean) =>
 	(await unwrapResult(
-		await commands.removeDownloadedModels(deleteOllamaModels),
+		await commands.appDataRemoveDownloadedModels(deleteOllamaModels),
 	)) as RemoveDownloadedModelsResult;
 
 // Connection status
 export const sttIsConnected = () => Promise.resolve(hasTauriRuntime());
 
-export const notifyRendererReady = () => commands.winsttEmitReady();
+export const notifyRendererReady = () => commands.appEmitReady();
 
 // Window controls
 export const windowMinimize = () => void windowOp("minimize", []);
-export const windowMaximize = () => void windowOp("maximize", []);
 export const windowClose = () => void windowOp("hide", []);
 export const windowOpenSettings = () => void trayWindowOpenSettings();
 export const windowCloseSelf = () =>
-	void runWindowCommand("close_self_window", () => commands.closeSelfWindow());
+	void runWindowCommand("window_close_self", () => commands.windowCloseSelf());
 
 function commandResultError(value: unknown): unknown | null {
 	if (
@@ -457,13 +453,13 @@ async function runWindowCommand(
 }
 
 export const trayWindowOpenSettings = () =>
-	runWindowCommand("open_window(settings)", () =>
-		commands.openWindow("settings", null, null, null, null, null, null, null),
+	runWindowCommand("window_open(settings)", () =>
+		commands.windowOpen("settings", null, null, null, null, null, null, null),
 	);
 
 export const windowOpenContextPlayground = () =>
-	runWindowCommand("open_window(context-playground)", () =>
-		commands.openWindow(
+	runWindowCommand("window_open(context-playground)", () =>
+		commands.windowOpen(
 			"context-playground",
 			null,
 			null,
@@ -476,12 +472,10 @@ export const windowOpenContextPlayground = () =>
 	);
 
 export const windowShowMain = () =>
-	runWindowCommand("show_main_window_command", () =>
-		commands.showMainWindowCommand(),
-	);
+	runWindowCommand("window_show_main", () => commands.windowShowMain());
 
 export const windowCloseNamed = (name: string) =>
-	runWindowCommand(`close_window(${name})`, () => commands.closeWindow(name));
+	runWindowCommand(`window_close(${name})`, () => commands.windowClose(name));
 
 /** Per-category on-disk footprint of WinSTT's application data, for the About
  *  tab's "what will I free?" preview. Read-only; resolves the `Result`. */
@@ -501,7 +495,7 @@ export const appDataUsage = async (): Promise<AppDataUsageEntry[]> => {
  *  category is handled by `commands.historyClear` instead. Resolves to the list
  *  of per-path failures (empty on full success). */
 export const removeAppDataCategory = async (key: string): Promise<string[]> => {
-	const result = await commands.removeAppDataCategory(key);
+	const result = await commands.appDataRemoveCategory(key);
 	if (result.status === "ok") {
 		return result.data;
 	}
@@ -521,8 +515,8 @@ export const footprintWindowOpen = (rect: {
 	width: number;
 	height: number;
 }) =>
-	runWindowCommand("open_window(model-footprint)", () =>
-		commands.openWindow(
+	runWindowCommand("window_open(model-footprint)", () =>
+		commands.windowOpen(
 			"model-footprint",
 			rect.x,
 			rect.y,
@@ -539,12 +533,12 @@ export const windowResizeNamed = (
 	width: number,
 	height: number,
 ) =>
-	runWindowCommand(`resize_window(${name})`, () =>
-		commands.resizeWindow(name, width, height),
+	runWindowCommand(`window_resize(${name})`, () =>
+		commands.windowResize(name, width, height),
 	);
 
 export const windowQuitApp = () =>
-	runWindowCommand("quit_app", () => commands.quitApp());
+	runWindowCommand("app_quit", () => commands.appQuit());
 
 export const contextPlaygroundSetLive = (enabled: boolean) =>
 	runWindowCommand(`context_playground_set_live(${enabled})`, () =>
@@ -574,7 +568,7 @@ function realtimeTextPayload(d: {
 
 // Event subscriptions
 export const onRealtimeText = (cb: (payload: RealtimeTextPayload) => void) =>
-	onTyped(IPC.STT_REALTIME_TEXT, realtimeTextPayload, cb);
+	onTyped(IPC.REALTIME_UPDATE, realtimeTextPayload, cb);
 
 export interface FullSentencePayload {
 	text: string;
@@ -682,16 +676,6 @@ export const recordingModeTransitionState = () =>
 		"recording_mode_transition_state",
 		commands.recordingModeTransitionState,
 		IDLE_MODE_TRANSITION,
-	);
-
-export const onHotkeyRecordingUpdate = (cb: (keys: string[]) => void) =>
-	onTyped(IPC.HOTKEY_RECORDING_UPDATE, (d: { keys: string[] }) => d.keys, cb);
-
-export const onHotkeyRecordingDone = (cb: (combo: string | null) => void) =>
-	onTyped(
-		IPC.HOTKEY_RECORDING_DONE,
-		(d: { combo: string | null }) => d.combo,
-		cb,
 	);
 
 export const onSettingsChanged = (cb: (settings: AppSettings) => void) =>

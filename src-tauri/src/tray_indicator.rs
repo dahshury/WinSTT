@@ -1,7 +1,7 @@
 use crate::winstt::commands::settings;
 use crate::winstt::settings_schema::{GeneralSettings, VisualizerAuraShape, VisualizerType};
 use crate::winstt::sync_ext::MutexExt;
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::thread;
@@ -198,7 +198,7 @@ impl PaintGate {
     }
 }
 
-static TRAY_INDICATOR: Lazy<TrayIndicator> = Lazy::new(|| TrayIndicator {
+static TRAY_INDICATOR: LazyLock<TrayIndicator> = LazyLock::new(|| TrayIndicator {
     state: Mutex::new(IndicatorState::default()),
     recording_frame_ready: Condvar::new(),
     paint_gate: PaintGate::new(),
@@ -1015,7 +1015,8 @@ const CIRCLE_B: ParsedPath = ParsedPath {
 const TOPOLOGY_KEYFRAMES: [ParsedPath; 5] =
     [CIRCLE_A, INFINITY_PATH, CIRCLE_B, INFINITY_PATH, CIRCLE_A];
 
-static TOPOLOGY_BBOX: Lazy<Bbox> = Lazy::new(|| compute_keyframes_bbox(&TOPOLOGY_KEYFRAMES));
+static TOPOLOGY_BBOX: LazyLock<Bbox> =
+    LazyLock::new(|| compute_keyframes_bbox(&TOPOLOGY_KEYFRAMES));
 
 fn ease_in_out_sine(t: f64) -> f64 {
     0.5 * (1.0 - (std::f64::consts::PI * t.clamp(0.0, 1.0)).cos())
@@ -1327,7 +1328,7 @@ mod lifecycle_tests {
         tray.terminal();
         tray.change_tray_icon_idle();
         assert_eq!(tray.view, IndicatorView::Idle);
-        // preview.rs confirm_paste / cancel_preview repaint idle again; still idle.
+        // preview.rs preview_confirm_paste / preview_cancel repaint idle again; still idle.
         tray.change_tray_icon_idle();
         assert_eq!(tray.view, IndicatorView::Idle);
     }
@@ -1335,7 +1336,7 @@ mod lifecycle_tests {
     #[test]
     fn listen_mode_stop_returns_to_idle() {
         let mut tray = TrayModel::new();
-        // listen.rs start_listen → recording_start; stop_listen_runtime →
+        // listen.rs listen_start → recording_start; stop_listen_runtime →
         // recording_stop (listen never emits transcription_start).
         tray.recording_start();
         assert_eq!(tray.view, IndicatorView::Recording);
@@ -1346,7 +1347,7 @@ mod lifecycle_tests {
     #[test]
     fn listen_mode_restart_is_idempotent_and_still_stops() {
         let mut tray = TrayModel::new();
-        // LoopbackManager::start is idempotent, but start_listen emits
+        // LoopbackManager::start is idempotent, but listen_start emits
         // recording_start on every Ok — so a second start must not need a second stop.
         tray.recording_start();
         tray.recording_start();

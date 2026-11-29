@@ -1,16 +1,28 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-// (afterEach/beforeEach are used by both the collectDroppedFiles and
-//  enqueueDroppedFiles describe blocks.)
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	mock,
+	spyOn,
+	test,
+} from "bun:test";
 import { render } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { commandCalls, mockCommand } from "@test/native";
+import { IntlProvider } from "@test/render";
+import * as dragDrop from "@/shared/api/adapter/drag-drop";
 import * as helpers from "../lib/audio-display-helpers";
 import { AudioDisplay } from "./AudioDisplay";
 
-const originalApi = window.nativeBridge;
-
 afterEach(() => {
-	window.nativeBridge = originalApi;
+	mock.restore();
 });
+
+/** `getFilePath` resolves a dropped DOM File through the path map Tauri's
+ *  drag-drop events populate (`fileToTauriPath`); stub that lookup. */
+function resolveDroppedPathsTo(resolve: (file: File) => string): void {
+	spyOn(dragDrop, "fileToTauriPath").mockImplementation(resolve);
+}
 
 function makeFile(name: string): File {
 	return new File(["x"], name, { type: "application/octet-stream" });
@@ -55,10 +67,7 @@ describe("AudioDisplay helpers — SUPPORTED_EXTENSIONS", () => {
 
 describe("AudioDisplay helpers — collectDroppedFiles", () => {
 	beforeEach(() => {
-		window.nativeBridge = {
-			...originalApi,
-			getPathForFile: (file: File) => `/tmp/${file.name}`,
-		};
+		resolveDroppedPathsTo((file) => `/tmp/${file.name}`);
 	});
 
 	test("keeps only supported extensions, preserving order", () => {
@@ -73,71 +82,16 @@ describe("AudioDisplay helpers — collectDroppedFiles", () => {
 	});
 
 	test("drops files whose native path can't be resolved", () => {
-		window.nativeBridge = { ...originalApi, getPathForFile: () => "" };
+		resolveDroppedPathsTo(() => "");
 		const result = helpers.collectDroppedFiles([makeFile("song.mp3")]);
 		expect(result).toEqual([]);
 	});
 });
 
 describe("AudioDisplay helpers — enqueueDroppedFiles", () => {
-	// `getFilePath` (inside collectDroppedFiles) reads
-	// the test harness's `window.nativeBridge.getPathForFile`, while
-	// `fileQueueEnqueue` calls the typed `commands.fileTranscribeEnqueue()` directly →
-	// `window.__TAURI_INTERNALS__.invoke("file_transcribe_enqueue")` — NOT
-	// `nativeBridge.invoke`.
-	//
-	// HOWEVER bun:test's `mock.module` is process-global and never torn down, so
-	// if the download-store suite (which mocks `@/shared/api/ipc-client`) ran
-	// earlier in the same process, this file gets the LEAKED behaviour-faithful
-	// fake whose `fileQueueEnqueue` routes through `nativeBridge.invoke` instead.
-	// To stay order-independent we observe BOTH seams with one shared counter and
-	// assert that an enqueue IPC was dispatched on whichever seam the live module
-	// actually uses.
-	type TauriInternals = {
-		invoke: (
-			cmd: string,
-			args?: unknown,
-			options?: unknown,
-		) => Promise<unknown>;
-		transformCallback: (
-			cb?: (payload: unknown) => void,
-			once?: boolean,
-		) => number;
-	};
-	function tauriInternals(): TauriInternals {
-		return (window as unknown as { __TAURI_INTERNALS__: TauriInternals })
-			.__TAURI_INTERNALS__;
-	}
-	let savedTauriInvoke: TauriInternals["invoke"];
-	let enqueueCalls: number;
-
 	beforeEach(() => {
-		enqueueCalls = 0;
-		savedTauriInvoke = tauriInternals().invoke;
-		// Real module → tauri internals seam.
-		tauriInternals().invoke = ((cmd: string) => {
-			if (cmd === "file_transcribe_enqueue") {
-				enqueueCalls += 1;
-				return Promise.resolve(["fq-1"]);
-			}
-			return Promise.resolve(undefined);
-		}) as unknown as TauriInternals["invoke"];
-		// Leaked-fake module → nativeBridge.invoke seam (IPC.FILE_QUEUE_ENQUEUE).
-		window.nativeBridge = {
-			...originalApi,
-			getPathForFile: (file: File) => `/tmp/${file.name}`,
-			invoke: ((channel: string) => {
-				if (channel === "file:queue-enqueue") {
-					enqueueCalls += 1;
-					return Promise.resolve(["fq-1"]);
-				}
-				return Promise.resolve(null);
-			}) as typeof window.nativeBridge.invoke,
-		};
-	});
-
-	afterEach(() => {
-		tauriInternals().invoke = savedTauriInvoke;
+		resolveDroppedPathsTo((file) => `/tmp/${file.name}`);
+		mockCommand("file_transcribe_enqueue", () => ["fq-1"]);
 	});
 
 	test("enqueues renderer-resolved dropped file paths", async () => {
@@ -146,13 +100,15 @@ describe("AudioDisplay helpers — enqueueDroppedFiles", () => {
 			makeFile("skip.txt"),
 		]);
 		expect(count).toBe(1);
-		expect(enqueueCalls).toBe(1);
+		expect(commandCalls("file_transcribe_enqueue")).toEqual([
+			[[{ fileName: "a.wav", filePath: "/tmp/a.wav" }]],
+		]);
 	});
 
 	test("returns 0 and does not enqueue when nothing is transcribable", async () => {
 		const count = await helpers.enqueueDroppedFiles([makeFile("doc.txt")]);
 		expect(count).toBe(0);
-		expect(enqueueCalls).toBe(0);
+		expect(commandCalls("file_transcribe_enqueue")).toEqual([]);
 	});
 });
 

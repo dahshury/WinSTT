@@ -1,11 +1,8 @@
-import { afterEach, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import { afterEach, test } from "bun:test";
 import fc from "fast-check";
 import type { ModelSwapKind } from "@/shared/api/ipc-client";
 
-// Install the faithful ipc-client fake so the swap-store init block doesn't blow up.
-mock.module("@/shared/api/ipc-client", () => ipcClientMock());
-
+// The swap-store init block subscribes through the preload's native harness.
 const { useModelSwapStore } = await import("./model-swap-store");
 
 const KINDS: ModelSwapKind[] = ["main", "realtime"];

@@ -1,8 +1,10 @@
 import { providerOf } from "@/entities/cloud-stt-provider";
-import { commands } from "@/bindings";
 import type { ModelStatesById as StatesById } from "@/entities/model-catalog";
 import type { useQuantActions } from "@/features/model-download";
-import type { FitAssessmentEntry } from "@/shared/api/ipc-client";
+import {
+	type FitAssessmentEntry,
+	windowCloseNamed,
+} from "@/shared/api/ipc-client";
 import type { OnnxQuantization } from "@/shared/config/defaults";
 import { isRecord } from "@/shared/lib/is-record";
 import { resolveEffectiveQuant } from "@/entities/model-catalog";
@@ -169,7 +171,7 @@ export function desiredSizeForMode(mode: DetachedModelPickerMode): {
 }
 
 export function close(): void {
-	void commands.closeWindow("model-picker");
+	void windowCloseNamed("model-picker");
 }
 
 export type QuantActions = ReturnType<typeof useQuantActions>;

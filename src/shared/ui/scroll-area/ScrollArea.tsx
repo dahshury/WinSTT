@@ -8,6 +8,7 @@ import type {
 	RefObject,
 } from "react";
 import { cn } from "@/shared/lib/cn";
+import { useTranslations } from "use-intl";
 
 export interface ScrollAreaProps extends ComponentPropsWithoutRef<"div"> {
 	children: ReactNode;
@@ -284,6 +285,7 @@ export function ScrollArea({
 	verticalOnly = false,
 	...rest
 }: ScrollAreaProps) {
+	const t = useTranslations("common");
 	const localViewportRef = useRef<HTMLDivElement>(null);
 	const rubberBandContentRef = useRef<HTMLDivElement>(null);
 	const isTouchPrimary = useTouchPrimary();
@@ -306,7 +308,7 @@ export function ScrollArea({
 
 		return (
 			<div
-				aria-roledescription="scroll area"
+				aria-roledescription={t("scrollArea")}
 				className={cn("relative overflow-hidden", className)}
 				data-slot="scroll-area"
 				role="group"

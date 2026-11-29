@@ -1,6 +1,11 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import { commands } from "@/bindings";
+import {
+	emitNativeEvent,
+	mockCommand,
+	mockCommandError,
+	nativeListenerCount,
+} from "@test/native";
 import { closeModelPicker, openModelPickerAtRect } from "./model-picker-window";
 import {
 	setModelPickerWindowOpen,
@@ -9,33 +14,14 @@ import {
 import { NATIVE_EVENTS } from "./native-events";
 
 const anchor = { x: 10, y: 20, width: 300, height: 40 };
-const originalBridge = window.nativeBridge;
-let restoreCommand: (() => void) | undefined;
 
 afterEach(() => {
 	act(() => setModelPickerWindowOpen(false));
-	restoreCommand?.();
-	restoreCommand = undefined;
-	window.nativeBridge = originalBridge;
 });
 
 describe("detached model picker hover state", () => {
 	test("suppresses hover immediately and restores it when the native picker closes", () => {
-		let closing: (() => void) | undefined;
-		window.nativeBridge = {
-			...originalBridge,
-			on: (channel, callback) => {
-				if (channel === NATIVE_EVENTS.MODEL_PICKER_CLOSING) {
-					closing = callback;
-				}
-				return () => undefined;
-			},
-		};
-		const command = spyOn(commands, "openWindow").mockResolvedValue({
-			status: "ok",
-			data: null,
-		});
-		restoreCommand = () => command.mockRestore();
+		const command = mockCommand("window_open", () => null);
 		const { result } = renderHook(useModelPickerWindowOpen);
 		act(() => openModelPickerAtRect(anchor, { pickerKind: "tts" }));
 		expect(result.current).toBe(true);
@@ -49,28 +35,24 @@ describe("detached model picker hover state", () => {
 			null,
 			null,
 		);
-		expect(closing).toBeDefined();
-		act(() => closing?.());
+		expect(
+			nativeListenerCount(NATIVE_EVENTS.MODEL_PICKER_CLOSING),
+		).toBeGreaterThan(0);
+		act(() => {
+			emitNativeEvent(NATIVE_EVENTS.MODEL_PICKER_CLOSING);
+		});
 		expect(result.current).toBe(false);
 	});
 
 	test("restores hover when opening the picker fails", async () => {
-		const command = spyOn(commands, "openWindow").mockResolvedValue({
-			status: "error",
-			error: "Window unavailable",
-		});
-		restoreCommand = () => command.mockRestore();
+		mockCommandError("window_open", "Window unavailable");
 		const { result } = renderHook(useModelPickerWindowOpen);
 		await act(async () => openModelPickerAtRect(anchor));
 		expect(result.current).toBe(false);
 	});
 
 	test("explicit close restores hover", () => {
-		const command = spyOn(commands, "closeWindow").mockResolvedValue({
-			status: "ok",
-			data: null,
-		});
-		restoreCommand = () => command.mockRestore();
+		mockCommand("window_close", () => null);
 		const { result } = renderHook(useModelPickerWindowOpen);
 		act(() => setModelPickerWindowOpen(true));
 		act(() => closeModelPicker());

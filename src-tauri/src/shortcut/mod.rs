@@ -3,19 +3,14 @@
 //! This module provides the app's keyboard shortcut interface on top of
 //! Tauri's global-shortcut plugin.
 
-mod accelerator_commands;
 mod handler;
 mod mode_cycle;
 mod modifier_combo;
 mod priority;
 mod ptt_release_watchdog;
-mod settings_commands;
 mod tauri_impl;
 #[cfg(target_os = "windows")]
 mod windows_accelerator;
-
-pub use accelerator_commands::*;
-pub use settings_commands::*;
 
 use log::{error, warn};
 use serde::Serialize;
@@ -31,7 +26,7 @@ static SKIP_POST_PROCESSING_SHORTCUT_REGISTERED: AtomicBool = AtomicBool::new(fa
 // Note: commands are accessed through their shortcut implementation module.
 
 pub fn init_shortcuts(app: &AppHandle) {
-    if crate::winstt::commands::onboarding::is_onboarding_active() {
+    if crate::winstt::onboarding_state::is_onboarding_active() {
         log::debug!("skipping shortcut initialization while onboarding is active");
         return;
     }
@@ -79,7 +74,7 @@ fn skip_post_processing_binding() -> ShortcutBinding {
 
 /// Register the Escape cancel shortcut (called when dictation starts)
 pub fn register_cancel_shortcut(app: &AppHandle) {
-    if crate::winstt::commands::onboarding::is_onboarding_active() {
+    if crate::winstt::onboarding_state::is_onboarding_active() {
         return;
     }
 
@@ -105,7 +100,7 @@ pub fn unregister_cancel_shortcut(app: &AppHandle) {
 /// The overlay is intentionally non-focusable, so this must be global for the
 /// focused target application to keep keyboard focus.
 pub fn register_skip_post_processing_shortcut(app: &AppHandle) {
-    if crate::winstt::commands::onboarding::is_onboarding_active()
+    if crate::winstt::onboarding_state::is_onboarding_active()
         || priority::refresh_dev_hotkey_priority(app)
     {
         return;
@@ -146,7 +141,7 @@ pub fn unregister_skip_post_processing_shortcut(app: &AppHandle) {
 }
 
 pub fn register_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<(), String> {
-    if crate::winstt::commands::onboarding::is_onboarding_active() {
+    if crate::winstt::onboarding_state::is_onboarding_active() {
         log::debug!(
             "skipping shortcut '{}' registration while onboarding is active",
             binding.id
@@ -165,7 +160,7 @@ pub fn register_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<()
     // The transcribe (PTT) hotkey drives the "held + ArrowUp" recording-mode cycle
     // gesture. Arm/refresh the cycle hook to match the CURRENT accelerator here —
     // this is the single chokepoint hit by both startup (`tauri_impl::init_shortcuts`)
-    // and every rebind (`change_binding`), and it runs BEFORE the modifier-only
+    // and every rebind (`hotkey_change_binding`), and it runs BEFORE the modifier-only
     // early return so it covers both the combo-hook and full-accelerator backends.
     let cycle_accelerator = binding.current_binding.clone();
     if modifier_combo::register_if_modifier_only(app, &binding)? {
@@ -250,10 +245,10 @@ pub(crate) fn is_winstt_tree_binding(id: &str) -> bool {
 /// Called at startup (lib.rs setup), whenever one of those settings changes
 /// (`apply_settings_patch`), and after a keyboard-implementation switch — so the
 /// hotkeys go live immediately, exactly like the PTT hotkey, with no relaunch.
-/// Routes every accelerator through `change_binding`, which translates the WinSTT
+/// Routes every accelerator through `hotkey_change_binding`, which translates the WinSTT
 /// key names to the active shortcut backend's vocabulary and persists + (re)registers.
 pub fn reconcile_winstt_hotkeys(app: &AppHandle) {
-    if crate::winstt::commands::onboarding::is_onboarding_active() {
+    if crate::winstt::onboarding_state::is_onboarding_active() {
         log::debug!("skipping WinSTT hotkey reconciliation while onboarding is active");
         return;
     }
@@ -262,7 +257,7 @@ pub fn reconcile_winstt_hotkeys(app: &AppHandle) {
         return;
     }
 
-    let ws = crate::winstt::commands::settings::read_settings(app);
+    let ws = crate::winstt::settings_store::read_settings(app);
     reconcile_one(
         app,
         "transforms",
@@ -285,10 +280,10 @@ pub fn reconcile_winstt_hotkeys(app: &AppHandle) {
 fn reconcile_one(app: &AppHandle, id: &str, enabled: bool, accel: &str) {
     let accel = accel.trim();
     if enabled && !accel.is_empty() {
-        // `change_binding` translates to the backend parser vocabulary,
+        // `hotkey_change_binding` translates to the backend parser vocabulary,
         // validates, claims the candidate, persists it, and only then releases
         // the previous accelerator.
-        match change_binding(app.clone(), id.to_string(), accel.to_string()) {
+        match hotkey_change_binding(app.clone(), id.to_string(), accel.to_string()) {
             Ok(response) if !response.success => warn!(
                 "reconcile_winstt_hotkeys: failed to arm '{}': {}",
                 id,
@@ -323,7 +318,7 @@ pub(crate) fn disarm_all_shortcuts(app: &AppHandle) {
 
     for mut binding in settings::get_bindings(app).into_values() {
         if binding.id == "transcribe" {
-            let ptt = crate::winstt::commands::settings::read_settings_raw(app)
+            let ptt = crate::winstt::settings_store::read_settings_raw(app)
                 .hotkey
                 .push_to_talk_key;
             binding.current_binding = ptt;
@@ -331,7 +326,7 @@ pub(crate) fn disarm_all_shortcuts(app: &AppHandle) {
         unregister_if_nonempty(app, binding);
     }
 
-    let ws = crate::winstt::commands::settings::read_settings(app);
+    let ws = crate::winstt::settings_store::read_settings(app);
     unregister_winstt_tree_binding(app, "transforms", &ws.llm.transforms.hotkey);
     unregister_winstt_tree_binding(
         app,
@@ -378,7 +373,7 @@ pub struct BindingResponse {
 
 #[tauri::command]
 #[specta::specta]
-pub fn change_binding(
+pub fn hotkey_change_binding(
     app: AppHandle,
     id: String,
     binding: String,
@@ -516,15 +511,13 @@ pub fn change_binding(
 
 #[tauri::command]
 #[specta::specta]
-pub fn reset_binding(app: AppHandle, id: String) -> Result<BindingResponse, String> {
+pub fn hotkey_reset_binding(app: AppHandle, id: String) -> Result<BindingResponse, String> {
     let binding = settings::get_stored_binding(&app, &id);
-    change_binding(app, id, binding.default_binding)
+    hotkey_change_binding(app, id, binding.default_binding)
 }
 
 /// Temporarily unregister a binding while the user is editing it in the UI.
 /// This avoids firing the action while keys are being recorded.
-#[tauri::command]
-#[specta::specta]
 pub fn suspend_binding(app: AppHandle, id: String) -> Result<(), String> {
     if let Some(b) = settings::get_bindings(&app).get(&id).cloned()
         && let Err(e) = unregister_shortcut(&app, b)
@@ -536,8 +529,6 @@ pub fn suspend_binding(app: AppHandle, id: String) -> Result<(), String> {
 }
 
 /// Re-register the binding after the user has finished editing.
-#[tauri::command]
-#[specta::specta]
 pub fn resume_binding(app: AppHandle, id: String) -> Result<(), String> {
     if let Some(b) = settings::get_bindings(&app).get(&id).cloned()
         && let Err(e) = register_shortcut(&app, b)

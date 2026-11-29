@@ -31,6 +31,7 @@ use crate::clipboard::send_return_key;
 use crate::input::EnigoState;
 use crate::settings::{ClipboardHandling, PasteMethod};
 use crate::winstt::settings_schema::AutoSubmitKey;
+use crate::winstt::sync_ext::MutexExt;
 use windows::Win32::Foundation::GlobalFree;
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardOwner,
@@ -113,7 +114,7 @@ unsafe fn shared_ptr(hwnd: HWND) -> *const WinTxShared {
 /// Sends the auto-submit Enter. Uses `try_lock` because the paste caller may
 /// currently hold the enigo lock while waiting for this worker.
 fn send_auto_submit(shared: &WinTxShared) {
-    let target = *shared.target_window.lock().unwrap();
+    let target = *shared.target_window.lock_recover();
     if target == 0
         || unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as usize }
             != target
@@ -164,7 +165,7 @@ unsafe fn render_text(shared: &WinTxShared) {
         if SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(hg.0))).is_err() {
             let _ = GlobalFree(Some(hg));
         } else {
-            *shared.sequence.lock().unwrap() = GetClipboardSequenceNumber();
+            *shared.sequence.lock_recover() = GetClipboardSequenceNumber();
         }
     }
 }
@@ -261,10 +262,10 @@ fn flush_pending() {
         st.cancelled = true;
         st.any_receipt_after_injection()
     };
-    if previous.auto_submit && receipt && !previous.state.lock().unwrap().ownership_lost {
+    if previous.auto_submit && receipt && !previous.state.lock_recover().ownership_lost {
         send_auto_submit(&previous);
     }
-    let sequence = *previous.sequence.lock().unwrap();
+    let sequence = *previous.sequence.lock_recover();
     let still_ours = unsafe { GetClipboardSequenceNumber() } == sequence;
     if still_ours {
         unsafe { settle_clipboard(&previous) };
@@ -290,7 +291,7 @@ unsafe fn settle_clipboard(shared: &WinTxShared) {
             warn!("[reliable-paste] could not open clipboard to leave transcript");
             return;
         }
-        if GetClipboardSequenceNumber() != *shared.sequence.lock().unwrap() {
+        if GetClipboardSequenceNumber() != *shared.sequence.lock_recover() {
             let _ = CloseClipboard();
             return;
         }
@@ -310,7 +311,7 @@ unsafe fn restore_snapshot(shared: &WinTxShared) {
             return;
         }
         // Check ownership again under the clipboard lock, closing the check/restore race.
-        let sequence = *shared.sequence.lock().unwrap();
+        let sequence = *shared.sequence.lock_recover();
         if sequence != 0 && GetClipboardSequenceNumber() != sequence {
             let _ = CloseClipboard();
             return;
@@ -466,7 +467,7 @@ unsafe fn publish_formats() -> Result<(), String> {
 }
 
 fn on_timer(_hwnd: HWND, shared: &WinTxShared) {
-    let _publish = PUBLISH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _publish = PUBLISH_LOCK.lock_recover();
     let now = Instant::now();
     let finish = {
         let mut st = match shared.state.lock() {
@@ -520,7 +521,7 @@ fn on_timer(_hwnd: HWND, shared: &WinTxShared) {
         send_auto_submit(shared);
     }
 
-    let sequence = *shared.sequence.lock().unwrap();
+    let sequence = *shared.sequence.lock_recover();
     let still_ours = !ownership_lost && unsafe { GetClipboardSequenceNumber() } == sequence;
     if still_ours {
         unsafe { settle_clipboard(shared) };
@@ -555,8 +556,8 @@ unsafe fn destroy_window_and_shared(hwnd: HWND) {
 
 fn pump_thread(shared: Arc<WinTxShared>, ready: Sender<Result<(), String>>) {
     unsafe {
-        let publish_guard = PUBLISH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        if shared.state.lock().unwrap().cancelled {
+        let publish_guard = PUBLISH_LOCK.lock_recover();
+        if shared.state.lock_recover().cancelled {
             return;
         }
         // Settle any previous transaction first so the snapshot captures the
@@ -599,7 +600,7 @@ fn pump_thread(shared: Arc<WinTxShared>, ready: Sender<Result<(), String>>) {
         );
 
         let published = match snapshot_clipboard(hwnd, &shared) {
-            Ok(()) => match if shared.state.lock().unwrap().cancelled {
+            Ok(()) => match if shared.state.lock_recover().cancelled {
                 Err("paste publication cancelled".into())
             } else {
                 publish(hwnd)
@@ -623,15 +624,15 @@ fn pump_thread(shared: Arc<WinTxShared>, ready: Sender<Result<(), String>>) {
                 return;
             }
         };
-        *shared.sequence.lock().unwrap() = sequence;
-        shared.state.lock().unwrap().published_at = Instant::now();
+        *shared.sequence.lock_recover() = sequence;
+        shared.state.lock_recover().published_at = Instant::now();
         if let Ok(mut slot) = PENDING.lock() {
             *slot = Some(shared.clone());
         }
         let _ = SetTimer(Some(hwnd), TIMER_ID, TIMER_INTERVAL_MS, None);
         drop(publish_guard);
         if ready.send(Ok(())).is_err() {
-            shared.state.lock().unwrap().injection_failed = true;
+            shared.state.lock_recover().injection_failed = true;
         }
 
         let mut msg = MSG::default();
@@ -681,7 +682,7 @@ pub(super) fn run(
         Ok(Ok(())) => {}
         Ok(Err(e)) => return Err(e.into()),
         Err(_) => {
-            shared.state.lock().unwrap().cancelled = true;
+            shared.state.lock_recover().cancelled = true;
             return Err(PasteFailure::Input(
                 "reliable paste worker did not publish within 2s".to_string(),
             ));
@@ -693,9 +694,9 @@ pub(super) fn run(
 
     // Mark injection *before* sending: enigo holds the chord for ~100ms and a
     // fast target may legitimately read while the chord is still held.
-    *shared.target_window.lock().unwrap() =
+    *shared.target_window.lock_recover() =
         unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as usize };
-    shared.state.lock().unwrap().injected_at = Some(Instant::now());
+    shared.state.lock_recover().injected_at = Some(Instant::now());
     let mut input_error = None;
     match send_chord(enigo, paste_method) {
         Ok(()) => {
@@ -704,7 +705,7 @@ pub(super) fn run(
         Err(e) => {
             // Keep the transaction alive: the worker restores the clipboard
             // after the short failed-injection timeout.
-            shared.state.lock().unwrap().injection_failed = true;
+            shared.state.lock_recover().injection_failed = true;
             error!("[reliable-paste] failed to send paste chord: {e}");
             input_error = Some(e);
         }

@@ -67,7 +67,7 @@ pub fn init_shortcuts(app: &AppHandle) {
             .unwrap_or(default_binding);
 
         let binding = if id == "transcribe" {
-            let ptt = crate::winstt::commands::settings::read_settings_raw(app)
+            let ptt = crate::winstt::settings_store::read_settings_raw(app)
                 .hotkey
                 .push_to_talk_key;
             ShortcutBinding {

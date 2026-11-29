@@ -5,6 +5,7 @@ import {
 	renderHook,
 	waitFor,
 } from "@testing-library/react";
+import { mockCommand } from "@test/native";
 import { useHistoryPlayback, type PlaybackState } from "./use-history-playback";
 
 const audioDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Audio");
@@ -12,12 +13,6 @@ const rafDescriptor = Object.getOwnPropertyDescriptor(
 	globalThis,
 	"requestAnimationFrame",
 );
-const tauriInternals = window as unknown as {
-	__TAURI_INTERNALS__: {
-		invoke: (cmd: string, args?: unknown) => Promise<unknown>;
-	};
-};
-const originalInvoke = tauriInternals.__TAURI_INTERNALS__.invoke;
 
 let audio: MockAudio | null = null;
 let hook: RenderHookResult<PlaybackState, void> | null = null;
@@ -61,18 +56,15 @@ beforeEach(() => {
 		configurable: true,
 		value: requestFrame,
 	});
-	tauriInternals.__TAURI_INTERNALS__.invoke = mock(async (cmd: string) => {
-		if (cmd === "tts_history_load_audio") {
-			return "data:audio/wav;base64,AAAA";
-		}
-		return undefined;
-	});
+	mockCommand(
+		"history_load_tts_audio",
+		async () => "data:audio/wav;base64,AAAA",
+	);
 });
 
 afterEach(() => {
 	hook?.unmount();
 	hook = null;
-	tauriInternals.__TAURI_INTERNALS__.invoke = originalInvoke;
 	if (audioDescriptor) {
 		Object.defineProperty(globalThis, "Audio", audioDescriptor);
 	} else {

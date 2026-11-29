@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { SnippetEntry } from "@/bindings";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { SnippetsTable } from "./SnippetsTable";
 
 function renderTable(

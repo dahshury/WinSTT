@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, render, screen } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { useConnectionStore } from "@/entities/connection";
 import { useOpenRouterSttCatalogStore } from "@/entities/cloud-stt-provider";
 import {

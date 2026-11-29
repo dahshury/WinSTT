@@ -23,7 +23,7 @@ import {
 } from "motion/react";
 import { useEffect, useRef } from "react";
 import { useTranslations } from "use-intl";
-import { commands } from "@/bindings";
+import { onboardingFinish } from "@/shared/api/ipc-client";
 import { openSettingsToSection } from "@/entities/setting";
 import { cn } from "@/shared/lib/cn";
 import { springs } from "@/shared/lib/springs";
@@ -287,10 +287,7 @@ export function OnboardingWizard() {
 		// should begin at welcome rather than resume this just-finished run.
 		resetProgress();
 		try {
-			const result = await commands.onboardingFinish({ completed, track });
-			if (result.status === "error") {
-				console.error("[onboarding] finish failed:", result.error);
-			}
+			await onboardingFinish({ completed, track });
 		} catch (error) {
 			console.error("[onboarding] finish failed:", error);
 		}

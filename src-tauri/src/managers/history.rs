@@ -188,7 +188,8 @@ pub struct PaginatedHistory {
     pub has_more: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, Type, tauri_specta::Event)]
+/// Rust-internal history change, carried on `event_names::HISTORY_UPDATE`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "action")]
 pub enum HistoryUpdatePayload {
     #[serde(rename = "added")]

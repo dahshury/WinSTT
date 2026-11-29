@@ -1,6 +1,7 @@
 import type { IconSvgElement } from "@hugeicons/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { surfaceBg, useSurface } from "@/shared/lib/surface";
+import { SkeletonText } from "@/shared/ui/skeleton";
 
 export interface StatTileData {
 	icon: IconSvgElement;
@@ -10,9 +11,10 @@ export interface StatTileData {
 }
 
 interface StatTileProps extends StatTileData {
-	/** Stagger ordinal — drives the fade-in delay so tiles cascade in. */
-	index: number;
 	hoverEffect?: boolean;
+	/** Value not computed yet: the chrome, icon and label render for real and
+	 *  only the value line shows a same-height placeholder bar. */
+	loading?: boolean;
 }
 
 /**
@@ -27,8 +29,8 @@ export function StatTile({
 	label,
 	unit,
 	value,
-	index,
 	hoverEffect = true,
+	loading = false,
 }: StatTileProps) {
 	const substrate = useSurface();
 	const tileBg = surfaceBg(Math.min(substrate + 1, 8));
@@ -39,8 +41,7 @@ export function StatTile({
 
 	return (
 		<div
-			className={`group relative overflow-hidden rounded-lg border border-divider ${tileBg} opacity-0 shadow-surface-2 ${hoverClasses}`}
-			style={{ animation: `fade-in 240ms ease-out ${index * 40}ms forwards` }}
+			className={`group relative overflow-hidden rounded-lg border border-divider ${tileBg} shadow-surface-2 ${hoverClasses}`}
 		>
 			<div className="flex flex-col gap-2 px-2.5 py-2.5">
 				<div className="flex items-center gap-2">
@@ -61,9 +62,11 @@ export function StatTile({
 				</div>
 				<div className="flex items-baseline gap-1">
 					<span className="font-mono font-semibold text-[18px] text-foreground tabular-nums leading-none tracking-tight">
-						{value}
+						<SkeletonText loading={loading} width="5.5rem">
+							{value}
+						</SkeletonText>
 					</span>
-					{unit ? (
+					{unit && !loading ? (
 						<span className="font-mono text-[9.5px] text-foreground-muted uppercase tracking-[0.1em]">
 							{unit}
 						</span>

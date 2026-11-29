@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { render } from "@testing-library/react";
+import { render } from "@test/render";
 import { DEFAULT_SETTINGS, useSettingsStore } from "@/entities/setting";
 import { useTranscriptionStore } from "@/entities/transcription";
 import { groupBySpeaker, SubtitleOverlay } from "./SubtitleOverlay";

@@ -1,9 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import {
-	fireEvent,
-	render,
-	screen,
-} from "@/shared/ui/model-picker/test/render-with-intl";
+import { fireEvent, render, screen } from "@test/render";
 import type { DateRange } from "@/shared/ui/calendar-heatmap";
 import {
 	buildHistoryKindOptions,

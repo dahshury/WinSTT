@@ -26,9 +26,10 @@ import { computeStreak } from "../lib/streak";
 import { computeUsage } from "../lib/usage-breakdown";
 import { CATEGORY_ICONS, MODEL_ICONS } from "../lib/usage-icons";
 import { buildHeatmap } from "../lib/word-stats";
-import type {
-	TranscriptionHistoryEntry,
-	TtsHistoryEntry,
+import {
+	type TranscriptionHistoryEntry,
+	type TtsHistoryEntry,
+	useTranscriptionHistoryStore,
 } from "../model/history-store";
 import { ContributionGraph } from "./ContributionGraph";
 import { HistoryFiltersMenu } from "./HistoryFiltersMenu";
@@ -116,32 +117,6 @@ function buildCostMakerResolver(): ResolveMaker {
 	};
 }
 
-/**
- * Placeholder grid shown while the worker computes the hero / voice-profile
- * stats on a cold open. Mirrors the real grids' columns so the layout doesn't
- * shift when the numbers arrive.
- */
-function StatsSkeleton({
-	className,
-	count,
-	itemClassName,
-}: {
-	className: string;
-	count: number;
-	itemClassName: string;
-}) {
-	return (
-		<div aria-hidden className={className}>
-			{Array.from({ length: count }, (_, i) => (
-				<div
-					className={`animate-pulse rounded-lg bg-surface-elevated ${itemClassName}`}
-					key={i}
-				/>
-			))}
-		</div>
-	);
-}
-
 const recentDailyWordsCache = new WeakMap<object, number[]>();
 
 function recentDailyWords(entries: ReturnType<typeof buildHeatmap>): number[] {
@@ -189,13 +164,18 @@ export function HistoryDashboardSections({
 	const t = useTranslations("history");
 	// The two diff/tokenize-heavy stats are computed off the main thread; the
 	// rest below are cheap O(n) passes kept inline. `statsLoading` is true only
-	// on the first compute (cold cache), so revisits with warm data render
-	// immediately without a skeleton flash.
+	// on the first compute (cold cache) — the settings-window root prewarms that
+	// cache as soon as the history hydrates, so it's normally already warm here
+	// and the cards render with their numbers on the first frame. Until the
+	// history itself has loaded, the (empty) store would compute real-looking
+	// zeros, so that counts as loading too.
+	const historyLoaded = useTranscriptionHistoryStore((s) => s.isLoaded);
 	const {
 		stats,
 		voiceProfile,
-		loading: statsLoading,
+		loading: statsComputing,
 	} = useHistoryStats(filteredEntries);
+	const statsLoading = statsComputing || !historyLoaded;
 	const usageOtherLabel = t("usageOther");
 	const usage = computeUsage(filteredEntries, usageOtherLabel);
 	// Group the same filtered history by model maker for the pie beside the
@@ -257,36 +237,25 @@ export function HistoryDashboardSections({
 				title={t("summaryTitle")}
 			>
 				<div className="py-2">
-					{statsLoading ? (
-						<StatsSkeleton
-							className="grid grid-cols-3 gap-2"
-							count={3}
-							itemClassName="h-[132px]"
-						/>
-					) : (
-						<HistoryHero dailyWords={dailyWords} stats={stats} />
-					)}
+					<HistoryHero
+						dailyWords={dailyWords}
+						loading={statsLoading}
+						stats={stats}
+						trendLoading={!historyLoaded}
+					/>
 				</div>
 			</SettingSection>
 
 			<SettingSection icon={VoiceIdIcon} title={t("profileTitle")}>
 				<div className="flex flex-col gap-4 py-2">
-					{statsLoading ? (
-						<StatsSkeleton
-							className="grid grid-cols-2 gap-2"
-							count={4}
-							itemClassName="h-16"
-						/>
-					) : (
-						<VoiceProfile stats={voiceProfile} />
-					)}
+					<VoiceProfile loading={statsLoading} stats={voiceProfile} />
 					{/* All-time habit pulse: streak + year-long contribution graph.
 					    Unlike the profile stats above (which follow the date-range
 					    filter), this pair deliberately reads the full history — it
 					    answers "am I keeping the habit up", not "what happened in
 					    this window". */}
 					<div className="flex flex-col gap-4 border-border border-t pt-4">
-						<StreakBanner streak={streak} />
+						<StreakBanner loading={!historyLoaded} streak={streak} />
 						<ContributionGraph entries={entries} />
 					</div>
 				</div>

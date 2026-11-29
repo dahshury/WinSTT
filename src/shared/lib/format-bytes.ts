@@ -127,3 +127,13 @@ export function formatBytesPerSecond(
 	const formatted = formatBytes(bytesPerSecond, options);
 	return formatted === null ? null : `${formatted}/s`;
 }
+
+/**
+ * A byte count as a bare gigabyte number ("2.4") on the same base-1024 scale
+ * as {@link formatBytes}, for call sites whose translated label appends the
+ * unit itself (e.g. `"{size} GB"`). Non-finite / non-positive input → `"0.0"`.
+ */
+export function formatGigabytes(bytes: number, decimals = 1): string {
+	const value = Number.isFinite(bytes) && bytes > 0 ? bytes / GIB : 0;
+	return value.toFixed(decimals);
+}

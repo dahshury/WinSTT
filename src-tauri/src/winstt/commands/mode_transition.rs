@@ -2,11 +2,11 @@
 // spans the model work a mode change triggers.
 //
 // `settings::RECORDING_MODE_TRANSITIONS_IN_FLIGHT` already guards the narrow
-// teardown window inside `apply_settings_patch` (it exists so `start_listen`
+// teardown window inside `apply_settings_patch` (it exists so `listen_start`
 // can't open loopback over a still-live PTT capture). That guard is deliberately
 // short: it lives on the settings command thread and must NOT be held across a
-// model load, or `start_listen` would deadlock waiting on a transition that is
-// itself waiting for `start_listen`.
+// model load, or `listen_start` would deadlock waiting on a transition that is
+// itself waiting for `listen_start`.
 //
 // This module owns the LONGER, UI-facing half of the same boundary: from the
 // moment a mode change is committed until the new mode's engine is actually able
@@ -14,7 +14,7 @@
 //   * Listen → Ptt/Toggle/Wakeword — the shared engine still holds the streaming
 //     model, so the main model has to be loaded before the first dictation (the
 //     stall users saw at the END of their first utterance);
-//   * any mode → Listen — `start_listen` loads the native-streaming model before
+//   * any mode → Listen — `listen_start` loads the native-streaming model before
 //     opening WASAPI (the "listen mode is dead for 3-5 seconds" report);
 //   * any mode → Wakeword — the KWS bundle is built into an ORT session on arm.
 // Ptt ↔ Toggle loads nothing, so it reports Ready immediately and the UI never
@@ -28,13 +28,14 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::sync::LazyLock;
 use tauri::{AppHandle, Emitter};
 
-use crate::winstt::commands::events::names;
+use crate::winstt::event_names;
 use crate::winstt::settings_schema::RecordingMode;
+use crate::winstt::sync_ext::MutexExt;
 
 /// Lifecycle of one mode change, as the renderer sees it.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, Type, PartialEq, Eq)]
@@ -87,13 +88,11 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// Mirrors `STATE.phase == Preparing` so the hotkey thread can gate a press
 /// without taking the state mutex on its hot path.
 static PREPARING: AtomicBool = AtomicBool::new(false);
-static STATE: Lazy<Mutex<ModeTransitionPayload>> =
-    Lazy::new(|| Mutex::new(ModeTransitionPayload::idle()));
+static STATE: LazyLock<Mutex<ModeTransitionPayload>> =
+    LazyLock::new(|| Mutex::new(ModeTransitionPayload::idle()));
 
 fn lock_state() -> std::sync::MutexGuard<'static, ModeTransitionPayload> {
-    STATE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    STATE.lock_recover()
 }
 
 fn publish(app: &AppHandle, payload: &ModeTransitionPayload) {
@@ -101,7 +100,7 @@ fn publish(app: &AppHandle, payload: &ModeTransitionPayload) {
         matches!(payload.phase, ModeTransitionPhase::Preparing),
         Ordering::Release,
     );
-    let _ = app.emit(names::RECORDING_MODE_TRANSITION, payload);
+    let _ = app.emit(event_names::RECORDING_MODE_TRANSITION, payload);
 }
 
 /// Open a transition. Returns its generation — pass it back to
@@ -168,7 +167,7 @@ pub(crate) fn fail(app: &AppHandle, generation: u64, error: impl Into<String>) {
 
 /// The generation of the in-flight transition into `target`, if one is waiting.
 /// Used by the runtime that the transition handed off to (Listen's
-/// renderer-driven `start_listen`) so it can settle the phase it inherited
+/// renderer-driven `listen_start`) so it can settle the phase it inherited
 /// without knowing the generation up front.
 pub(crate) fn pending_generation_for(target: RecordingMode) -> Option<u64> {
     let state = lock_state();
@@ -203,7 +202,7 @@ pub(crate) fn is_current_generation(generation: u64) -> bool {
 }
 
 /// Serializes the two paths that load a model on behalf of a mode change: the
-/// preparation worker (main model, on leaving Listen) and `start_listen` (native
+/// preparation worker (main model, on leaving Listen) and `listen_start` (native
 /// streaming model, on entering it). They share ONE engine slot, and
 /// `TranscriptionManager`'s own loading flag only makes them queue — it does not
 /// order them. Without this lock, `listen → ptt → listen` typed faster than a load
@@ -216,9 +215,7 @@ pub(crate) fn is_current_generation(generation: u64) -> bool {
 static MODEL_PREPARATION_LOCK: Mutex<()> = Mutex::new(());
 
 pub(crate) fn lock_model_preparation() -> std::sync::MutexGuard<'static, ()> {
-    MODEL_PREPARATION_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    MODEL_PREPARATION_LOCK.lock_recover()
 }
 
 /// Current phase for a window that mounted (or was re-shown) mid-transition —

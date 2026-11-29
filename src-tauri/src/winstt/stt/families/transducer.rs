@@ -19,8 +19,8 @@ use ort::session::Session;
 use ort::value::Tensor;
 
 use super::super::{
-    Accelerator, EngineConfig, EngineKind, SttError, SttResult, TranscribeOptions, Transcriber,
-    Transcription,
+    Accelerator, EngineConfig, EngineKind, Segment, SttError, SttResult, TranscribeOptions,
+    Transcriber, Transcription,
 };
 use super::frontend;
 use super::support::*;
@@ -534,7 +534,7 @@ impl TransducerEngine {
         &mut self,
         encoder_out: &Array2<f32>,
         t_len: usize,
-    ) -> SttResult<Vec<i64>> {
+    ) -> SttResult<(Vec<i64>, Vec<usize>)> {
         let pred_hidden = 320usize;
         let zeros_state = || ArrayD::<f32>::zeros(ndarray::IxDyn(&[1, 1, pred_hidden]));
 
@@ -545,6 +545,7 @@ impl TransducerEngine {
         let mut c = zeros_state();
         let mut cached: Option<GigaamPredState> = None; // Some ⇒ dec is fresh for the current context
         let mut tokens: Vec<i64> = Vec::new();
+        let mut frames: Vec<usize> = Vec::new();
 
         let mut t = 0usize;
         let mut emitted = 0usize;
@@ -576,6 +577,7 @@ impl TransducerEngine {
                 h = pred.h;
                 c = pred.c;
                 tokens.push(token);
+                frames.push(t);
                 emitted += 1;
                 if emitted == self.max_tokens_per_step {
                     t += 1;
@@ -587,7 +589,34 @@ impl TransducerEngine {
                 emitted = 0;
             }
         }
-        Ok(tokens)
+        Ok((tokens, frames))
+    }
+}
+
+impl TransducerEngine {
+    fn render(&self, tokens: &[i64]) -> String {
+        let syms: Vec<&str> = tokens.iter().filter_map(|&id| self.vocab.get(id)).collect();
+        join_and_normalize(&syms, self.vocab.lowercase_decoded)
+    }
+
+    /// Sentence segments from the encoder frame each token was emitted on (`t_len` frames span
+    /// the `samples` of decoded audio).
+    fn token_segments(
+        &self,
+        tokens: &[i64],
+        frames: &[usize],
+        t_len: usize,
+        samples: usize,
+    ) -> Vec<Segment> {
+        let duration = samples as f32 / 16_000.0;
+        vocab_token_segments(
+            tokens,
+            frames,
+            duration / t_len.max(1) as f32,
+            duration,
+            &self.vocab,
+            |ids| self.render(ids),
+        )
     }
 }
 
@@ -605,7 +634,7 @@ impl Transcriber for TransducerEngine {
         &self.providers
     }
 
-    fn transcribe(&mut self, audio: &[f32], _opts: &TranscribeOptions) -> SttResult<Transcription> {
+    fn transcribe(&mut self, audio: &[f32], opts: &TranscribeOptions) -> SttResult<Transcription> {
         if audio.is_empty() {
             return Ok(Transcription::default());
         }
@@ -635,9 +664,11 @@ impl Transcriber for TransducerEngine {
         // with the dedicated faithful port, then share the symbol-join below.
         if self.tkind == TransducerKind::GigaamRnnt {
             let decode_started = Instant::now();
-            let tokens = self.transcribe_gigaam(&encoder_out, t_len)?;
-            let syms: Vec<&str> = tokens.iter().filter_map(|&id| self.vocab.get(id)).collect();
-            let text = join_and_normalize(&syms, self.vocab.lowercase_decoded);
+            let (tokens, frames) = self.transcribe_gigaam(&encoder_out, t_len)?;
+            let text = self.render(&tokens);
+            let segments = opts
+                .return_timestamps
+                .then(|| self.token_segments(&tokens, &frames, t_len, audio.len()));
             log::debug!(
                 "[stt][transducer] decode_complete model='{}' kind={:?} elapsed_ms={} frames={} tokens={} text_chars={} total_ms={}",
                 self.model_name,
@@ -650,11 +681,13 @@ impl Transcriber for TransducerEngine {
             );
             return Ok(Transcription {
                 text,
-                ..Default::default()
+                segments,
+                words: None,
             });
         }
 
         let mut tokens: Vec<i64> = Vec::new();
+        let mut frames: Vec<usize> = Vec::new();
         let mut t = 0usize;
         let mut emitted = 0usize;
         // NeMo predictor state (None for stateless Kaldi). Updated only on non-blank emission
@@ -683,6 +716,7 @@ impl Transcriber for TransducerEngine {
 
             if token != self.blank_id {
                 tokens.push(token);
+                frames.push(t);
                 emitted += 1;
                 if let Some(ns) = new_state {
                     prev_state = Some(ns); // advance the predictor only when a token is emitted
@@ -723,8 +757,10 @@ impl Transcriber for TransducerEngine {
             }
         }
 
-        let syms: Vec<&str> = tokens.iter().filter_map(|&id| self.vocab.get(id)).collect();
-        let text = join_and_normalize(&syms, self.vocab.lowercase_decoded);
+        let text = self.render(&tokens);
+        let segments = opts
+            .return_timestamps
+            .then(|| self.token_segments(&tokens, &frames, t_len, audio.len()));
         if std::env::var("WINSTT_TRANSDUCER_PROFILE").is_ok() {
             let dec_ms = decode_started.elapsed().as_secs_f64() * 1000.0;
             eprintln!(
@@ -755,7 +791,8 @@ impl Transcriber for TransducerEngine {
         );
         Ok(Transcription {
             text,
-            ..Default::default()
+            segments,
+            words: None,
         })
     }
 }

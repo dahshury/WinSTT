@@ -37,7 +37,7 @@ use ort::session::{Session, SessionInputValue};
 use ort::value::{DynValue, TensorRef};
 
 use super::super::{
-    EngineConfig, EngineKind, NativeStreamUpdate, SttError, SttResult, TranscribeOptions,
+    EngineConfig, EngineKind, NativeStreamUpdate, Segment, SttError, SttResult, TranscribeOptions,
     Transcriber, Transcription,
 };
 use super::support::{F16, build_session, file, node_past_shape, providers_to_strings};
@@ -530,6 +530,9 @@ struct StreamState {
     eot_prob: f32,
     eot_latched: bool,
     text_len_at_turn: usize,
+    /// File mode only: `(text byte length after the token, decode step)` per visible token, so
+    /// `transcribe` can time sentence segments. `None` in live streaming (unbounded sessions).
+    token_ends: Option<Vec<(usize, usize)>>,
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -952,6 +955,11 @@ impl Audio8InfiniteEngine {
         {
             let bytes = bytes.clone();
             self.st.text.push(&bytes);
+            let len = self.st.text.text.len();
+            let step = self.st.steps - 1;
+            if let Some(ends) = self.st.token_ends.as_mut() {
+                ends.push((len, step));
+            }
         }
         Ok(())
     }
@@ -976,6 +984,30 @@ impl Audio8InfiniteEngine {
             return true;
         }
         false
+    }
+
+    /// Sentence segments from the per-token decode steps. Decode step `s` has heard audio through
+    /// slot `s + 1 + delay` (`prefill = left_pad + delay + 1`), and the model writes a word's first
+    /// token one full `delay` after the word starts, so the token of step `s` marks a word starting
+    /// near slot `s + 1 - delay`. Measured on real speech: onsets within -0.16..+0.06 s with this
+    /// offset, versus a consistent +0.3..+0.5 s lag at `s + 1`.
+    fn token_segments(&self, ends: &[(usize, usize)], samples: usize) -> Vec<Segment> {
+        let full = &self.st.text.text;
+        let slot_s = self.rt.period() as f32 / 16_000.0;
+        let duration = samples as f32 / 16_000.0;
+        let mut pieces = Vec::with_capacity(ends.len());
+        let mut times = Vec::with_capacity(ends.len());
+        let mut from = 0;
+        for &(len, step) in ends {
+            // A token that only completed part of a UTF-8 character adds no text yet.
+            if len > from {
+                pieces.push(&full[from..len]);
+                let slot = (step + 1).saturating_sub(self.rt.delay_tokens);
+                times.push((slot as f32 * slot_s).min(duration));
+                from = len;
+            }
+        }
+        super::super::segment_timing::from_tokens(&pieces, &times, duration, |r| pieces[r].concat())
     }
 
     fn finish(&mut self) -> SttResult<String> {
@@ -1021,6 +1053,7 @@ fn fresh_state(rt: &Runtime, enc_f16: bool, dec_f16: bool, language_token: i64) 
         eot_prob: 0.0,
         eot_latched: false,
         text_len_at_turn: 0,
+        token_ends: None,
     }
 }
 
@@ -1072,15 +1105,23 @@ impl Transcriber for Audio8InfiniteEngine {
     fn transcribe(&mut self, audio: &[f32], opts: &TranscribeOptions) -> SttResult<Transcription> {
         let lang = self.language_token(opts.language.as_deref());
         self.reset_with(lang);
+        if opts.return_timestamps {
+            self.st.token_ends = Some(Vec::new());
+        }
         self.st.pcm.extend_from_slice(audio);
         self.st.received = audio.len();
         self.process()?;
         let text = self.finish()?;
+        let segments = self
+            .st
+            .token_ends
+            .take()
+            .map(|ends| self.token_segments(&ends, audio.len()));
         let lang = self.language_token(None);
         self.reset_with(lang);
         Ok(Transcription {
             text,
-            segments: None,
+            segments,
             words: None,
         })
     }

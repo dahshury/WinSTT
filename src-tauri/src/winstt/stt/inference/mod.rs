@@ -19,6 +19,7 @@ use super::{
     Accelerator, EngineConfig, EngineKind, NativeStreamUpdate, SttError, SttResult,
     TranscribeOptions, Transcriber, Transcription,
 };
+use crate::winstt::sync_ext::MutexExt;
 use protocol::{LoadedInfo, Request, Response};
 
 const WORKER_FLAG: &str = "--winstt-inference-worker";
@@ -53,7 +54,7 @@ pub fn run_worker() -> i32 {
 pub fn cancel_active() {
     CANCEL_EPOCH.fetch_add(1, Ordering::SeqCst);
     if let Some(processes) = PROCESSES.get() {
-        let mut processes = processes.lock().unwrap_or_else(|e| e.into_inner());
+        let mut processes = processes.lock_recover();
         processes.retain(|weak| {
             if let Some(process) = weak.upgrade() {
                 if process.busy.load(Ordering::SeqCst) {
@@ -76,7 +77,7 @@ struct ProcessControl {
 
 impl ProcessControl {
     fn kill(&self) {
-        let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let mut child = self.child.lock_recover();
         if let Some(child) = child.as_mut() {
             process_tree::kill(child);
         }
@@ -172,10 +173,7 @@ impl Session {
             cancelled: AtomicBool::new(false),
         });
         {
-            let mut processes = PROCESSES
-                .get_or_init(Default::default)
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut processes = PROCESSES.get_or_init(Default::default).lock_recover();
             processes.retain(|process| process.strong_count() != 0);
             processes.push(Arc::downgrade(&process));
         }

@@ -1,15 +1,14 @@
 import type { TableMeta } from "@tanstack/react-table";
 import * as React from "react";
 import { useTranslations } from "use-intl";
-import { Button } from "@/shared/ui/data-grid/primitives/button";
 import {
 	Dialog,
+	DialogActionButton,
 	DialogContent,
 	DialogDescription,
 	DialogFooter,
-	DialogHeader,
 	DialogTitle,
-} from "@/shared/ui/data-grid/primitives/dialog";
+} from "@/shared/ui/dialog";
 import { useAsRef } from "@/shared/ui/data-grid/model/use-as-ref";
 import { cn } from "@/shared/lib/cn";
 import type { PasteDialogState } from "@/shared/ui/data-grid/types";
@@ -70,53 +69,59 @@ function PasteDialog({
 
 	return (
 		<Dialog open={pasteDialog.open} onOpenChange={onOpenChange}>
-			<DialogContent data-grid-popover="">
-				<DialogHeader>
-					<DialogTitle>{t("pasteTitle")}</DialogTitle>
-					<DialogDescription>
-						{t.rich("pasteNeeded", {
-							count: pasteDialog.rowsNeeded,
-							strong: (chunks) => <strong>{chunks}</strong>,
-						})}
-					</DialogDescription>
-				</DialogHeader>
-				<div className="flex flex-col gap-3 py-1">
-					<label className="flex cursor-pointer items-start gap-3">
-						<RadioItem
-							ref={expandRadioRef}
-							name="expand-option"
-							value="expand"
-							defaultChecked
-						/>
-						<div className="flex flex-col gap-1">
-							<span className="font-medium text-sm leading-none">
-								{t("createNewRows")}
-							</span>
-							<span className="text-muted-foreground text-sm">
-								{t("createNewRowsDescription", {
-									count: pasteDialog.rowsNeeded,
-								})}
-							</span>
-						</div>
-					</label>
-					<label className="flex cursor-pointer items-start gap-3">
-						<RadioItem name="expand-option" value="no-expand" />
-						<div className="flex flex-col gap-1">
-							<span className="font-medium text-sm leading-none">
-								{t("keepCurrentRows")}
-							</span>
-							<span className="text-muted-foreground text-sm">
-								{t("keepCurrentRowsDescription")}
-							</span>
-						</div>
-					</label>
+			<DialogContent padded={false}>
+				{/* `data-grid-popover` marks the dialog as part of the grid, so the
+				    grid's click-outside handling leaves the selection alone. */}
+				<div className="flex flex-col gap-3.5 p-5" data-grid-popover="">
+					<div className="flex flex-col gap-1.5">
+						<DialogTitle>{t("pasteTitle")}</DialogTitle>
+						<DialogDescription>
+							{t.rich("pasteNeeded", {
+								count: pasteDialog.rowsNeeded,
+								strong: (chunks) => <strong>{chunks}</strong>,
+							})}
+						</DialogDescription>
+					</div>
+					<div className="flex flex-col gap-3 py-1">
+						<label className="flex cursor-pointer items-start gap-3">
+							<RadioItem
+								ref={expandRadioRef}
+								name="expand-option"
+								value="expand"
+								defaultChecked
+							/>
+							<div className="flex flex-col gap-1">
+								<span className="font-medium text-sm leading-none">
+									{t("createNewRows")}
+								</span>
+								<span className="text-muted-foreground text-sm">
+									{t("createNewRowsDescription", {
+										count: pasteDialog.rowsNeeded,
+									})}
+								</span>
+							</div>
+						</label>
+						<label className="flex cursor-pointer items-start gap-3">
+							<RadioItem name="expand-option" value="no-expand" />
+							<div className="flex flex-col gap-1">
+								<span className="font-medium text-sm leading-none">
+									{t("keepCurrentRows")}
+								</span>
+								<span className="text-muted-foreground text-sm">
+									{t("keepCurrentRowsDescription")}
+								</span>
+							</div>
+						</label>
+					</div>
+					<DialogFooter>
+						<DialogActionButton onClick={onCancel} variant="neutral">
+							{t("cancel")}
+						</DialogActionButton>
+						<DialogActionButton onClick={onContinue} variant="accent">
+							{t("continue")}
+						</DialogActionButton>
+					</DialogFooter>
 				</div>
-				<DialogFooter>
-					<Button variant="outline" onClick={onCancel}>
-						{t("cancel")}
-					</Button>
-					<Button onClick={onContinue}>{t("continue")}</Button>
-				</DialogFooter>
 			</DialogContent>
 		</Dialog>
 	);

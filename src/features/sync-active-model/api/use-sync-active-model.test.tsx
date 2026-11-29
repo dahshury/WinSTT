@@ -77,8 +77,6 @@ function seedCatalog(): void {
 	});
 }
 
-const originalApi = window.nativeBridge;
-
 function withModel(model: string): RuntimeInfo {
 	return {
 		device: "cpu",
@@ -90,12 +88,6 @@ function withModel(model: string): RuntimeInfo {
 }
 
 beforeEach(() => {
-	window.nativeBridge = {
-		...originalApi,
-		invoke: () => Promise.resolve(),
-		send: () => undefined,
-		on: () => () => undefined,
-	};
 	useConnectionStore.setState({
 		connectionStatus: "connected",
 		serverStatus: "running",
@@ -122,7 +114,6 @@ afterEach(() => {
 	// adoption order. (Surfaced when Pattern F tightened ``adoptRuntime``
 	// to require a catalog hit.)
 	cleanup();
-	window.nativeBridge = originalApi;
 });
 
 describe("useSyncActiveModel", () => {

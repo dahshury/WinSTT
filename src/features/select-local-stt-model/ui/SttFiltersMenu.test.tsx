@@ -1,10 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import {
-	act,
-	fireEvent,
-	render,
-	screen,
-} from "@/shared/ui/model-picker/test/render-with-intl";
+import { act, fireEvent, render, screen } from "@test/render";
 import { EMPTY_FILTER_STATE, type SttFilterState } from "../lib/filter-state";
 import { SttFiltersMenu } from "./SttFiltersMenu";
 

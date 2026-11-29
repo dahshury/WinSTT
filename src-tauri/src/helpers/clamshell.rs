@@ -2,6 +2,9 @@
 use std::process::Command;
 
 #[cfg(target_os = "windows")]
+use crate::winstt::sync_ext::MutexExt;
+
+#[cfg(target_os = "windows")]
 use std::sync::atomic::{AtomicBool, AtomicI8, Ordering};
 #[cfg(target_os = "windows")]
 use std::sync::{Condvar, Mutex, PoisonError};
@@ -60,45 +63,9 @@ pub fn is_clamshell() -> Result<bool, String> {
     ))
 }
 
-/// Checks if the Mac is a laptop by detecting battery presence
-///
-/// This uses pmset to check for battery information.
-/// Returns true if a battery is detected (laptop), false otherwise (desktop)
-#[cfg(target_os = "macos")]
-#[tauri::command]
-#[specta::specta]
-pub fn is_laptop() -> Result<bool, String> {
-    let output = Command::new("pmset")
-        .arg("-g")
-        .arg("batt")
-        .output()
-        .map_err(|e| e.to_string())?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-
-    // Check if InternalBattery is present (laptops have batteries, desktops typically don't)
-    Ok(stdout.contains("InternalBattery"))
-}
-
-/// Checks if Windows reports a built-in lid switch.
-#[cfg(target_os = "windows")]
-#[tauri::command]
-#[specta::specta]
-pub fn is_laptop() -> Result<bool, String> {
-    windows_has_lid()
-}
-
 /// Stub implementation for Linux and other unsupported platforms.
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn is_clamshell() -> Result<bool, String> {
-    Ok(false)
-}
-
-/// Stub implementation for Linux and other unsupported platforms.
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-#[tauri::command]
-#[specta::specta]
-pub fn is_laptop() -> Result<bool, String> {
     Ok(false)
 }
 
@@ -162,7 +129,7 @@ fn watch_windows_lid_reconfigure(app: tauri::AppHandle) {
         // Park until the message loop reports a lid transition (event-driven,
         // no poll): `WM_POWERBROADCAST` stores the new state, then pulses the
         // signal. The predicate loop absorbs spurious wakeups.
-        let mut guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = lock.lock_recover();
         while WINDOWS_LID_STATE.load(Ordering::SeqCst) == previous {
             guard = cvar.wait(guard).unwrap_or_else(PoisonError::into_inner);
         }
@@ -176,7 +143,7 @@ fn watch_windows_lid_reconfigure(app: tauri::AppHandle) {
         }
 
         // Clamshell microphone selection is a canonical audio-device index.
-        let settings = crate::winstt::commands::settings::read_settings_raw(&app);
+        let settings = crate::winstt::settings_store::read_settings_raw(&app);
         if settings.audio.clamshell_microphone.is_none() {
             continue;
         }
@@ -242,7 +209,7 @@ fn run_windows_lid_message_loop() {
         // guarantees the reconfigure thread is parked before we notify, so the
         // transition cannot be missed.
         let (lock, cvar) = &WINDOWS_LID_SIGNAL;
-        drop(lock.lock().unwrap_or_else(PoisonError::into_inner));
+        drop(lock.lock_recover());
         cvar.notify_all();
     }
 
@@ -332,15 +299,5 @@ mod tests {
         let result = is_clamshell();
         assert!(result.is_ok());
         let _ = result.unwrap();
-    }
-
-    #[test]
-    #[cfg(target_os = "macos")]
-    fn test_is_laptop() {
-        let result = is_laptop();
-        assert!(result.is_ok());
-        if let Ok(is_laptop) = result {
-            println!("Is laptop: {}", is_laptop);
-        }
     }
 }

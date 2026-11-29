@@ -21,6 +21,7 @@ import {
 	resolveProgressFillPct,
 } from "./quant-shelf-state";
 import type { QuantShelfEntry, QuantShelfProps } from "./quant-shelf-types";
+import { useTranslations } from "use-intl";
 
 export type {
 	QuantCacheState,
@@ -201,68 +202,73 @@ function QuantActionButtons({
 	onRequestDeleteQuant: QuantShelfProps["onRequestDeleteQuant"];
 	compact?: boolean;
 }) {
+	const tDownload = useTranslations("download");
+	const t = useTranslations("modelPicker");
 	const { actionQuant, cacheState, download, label } = entry;
 	const actionModelId = entry.modelId ?? modelId;
 	const isDownloading = download !== undefined;
 	const canDownload = onDownloadAction !== undefined;
 	const deleteTooltip =
 		cacheState === "partial"
-			? `Delete partial ${label} download`
-			: `Delete cached ${label} weights`;
+			? t("deletePartialQuantTooltip", { quant: label })
+			: t("deleteCachedQuantTooltip", { quant: label });
 	return (
 		<>
 			{isDownloading && canDownload && download.paused ? (
 				<BadgeIconButton
-					ariaLabel={`Resume ${label} download`}
+					ariaLabel={t("resumeQuantDownloadAria", { quant: label })}
 					icon={PlayIcon}
 					onClick={() => onDownloadAction("resume", actionModelId, actionQuant)}
 					tone="primary"
 					compact={compact}
-					tooltip="Resume download"
+					tooltip={t("resumeDownload")}
 				/>
 			) : null}
 			{isDownloading && canDownload && !download.paused ? (
 				<BadgeIconButton
-					ariaLabel={`Pause ${label} download`}
+					ariaLabel={t("pauseQuantDownloadAria", { quant: label })}
 					icon={PauseIcon}
 					onClick={() => onDownloadAction("pause", actionModelId, actionQuant)}
 					compact={compact}
-					tooltip="Pause download (resumable mid-file)"
+					tooltip={t("pauseDownloadResumable")}
 				/>
 			) : null}
 			{isDownloading && canDownload ? (
 				<BadgeIconButton
-					ariaLabel={`Cancel ${label} download`}
+					ariaLabel={t("cancelQuantDownloadAria", { quant: label })}
 					icon={CancelCircleIcon}
 					onClick={() => onDownloadAction("cancel", actionModelId, actionQuant)}
 					tone="danger"
 					compact={compact}
-					tooltip="Cancel download"
+					tooltip={tDownload("cancel")}
 				/>
 			) : null}
 			{entry.canResumeDownload && !isDownloading && canDownload ? (
 				<BadgeIconButton
-					ariaLabel={`Resume ${label} download`}
+					ariaLabel={t("resumeQuantDownloadAria", { quant: label })}
 					icon={PlayIcon}
 					onClick={() => onDownloadAction("resume", actionModelId, actionQuant)}
 					tone="primary"
 					compact={compact}
-					tooltip="Resume download"
+					tooltip={t("resumeDownload")}
 				/>
 			) : null}
 			{entry.canResumeDownload && !isDownloading && canDownload ? (
 				<BadgeIconButton
-					ariaLabel={`Cancel ${label} download`}
+					ariaLabel={t("cancelQuantDownloadAria", { quant: label })}
 					icon={CancelCircleIcon}
 					onClick={() => onDownloadAction("cancel", actionModelId, actionQuant)}
 					tone="danger"
 					compact={compact}
-					tooltip="Cancel download"
+					tooltip={tDownload("cancel")}
 				/>
 			) : null}
 			{entry.canDelete && !isDownloading && onRequestDeleteQuant ? (
 				<BadgeIconButton
-					ariaLabel={`Delete ${label} weights for ${modelDisplayName}`}
+					ariaLabel={t("deleteQuantAria", {
+						quant: label,
+						name: modelDisplayName,
+					})}
 					icon={Delete02Icon}
 					onClick={() =>
 						onRequestDeleteQuant(
@@ -302,6 +308,7 @@ function QuantBadge({
 	onSelect: QuantShelfProps["onSelect"];
 	compact?: boolean;
 }) {
+	const t = useTranslations("modelPicker");
 	const {
 		canResumeDownload,
 		canStartDownload,
@@ -350,7 +357,10 @@ function QuantBadge({
 			: buildQuantTooltipContent(entry, actionHint);
 	return (
 		<ButtonGroup
-			aria-label={`Precision ${label} for ${modelDisplayName}`}
+			aria-label={t("precisionGroupAria", {
+				quant: label,
+				name: modelDisplayName,
+			})}
 			className={cn(
 				// Match the inner badges' 5px radius (rounded-sm): the group's
 				// `ring-inset` is a box-shadow that doesn't inset child content, so a

@@ -17,7 +17,7 @@ import {
 } from "@/shared/ui/data-grid/primitives/dropdown-menu";
 import { useAsRef } from "@/shared/ui/data-grid/model/use-as-ref";
 import {
-	getEmptyCellValue,
+	EMPTY_CELL_VALUE,
 	parseCellKey,
 } from "@/shared/ui/data-grid/lib/data-grid";
 import type { CellUpdate, ContextMenuState } from "@/shared/ui/data-grid/types";
@@ -131,7 +131,7 @@ function ContextMenu<TData>({
 	};
 
 	const onClear = () => {
-		const { selectionState, columns, onDataUpdate } = propsRef.current;
+		const { selectionState, onDataUpdate } = propsRef.current;
 
 		if (
 			!selectionState?.selectedCells ||
@@ -141,33 +141,14 @@ function ContextMenu<TData>({
 		}
 
 		const updates: CellUpdate[] = [];
-
-		// Build columnId -> column lookup once before the loop
-		const columnById = new Map<string, (typeof columns)[number]>();
-		for (const col of columns) {
-			if (col.id) {
-				columnById.set(col.id, col);
-			} else if ("accessorKey" in col && typeof col.accessorKey === "string") {
-				columnById.set(col.accessorKey, col);
-			}
-		}
-
 		for (const cellKey of selectionState.selectedCells) {
 			const { rowIndex, columnId } = parseCellKey(cellKey);
-
-			const column = columnById.get(columnId);
-			const cellVariant = column?.meta?.cell?.variant;
-
-			const emptyValue = getEmptyCellValue(cellVariant);
-
-			updates.push({ rowIndex, columnId, value: emptyValue });
+			updates.push({ rowIndex, columnId, value: EMPTY_CELL_VALUE });
 		}
 
 		onDataUpdate?.(updates);
 
-		toast.success(
-			`${updates.length} cell${updates.length === 1 ? "" : "s"} cleared`,
-		);
+		toast.success(t("cellsCleared", { count: updates.length }));
 	};
 
 	const onDelete = async () => {
@@ -191,7 +172,7 @@ function ContextMenu<TData>({
 
 		await onRowsDelete?.(rowIndicesArray);
 
-		toast.success(`${rowCount} row${rowCount === 1 ? "" : "s"} deleted`);
+		toast.success(t("rowsDeleted", { count: rowCount }));
 	};
 
 	return (

@@ -2,6 +2,8 @@
 // drain, dictation-learning persistence, and the model list/detect/delete/pull
 // commands. A third `impl LlmManager` block sharing the struct's private fields.
 
+use crate::winstt::event_names;
+use crate::winstt::ollama_client::OllamaPullProgress;
 use tauri::Emitter;
 
 use super::{EmitReasoningSink, LlmChatOutput, LlmManager};
@@ -268,7 +270,7 @@ impl LlmManager {
             Err(err) => {
                 log::warn!("[llm] failed to auto-apply dictation learning: {err}");
                 let _ = self.app.emit(
-                    crate::winstt::commands::events::names::LLM_LEARNED_PROPER_NOUNS,
+                    event_names::LLM_LEARNED_PROPER_NOUNS,
                     serde_json::json!({ "nouns": side_effects.learned_proper_nouns }),
                 );
             }
@@ -317,9 +319,7 @@ impl LlmManager {
         let mut side_effects = llm::extract_dictation_side_effects(&state.content);
         if emit_dictionary_suggestions {
             side_effects.learned_proper_nouns = llm::filter_dictionary_corrections(
-                llm::extract_dictionary_terms_from_tool_calls(&state.tool_calls)
-                    .into_iter()
-                    .chain(side_effects.learned_proper_nouns),
+                side_effects.learned_proper_nouns,
                 fallback,
                 &answer,
             );
@@ -337,7 +337,7 @@ impl LlmManager {
             && !r.is_empty()
         {
             let _ = self.app.emit(
-                "llm:reasoning-delta",
+                event_names::LLM_REASONING_DELTA,
                 serde_json::json!({ "requestId": request_id, "delta": r }),
             );
         }
@@ -346,11 +346,6 @@ impl LlmManager {
             text: answer,
             side_effects,
         })
-    }
-
-    /// List local Ollama models (`/api/tags`). Returns the raw model ids.
-    pub async fn ollama_list_models(&self, endpoint: &str) -> Result<Vec<String>, String> {
-        self.ollama.list_models(endpoint).await
     }
 
     /// True iff an Ollama server answers at the endpoint (`GET /api/version`).
@@ -393,15 +388,16 @@ impl LlmManager {
         cancel: &tokio_util::sync::CancellationToken,
     ) -> PullOutcome {
         self.ollama
-            .pull_stream(endpoint, model, cancel, |payload| {
-                self.emit_pull(payload);
+            .pull_stream(endpoint, model, cancel, |progress| {
+                self.emit_pull_progress(&progress);
             })
             .await
     }
 
-    /// Broadcast one `llm:pull-progress` frame to every renderer.
-    fn emit_pull(&self, payload: serde_json::Value) {
-        let _ = self.app.emit("llm:pull-progress", payload);
+    /// Broadcast one `llm:pull-progress` frame to every renderer — the single
+    /// emitter for the channel (the pull command's leading/cancel frames use it too).
+    pub fn emit_pull_progress(&self, progress: &OllamaPullProgress) {
+        let _ = self.app.emit(event_names::LLM_PULL_PROGRESS, progress);
     }
 }
 

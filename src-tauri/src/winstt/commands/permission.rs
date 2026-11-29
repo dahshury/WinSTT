@@ -83,13 +83,13 @@ async fn read_status() -> PermissionPreflightStatus {
 
     #[cfg(target_os = "windows")]
     {
-        let status = crate::commands::audio::get_windows_microphone_permission_status();
+        let status = crate::winstt::microphone_privacy::get_windows_microphone_permission_status();
         // Windows registry policy can be absent/unknown on older builds and
         // managed machines. Match the OS behavior: only an explicit Deny blocks
         // startup; unknown is allowed to proceed and the real capture path can
         // still report a device-specific failure.
         let microphone = if status.supported
-            && status.overall_access == crate::commands::audio::PermissionAccess::Denied
+            && status.overall_access == crate::winstt::microphone_privacy::PermissionAccess::Denied
         {
             PermissionGrantState::Required
         } else {
@@ -220,7 +220,7 @@ pub async fn permission_request_microphone(
     #[cfg(target_os = "macos")]
     tauri_plugin_macos_permissions::request_microphone_permission().await?;
     #[cfg(target_os = "windows")]
-    crate::commands::audio::open_microphone_privacy_settings()?;
+    crate::winstt::microphone_privacy::open_microphone_privacy_settings()?;
 
     let status = read_status().await;
     apply_status(&app, &status);

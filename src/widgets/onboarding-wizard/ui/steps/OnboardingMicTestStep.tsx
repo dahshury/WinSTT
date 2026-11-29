@@ -217,6 +217,7 @@ interface MeterProps {
 }
 
 function Meter({ level, permission }: MeterProps) {
+	const t = useTranslations("onboarding");
 	const reduceMotion = useReducedMotion();
 	const normalized =
 		permission === "granted" ? Math.min(level / PASS_THRESHOLD, 1.25) : 0;
@@ -228,7 +229,7 @@ function Meter({ level, permission }: MeterProps) {
 	return (
 		<>
 			<meter
-				aria-label="Microphone level"
+				aria-label={t("micLevelAria")}
 				className="sr-only"
 				max={100}
 				min={0}

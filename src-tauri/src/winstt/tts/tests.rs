@@ -424,61 +424,6 @@ fn next_request_id_is_unique_and_prefixed() {
     assert_ne!(a, b);
 }
 
-// --- emitter bridge ---
-
-struct RecordingEmitter {
-    chunks: StdMutex<Vec<TtsChunkPayload>>,
-    lifecycle: StdMutex<Vec<(String, serde_json::Value)>>,
-}
-impl RecordingEmitter {
-    fn new() -> Self {
-        Self {
-            chunks: StdMutex::new(Vec::new()),
-            lifecycle: StdMutex::new(Vec::new()),
-        }
-    }
-}
-impl TtsEventEmitter for RecordingEmitter {
-    fn emit_chunk(&self, payload: &TtsChunkPayload) {
-        self.chunks.lock().unwrap().push(payload.clone());
-    }
-    fn emit_lifecycle(&self, event: &str, payload: serde_json::Value) {
-        self.lifecycle
-            .lock()
-            .unwrap()
-            .push((event.to_string(), payload));
-    }
-}
-
-#[test]
-fn read_aloud_emit_fires_started_chunks_and_completed() {
-    let mgr = TtsManager::new(TtsSource::Local, Arc::new(FakeEngine::new()));
-    let emitter = RecordingEmitter::new();
-    mgr.read_aloud_emit("rq", "One. Two.", "af_heart", "en-us", || 1.0, &emitter);
-    let chunks = emitter.chunks.lock().unwrap();
-    assert_eq!(chunks.len(), 2);
-    // f32le pcm bytes = 3 samples * 4 bytes
-    assert_eq!(chunks[0].pcm.len(), 12);
-    assert_eq!(chunks[0].format, "f32le");
-    assert!(chunks[1].is_final);
-    let life = emitter.lifecycle.lock().unwrap();
-    assert_eq!(life[0].0, "tts://started");
-    assert_eq!(life.last().unwrap().0, "tts://completed");
-    assert_eq!(life.last().unwrap().1["cancelled"], false);
-}
-
-#[test]
-fn tts_chunk_payload_packs_f32_little_endian() {
-    let chunk = SynthesisChunk::f32le(vec![1.0, -1.0], KOKORO_SAMPLE_RATE, 0, true);
-    let p = TtsChunkPayload::from_chunk("rq", &chunk);
-    assert_eq!(p.pcm.len(), 8);
-    // 1.0f32 LE = 00 00 80 3F
-    assert_eq!(&p.pcm[0..4], &1.0f32.to_le_bytes());
-    assert_eq!(&p.pcm[4..8], &(-1.0f32).to_le_bytes());
-    assert!(p.is_final);
-    assert_eq!(p.format, "f32le");
-}
-
 #[test]
 fn error_category_mapping() {
     assert_eq!(

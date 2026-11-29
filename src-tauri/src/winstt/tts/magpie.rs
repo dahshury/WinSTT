@@ -735,9 +735,8 @@ fn cond_row(v: &[f32], layers: usize) -> Vec<f32> {
 }
 
 fn empty_kv(layers: usize, batch: usize, heads: usize, head_dim: usize) -> MagpieResult<DynValue> {
-    let t = Tensor::from_array(([layers, batch, heads, 0, head_dim], Vec::<f32>::new()))
-        .map_err(inf("empty kv"))?;
-    Ok(t.into_dyn())
+    crate::helpers::onnx::empty_kv([layers, batch, heads, 0, head_dim], false)
+        .map_err(inf("empty kv"))
 }
 
 /// `(layers, heads, head_dim)` from the `past_k` input shape `(L, B, H, T, d)`.

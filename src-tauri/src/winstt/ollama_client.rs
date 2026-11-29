@@ -3,12 +3,74 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use crate::winstt::llm::{
     OLLAMA_NUM_CTX, OllamaStreamState, build_loopback_ollama_api_url, parse_chat_stream_line,
     validate_loopback_ollama_endpoint,
 };
+
+// ── Pull-progress event payload (`llm:pull-progress`, mirrors spec/openapi.yaml) ─
+
+/// Coalesced status stage from the streaming `/api/pull` response.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, Type, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum OllamaPullProgressStatus {
+    Pulling,
+    Downloading,
+    Verifying,
+    Writing,
+    Success,
+    Error,
+    Cancelled,
+}
+
+/// Streaming progress event for a model pull — emitted on the plain `llm:pull-progress` channel.
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OllamaPullProgress {
+    pub model: String,
+    pub status: OllamaPullProgressStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completed: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub percent: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl OllamaPullProgress {
+    /// A frame carrying only a model + stage (the leading "starting" frame, a
+    /// cancel, …); fill the optional fields with struct-update syntax.
+    pub fn new(model: &str, status: OllamaPullProgressStatus) -> Self {
+        Self {
+            model: model.to_string(),
+            status,
+            status_text: None,
+            digest: None,
+            completed: None,
+            total: None,
+            percent: None,
+            error: None,
+        }
+    }
+
+    /// A terminal `error` frame.
+    pub fn error(model: &str, error: &str) -> Self {
+        Self {
+            error: Some(error.to_string()),
+            ..Self::new(model, OllamaPullProgressStatus::Error)
+        }
+    }
+}
 
 /// Once streaming has started, abort if the response goes silent for this long.
 /// A mid-generation pause this large normally means the runner is wedged.
@@ -485,20 +547,12 @@ impl OllamaClient {
         mut emit: E,
     ) -> PullOutcome
     where
-        E: FnMut(serde_json::Value) + Send,
+        E: FnMut(OllamaPullProgress) + Send,
     {
         let url = match build_loopback_ollama_api_url(endpoint, "/api/pull") {
             Ok(url) => url,
             Err(err) => {
-                emit(pull_progress_json(
-                    model,
-                    "error",
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(&err),
-                ));
+                emit(OllamaPullProgress::error(model, &err));
                 return PullOutcome::Error(err);
             }
         };
@@ -516,15 +570,7 @@ impl OllamaClient {
             Ok(r) => r,
             Err(e) => {
                 let msg = format!("Ollama /api/pull failed: {e}");
-                emit(pull_progress_json(
-                    model,
-                    "error",
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(&msg),
-                ));
+                emit(OllamaPullProgress::error(model, &msg));
                 return PullOutcome::Error(msg);
             }
         };
@@ -532,15 +578,7 @@ impl OllamaClient {
             let status = resp.status().as_u16();
             let body = resp.text().await.unwrap_or_default();
             let msg = format!("Ollama /api/pull HTTP {status}: {body}");
-            emit(pull_progress_json(
-                model,
-                "error",
-                None,
-                None,
-                None,
-                None,
-                Some(&msg),
-            ));
+            emit(OllamaPullProgress::error(model, &msg));
             return PullOutcome::Error(msg);
         }
 
@@ -563,15 +601,7 @@ impl OllamaClient {
                 Ok(b) => b,
                 Err(e) => {
                     let msg = format!("Ollama /api/pull stream error: {e}");
-                    emit(pull_progress_json(
-                        model,
-                        "error",
-                        None,
-                        None,
-                        None,
-                        None,
-                        Some(&msg),
-                    ));
+                    emit(OllamaPullProgress::error(model, &msg));
                     return PullOutcome::Error(msg);
                 }
             };
@@ -583,14 +613,10 @@ impl OllamaClient {
                     continue;
                 }
                 if let Some((status, payload)) = parse_pull_line(model, trimmed, &mut layers) {
-                    if status == "success" {
+                    if status == OllamaPullProgressStatus::Success {
                         success = true;
                     }
-                    if let Some(err) = payload
-                        .get("error")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string)
-                    {
+                    if let Some(err) = payload.error.clone() {
                         last_error = Some(err);
                     }
                     emit(payload);
@@ -602,7 +628,7 @@ impl OllamaClient {
         if !trimmed.is_empty()
             && let Some((status, payload)) = parse_pull_line(model, trimmed, &mut layers)
         {
-            if status == "success" {
+            if status == OllamaPullProgressStatus::Success {
                 success = true;
             }
             emit(payload);
@@ -613,15 +639,7 @@ impl OllamaClient {
         } else {
             let msg =
                 last_error.unwrap_or_else(|| "Pull did not complete successfully".to_string());
-            emit(pull_progress_json(
-                model,
-                "error",
-                None,
-                None,
-                None,
-                None,
-                Some(&msg),
-            ));
+            emit(OllamaPullProgress::error(model, &msg));
             PullOutcome::Error(msg)
         }
     }
@@ -761,20 +779,20 @@ fn parse_ollama_show(json: &serde_json::Value) -> OllamaCapabilities {
     }
 }
 
-fn classify_pull_status(status_text: &str) -> &'static str {
+fn classify_pull_status(status_text: &str) -> OllamaPullProgressStatus {
     let lower = status_text.to_lowercase();
     if lower.starts_with("success") {
-        "success"
+        OllamaPullProgressStatus::Success
     } else if lower.starts_with("pulling manifest") || lower.starts_with("retrieving") {
-        "pulling"
+        OllamaPullProgressStatus::Pulling
     } else if lower.starts_with("pulling ") || lower.starts_with("downloading") {
-        "downloading"
+        OllamaPullProgressStatus::Downloading
     } else if lower.starts_with("verifying") {
-        "verifying"
+        OllamaPullProgressStatus::Verifying
     } else if lower.starts_with("writing") || lower.starts_with("removing") {
-        "writing"
+        OllamaPullProgressStatus::Writing
     } else {
-        "pulling"
+        OllamaPullProgressStatus::Pulling
     }
 }
 
@@ -810,7 +828,7 @@ fn parse_pull_line(
     model: &str,
     line: &str,
     layers: &mut PullLayers,
-) -> Option<(&'static str, serde_json::Value)> {
+) -> Option<(OllamaPullProgressStatus, OllamaPullProgress)> {
     let json: serde_json::Value = serde_json::from_str(line).ok()?;
     let status_text = json.get("status").and_then(|s| s.as_str()).unwrap_or("");
     let status = classify_pull_status(status_text);
@@ -821,12 +839,12 @@ fn parse_pull_line(
 
     layers.record(digest, completed, total);
     let (agg_completed, agg_total) = match (status, layers.aggregate()) {
-        ("success", Some((_, t))) => (Some(t), Some(t)),
+        (OllamaPullProgressStatus::Success, Some((_, t))) => (Some(t), Some(t)),
         (_, Some((c, t))) => (Some(c), Some(t)),
         (_, None) => (completed, total),
     };
 
-    let payload = pull_progress_json(
+    let payload = pull_progress(
         model,
         status,
         Some(status_text),
@@ -838,41 +856,28 @@ fn parse_pull_line(
     Some((status, payload))
 }
 
-fn pull_progress_json(
+fn pull_progress(
     model: &str,
-    status: &str,
+    status: OllamaPullProgressStatus,
     status_text: Option<&str>,
     digest: Option<&str>,
     completed: Option<i64>,
     total: Option<i64>,
     error: Option<&str>,
-) -> serde_json::Value {
+) -> OllamaPullProgress {
     let percent = match (completed, total) {
         (Some(c), Some(t)) if t > 0 => Some(((c as f64 / t as f64) * 100.0).clamp(0.0, 100.0)),
         _ => None,
     };
-    let mut obj = serde_json::Map::new();
-    obj.insert("model".into(), serde_json::json!(model));
-    obj.insert("status".into(), serde_json::json!(status));
-    if let Some(s) = status_text {
-        obj.insert("statusText".into(), serde_json::json!(s));
+    OllamaPullProgress {
+        status_text: status_text.map(str::to_string),
+        digest: digest.map(str::to_string),
+        completed,
+        total,
+        percent,
+        error: error.map(str::to_string),
+        ..OllamaPullProgress::new(model, status)
     }
-    if let Some(d) = digest {
-        obj.insert("digest".into(), serde_json::json!(d));
-    }
-    if let Some(c) = completed {
-        obj.insert("completed".into(), serde_json::json!(c));
-    }
-    if let Some(t) = total {
-        obj.insert("total".into(), serde_json::json!(t));
-    }
-    if let Some(p) = percent {
-        obj.insert("percent".into(), serde_json::json!(p));
-    }
-    if let Some(e) = error {
-        obj.insert("error".into(), serde_json::json!(e));
-    }
-    serde_json::Value::Object(obj)
 }
 
 #[cfg(test)]
@@ -936,31 +941,60 @@ mod tests {
 
     #[test]
     fn classify_pull_status_stages() {
-        assert_eq!(classify_pull_status("pulling manifest"), "pulling");
-        assert_eq!(classify_pull_status("pulling 1a2b3c"), "downloading");
-        assert_eq!(classify_pull_status("downloading"), "downloading");
-        assert_eq!(classify_pull_status("verifying sha256"), "verifying");
-        assert_eq!(classify_pull_status("writing manifest"), "writing");
-        assert_eq!(classify_pull_status("success"), "success");
+        assert_eq!(
+            classify_pull_status("pulling manifest"),
+            OllamaPullProgressStatus::Pulling
+        );
+        assert_eq!(
+            classify_pull_status("pulling 1a2b3c"),
+            OllamaPullProgressStatus::Downloading
+        );
+        assert_eq!(
+            classify_pull_status("downloading"),
+            OllamaPullProgressStatus::Downloading
+        );
+        assert_eq!(
+            classify_pull_status("verifying sha256"),
+            OllamaPullProgressStatus::Verifying
+        );
+        assert_eq!(
+            classify_pull_status("writing manifest"),
+            OllamaPullProgressStatus::Writing
+        );
+        assert_eq!(
+            classify_pull_status("success"),
+            OllamaPullProgressStatus::Success
+        );
     }
 
     #[test]
-    fn pull_progress_json_has_percent() {
-        let v = pull_progress_json(
+    fn pull_progress_serializes_the_spec_shape() {
+        let v = pull_progress(
             "m",
-            "downloading",
+            OllamaPullProgressStatus::Downloading,
             Some("pulling x"),
             None,
             Some(50),
             Some(100),
             None,
         );
-        assert_eq!(v.get("percent").and_then(|p| p.as_f64()), Some(50.0));
+        // Same JSON the renderer's `onOllamaPullProgress` parsed before the
+        // payload was typed: camelCase keys, absent optionals omitted.
         assert_eq!(
-            v.get("status").and_then(|s| s.as_str()),
-            Some("downloading")
+            serde_json::to_value(&v).unwrap(),
+            serde_json::json!({
+                "model": "m",
+                "status": "downloading",
+                "statusText": "pulling x",
+                "completed": 50,
+                "total": 100,
+                "percent": 50.0,
+            })
         );
-        assert_eq!(v.get("model").and_then(|s| s.as_str()), Some("m"));
+        assert_eq!(
+            serde_json::to_value(OllamaPullProgress::error("m", "boom")).unwrap(),
+            serde_json::json!({ "model": "m", "status": "error", "error": "boom" })
+        );
     }
 
     #[test]
@@ -993,7 +1027,7 @@ mod tests {
         .to_string();
         parse_pull_line("m", &cfg, &mut layers);
         let (_, payload) = parse_pull_line("m", &gguf, &mut layers).unwrap();
-        assert!(payload.get("percent").and_then(|p| p.as_f64()).unwrap() < 1.0);
+        assert!(payload.percent.unwrap() < 1.0);
     }
 
     #[test]
@@ -1006,7 +1040,7 @@ mod tests {
         parse_pull_line("m", &dl, &mut layers);
         let success = serde_json::json!({ "status": "success" }).to_string();
         let (_, payload) = parse_pull_line("m", &success, &mut layers).unwrap();
-        assert_eq!(payload.get("percent").and_then(|p| p.as_f64()), Some(100.0));
+        assert_eq!(payload.percent, Some(100.0));
     }
 
     /// Would a stream that has been idle `idle_for` and running `running_for`

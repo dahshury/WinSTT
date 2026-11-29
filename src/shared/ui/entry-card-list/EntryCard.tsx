@@ -9,7 +9,16 @@ import {
 	surfaceHoverBg,
 	useSurface,
 } from "@/shared/lib/surface";
+import { Skeleton, SkeletonLine } from "@/shared/ui/skeleton";
 import { Tooltip } from "@/shared/ui/tooltip";
+
+// Card + shelf chrome shared by the real card and its loading skeleton, so a
+// placeholder row occupies exactly the box the loaded row will.
+const CARD_CLASS =
+	"relative flex flex-col gap-2.5 overflow-hidden rounded-xl border border-border px-3.5 py-3";
+// Negative margins MUST match CARD_CLASS's px-3.5/py-3 (full-bleed shelf).
+const SHELF_CLASS =
+	"-mx-3.5 -mb-3 flex items-center border-divider border-t px-3.5 pt-2.5 pb-3 text-foreground-secondary text-xs-tight";
 
 /**
  * One datum chip on a card's recessed footer shelf: an icon (or brand logo) and
@@ -172,7 +181,7 @@ function EntryCardMetaShelf({
 		// horizontally (auto-hiding scrollbar) rather than wrapping to a second line.
 		<div
 			className={cn(
-				"-mx-3.5 -mb-3 flex items-center border-divider border-t px-3.5 pt-2.5 pb-3 text-foreground-secondary text-xs-tight",
+				SHELF_CLASS,
 				singleLine
 					? "gap-x-3 overflow-x-auto whitespace-nowrap"
 					: "flex-wrap gap-x-3 gap-y-1",
@@ -229,7 +238,7 @@ export function EntryCard({
 			<SurfaceProvider value={cardLevel}>
 				<div
 					className={cn(
-						"relative flex flex-col gap-2.5 overflow-hidden rounded-xl border border-border px-3.5 py-3",
+						CARD_CLASS,
 						surfaceClasses(cardLevel, Math.max(cardLevel - 1, 1)),
 						"transition-colors duration-150",
 						surfaceHoverBg(Math.min(cardLevel + 1, 8)),
@@ -259,6 +268,51 @@ export function EntryCard({
 							singleLine={singleLine ?? false}
 						/>
 					) : null}
+				</div>
+			</SurfaceProvider>
+		</div>
+	);
+}
+
+/**
+ * Loading stand-in for an {@link EntryCard}: the identical card + recessed
+ * shelf chrome (same surfaces, paddings and hairline), a caller-drawn `body`
+ * mirroring the real body's layout, and placeholder chips on the shelf. Inert
+ * and hidden from assistive tech — the list announces loading once, not per row.
+ */
+export function EntryCardSkeleton({
+	body,
+	chipWidths,
+}: {
+	body: ReactNode;
+	/** One shelf chip per entry (icon square + text bar of this width). */
+	chipWidths: readonly string[];
+}) {
+	const cardLevel = Math.min(useSurface() + 1, 8);
+	return (
+		<div aria-hidden="true" className="py-1">
+			<SurfaceProvider value={cardLevel}>
+				<div
+					className={cn(
+						CARD_CLASS,
+						surfaceClasses(cardLevel, Math.max(cardLevel - 1, 1)),
+					)}
+				>
+					{body}
+					<div
+						className={cn(
+							SHELF_CLASS,
+							"gap-x-3 overflow-hidden whitespace-nowrap",
+							surfaceBg(Math.max(cardLevel - 1, 1)),
+						)}
+					>
+						{chipWidths.map((width, index) => (
+							<span className="inline-flex items-center gap-1" key={index}>
+								<Skeleton className="size-3.5 shrink-0 rounded-[4px]" />
+								<SkeletonLine width={width} />
+							</span>
+						))}
+					</div>
 				</div>
 			</SurfaceProvider>
 		</div>

@@ -216,7 +216,7 @@ pub fn update_tray_menu(app: &AppHandle, state: &TrayIconState, locale: Option<&
 }
 
 // The post-processed text wins over the raw transcription when present (matches
-// what the user sees in the history pane). Shared by `copy_last_transcript` and tests.
+// what the user sees in the history pane). Shared by `history_copy_last_transcript` and tests.
 fn last_transcript_text(entry: &HistoryEntry) -> &str {
     entry
         .post_processed_text
@@ -243,7 +243,7 @@ pub fn set_tray_visibility(app: &AppHandle, visible: bool) {
 /// surface that), `true` once the text lands on the clipboard.
 #[tauri::command]
 #[specta::specta]
-pub fn copy_last_transcript(app: AppHandle) -> bool {
+pub fn history_copy_last_transcript(app: AppHandle) -> bool {
     let history_manager = app.state::<Arc<HistoryManager>>();
     let entry = match history_manager.get_latest_completed_entry() {
         Ok(Some(entry)) => entry,

@@ -86,6 +86,7 @@ function AuthorLabel({
 	family: FamilyKey;
 	compact?: boolean;
 }) {
+	const t = useTranslations("modelPicker");
 	const config = getFamilyConfig(family);
 	const author = getAuthorLabel(family);
 	return (
@@ -94,7 +95,7 @@ function AuthorLabel({
 			data-rail-section={family}
 		>
 			<MakerLogo
-				alt={`${author} logo`}
+				alt={t("makerLogoAlt", { author })}
 				fallback={<HugeiconsIcon className="size-3" icon={config.icon} />}
 				src={config.logoSrc ? publicAsset(config.logoSrc) : null}
 			/>

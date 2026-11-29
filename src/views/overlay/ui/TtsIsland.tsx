@@ -49,6 +49,7 @@ import {
 	useDelayedUnmount,
 } from "./overlay-shell.shared";
 import { TtsVolumeControl } from "./TtsVolumeControl";
+import { useTranslations } from "use-intl";
 
 /**
  * SVG glyph for a TTS pill control. `pause`/`play` are filled; `discard` is the
@@ -163,11 +164,12 @@ function SpeedButton({
 	cloud: boolean;
 	model: string | undefined;
 }) {
+	const t = useTranslations("tts");
 	const label = formatTtsSpeed(speed);
 	const presets = ttsSpeedPresets(model, cloud);
 	return (
 		<BaseButton
-			aria-label={`Reading speed ${label}, tap to change`}
+			aria-label={t("overlaySpeedAria", { speed: label })}
 			className={`pointer-events-auto flex h-[18px] shrink-0 items-center justify-center rounded-full px-1.5 font-medium text-[10px] text-overlay-foreground/75 tabular-nums transition-colors hover:text-overlay-foreground focus:outline-none focus-visible:ring-1 focus-visible:ring-overlay-foreground/40 ${GLASS_SURFACE} ${CHIP_SHADOW}`}
 			onClick={() => ttsSetSpeed(nextTtsSpeedPreset(speed, presets))}
 			type="button"
@@ -295,6 +297,8 @@ function TtsScriptBody() {
  * synthesis and only expands to two rows while audio plays.
  */
 function TtsIslandPill({ status }: { status: TtsPlaybackStatus }) {
+	const tHotkey = useTranslations("hotkey");
+	const t = useTranslations("tts");
 	const cloud = useSettingsStore((s) => s.settings.tts?.source) === "cloud";
 	const model = useSettingsStore((s) => s.settings.tts?.model);
 	const rawSpeed = useSettingsStore((s) =>
@@ -327,14 +331,16 @@ function TtsIslandPill({ status }: { status: TtsPlaybackStatus }) {
 						{loading ? (
 							<div className="flex size-[22px] items-center justify-center text-overlay-foreground/70">
 								<Spinner
-									aria-label="Generating speech"
+									aria-label={t("overlayGenerating")}
 									className="size-3 border-[1.5px]"
 								/>
 							</div>
 						) : (
 							<IslandControlButton
 								kind={paused ? "play" : "pause"}
-								label={paused ? "Resume reading" : "Pause reading"}
+								label={
+									paused ? t("overlayResumeReading") : t("overlayPauseReading")
+								}
 								onClick={paused ? resumeTts : pauseTts}
 								size={22}
 							/>
@@ -354,7 +360,11 @@ function TtsIslandPill({ status }: { status: TtsPlaybackStatus }) {
 						<TtsVolumeControl />
 						<IslandControlButton
 							kind="discard"
-							label={loading ? "Cancel speech generation" : "Stop reading"}
+							label={
+								loading
+									? t("overlayCancelGeneration")
+									: tHotkey("shortcutTtsStop")
+							}
 							onClick={discardTts}
 						/>
 					</div>

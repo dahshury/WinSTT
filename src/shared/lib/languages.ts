@@ -9,6 +9,10 @@
 // Scope is the canonical Whisper / common-LLM language set (~the languages a
 // modern instruction-tuned model translates reliably). The picker is a
 // searchable combobox, so a long list stays usable.
+//
+// Deliberately separate from the STT catalog (`STT_LANGUAGES` in
+// `shared/config/defaults.ts`): different code set (zh-Hant, nb, ga, …) and a
+// different persisted value (English name, not code).
 
 export interface Language {
 	/** ISO 639-1 (or BCP-47 short) code — shown as the combobox badge only. */
@@ -19,7 +23,7 @@ export interface Language {
 	nativeName: string;
 }
 
-export const LANGUAGES: readonly Language[] = [
+export const TRANSLATION_LANGUAGES: readonly Language[] = [
 	{ code: "en", englishName: "English", nativeName: "English" },
 	{ code: "es", englishName: "Spanish", nativeName: "Español" },
 	{ code: "fr", englishName: "French", nativeName: "Français" },
@@ -118,7 +122,7 @@ export const LANGUAGES: readonly Language[] = [
 export const DEFAULT_TARGET_LANG = "English";
 
 const LANGUAGE_BY_NAME = new Map<string, Language>(
-	LANGUAGES.map((l) => [l.englishName, l]),
+	TRANSLATION_LANGUAGES.map((l) => [l.englishName, l]),
 );
 
 /** Resolve a persisted `targetLang` to its catalog entry, tolerating an

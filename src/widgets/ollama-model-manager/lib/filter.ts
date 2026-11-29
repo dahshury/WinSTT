@@ -65,7 +65,3 @@ export function isCustomModelQuery(rawQuery: string): boolean {
 	}
 	return VALID_MODEL_NAME_RE.test(q);
 }
-
-export function formatGigabytes(bytes: number): string {
-	return (bytes / 1_000_000_000).toFixed(1);
-}

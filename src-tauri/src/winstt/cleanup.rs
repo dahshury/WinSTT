@@ -1,8 +1,8 @@
 //! Cleanup service: path-resolution, filesystem deletion, HF-cache scanning,
 //! OS cleanup-script staging, and the model-uninstall settings patch.
 //!
-//! This is the SERVICE layer behind the `remove_application_data` /
-//! `remove_downloaded_models` Tauri commands (`crate::commands::cleanup`). The
+//! This is the SERVICE layer behind the `app_data_remove_all` /
+//! `app_data_remove_downloaded_models` Tauri commands (`crate::winstt::commands::cleanup`). The
 //! commands stay thin: they validate the caller, call into here, and map the
 //! results onto their generated binding shapes. All filesystem/script/HF/Ollama
 //! logic lives here so it can be unit-tested and reused without a command shell.

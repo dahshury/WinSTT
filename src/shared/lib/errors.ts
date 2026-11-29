@@ -83,3 +83,12 @@ export function formatErrorForLog(error: unknown, prefix = ""): string {
 	const stack = getErrorStack(error);
 	return `${head}${formatErrorContext(error)}${stack ? `\n${stack}` : ""}`;
 }
+
+/**
+ * `Error` → its message; anything else → `String(value)`. The plain variant for
+ * surfacing a caught value verbatim in UI (unlike {@link getErrorMessage}, a
+ * thrown string/number is shown as-is and nothing is replaced by a generic text).
+ */
+export function errorText(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}

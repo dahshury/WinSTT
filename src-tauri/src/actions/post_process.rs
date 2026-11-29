@@ -2,6 +2,7 @@ use crate::winstt::context::{ContextMode, WindowContextSnapshot};
 use crate::winstt::llm::DictationSideEffects;
 use crate::winstt::managers::{ContextManager, LlmManager};
 use crate::winstt::settings_schema::{LlmProvider, RecordingMode, WinsttSettings};
+use crate::winstt::sync_ext::MutexExt;
 use ferrous_opencc::{OpenCC, config::BuiltinConfig};
 use log::{debug, error, warn};
 use std::sync::{
@@ -46,9 +47,7 @@ pub(crate) fn notify_post_processing_escape() {
 }
 
 fn begin_post_processing_skip_window(session_id: u64) {
-    *POST_PROCESSING_FOCUS_RESTORE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *POST_PROCESSING_FOCUS_RESTORE.lock_recover() = None;
     SKIP_POST_PROCESSING_SESSION.store(0, Ordering::Release);
     ACTIVE_POST_PROCESSING_SESSION.store(session_id, Ordering::Release);
 }
@@ -66,9 +65,7 @@ fn finish_post_processing_skip_window(session_id: u64) {
         Ordering::AcqRel,
         Ordering::Acquire,
     );
-    let mut restore = POST_PROCESSING_FOCUS_RESTORE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut restore = POST_PROCESSING_FOCUS_RESTORE.lock_recover();
     if restore
         .as_ref()
         .is_some_and(|(owner, _)| *owner == session_id)
@@ -92,9 +89,7 @@ pub(crate) fn request_post_processing_skip(app: &AppHandle, restore_focus: bool)
     }
     SKIP_POST_PROCESSING_SESSION.store(session_id, Ordering::Release);
     if restore_focus && let Some(completion) = super::pinned_foreground::restore_focus() {
-        *POST_PROCESSING_FOCUS_RESTORE
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((session_id, completion));
+        *POST_PROCESSING_FOCUS_RESTORE.lock_recover() = Some((session_id, completion));
     }
     notify_post_processing_escape();
     if let Some(llm) = app.try_state::<Arc<LlmManager>>() {
@@ -179,7 +174,7 @@ fn should_run_winstt_dictation_llm(settings: &WinsttSettings) -> bool {
 }
 
 pub(super) fn should_run_winstt_dictation_llm_from_app(app: &AppHandle) -> bool {
-    let mut settings = crate::winstt::commands::settings::read_settings(app);
+    let mut settings = crate::winstt::settings_store::read_settings(app);
     if let Some(profile) = super::app_profile::take_resolved(Duration::ZERO) {
         crate::winstt::app_profiles::apply_profile_to_settings(&mut settings, &profile.config);
     }
@@ -588,9 +583,7 @@ async fn skipped_transcription_output(
     session_id: u64,
 ) -> ProcessedTranscription {
     let completion = {
-        let mut restore = POST_PROCESSING_FOCUS_RESTORE
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut restore = POST_PROCESSING_FOCUS_RESTORE.lock_recover();
         match restore.as_ref() {
             Some((owner, _)) if *owner == session_id => restore.take().map(|(_, value)| value),
             _ => None,
@@ -660,7 +653,7 @@ pub(crate) async fn process_transcription_output(
         return skipped_transcription_output(transcription, session_id).await;
     }
 
-    let mut winstt_settings = crate::winstt::commands::settings::read_settings(app);
+    let mut winstt_settings = crate::winstt::settings_store::read_settings(app);
     let active_profile = super::app_profile::take_resolved(Duration::from_millis(1500));
     if let Some(profile) = &active_profile {
         crate::winstt::app_profiles::apply_profile_to_settings(

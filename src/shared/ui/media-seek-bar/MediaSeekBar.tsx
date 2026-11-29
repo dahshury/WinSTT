@@ -1,6 +1,7 @@
 import { Slider as BaseSlider } from "@base-ui/react/slider";
 import { useState } from "react";
 import { cn } from "@/shared/lib/cn";
+import { useTranslations } from "use-intl";
 
 /**
  * Which palette the scrubber paints with:
@@ -75,13 +76,14 @@ export function MediaSeekBar({
 	onSeek,
 	tone = "overlay",
 }: MediaSeekBarProps) {
+	const t = useTranslations("common");
 	const [scrub, setScrub] = useState<number | null>(null);
 	const max = duration > 0 ? duration : 1;
 	const value = Math.min(Math.max(scrub ?? currentTime, 0), max);
 	const palette = TONE_CLASSES[tone];
 	return (
 		<BaseSlider.Root
-			aria-label="Seek"
+			aria-label={t("seek")}
 			className={cn(
 				"group/seek relative flex h-5 touch-none select-none items-center",
 				disabled && "pointer-events-none opacity-50",

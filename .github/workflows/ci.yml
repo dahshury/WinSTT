@@ -100,6 +100,10 @@ jobs:
       - name: TypeScript typecheck
         run: bun run typecheck
 
+      # Test files are excluded from tsconfig.json; type-check them separately.
+      - name: TypeScript typecheck (tests)
+        run: bun run typecheck:tests
+
       # Renderer + model-picker unit/integration suite. `bun run test` fans out
       # across src/ slices and packages/ — gating it here means a red test can
       # no longer merge green (the suite was a manual-only net before).

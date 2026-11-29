@@ -18,10 +18,6 @@ use std::time::{Duration, Instant};
 
 const NATIVE_STREAM_FINAL_WATCHDOG_THRESHOLDS_MS: [u64; 3] = [10_000, 30_000, 60_000];
 
-fn samples_to_ms(samples: usize) -> u64 {
-    ((samples as u128 * 1000) / NATIVE_STREAM_SAMPLE_RATE as u128) as u64
-}
-
 struct NativeStreamFinalizeWatchdog {
     stop: Sender<()>,
 }
@@ -48,8 +44,11 @@ impl NativeStreamFinalizeWatchdog {
                 let elapsed_ms = started.elapsed().as_millis() as u64;
                 warn!(
                     "[realtime-final] native stream finalize still running after {elapsed_ms}ms tail_ms={} fed_tail_ms={}",
-                    samples_to_ms(tail_samples),
-                    samples_to_ms(fed_tail_samples)
+                    crate::audio_toolkit::samples_to_ms(tail_samples, NATIVE_STREAM_SAMPLE_RATE),
+                    crate::audio_toolkit::samples_to_ms(
+                        fed_tail_samples,
+                        NATIVE_STREAM_SAMPLE_RATE
+                    )
                 );
                 let mut issue = crate::winstt::observability::IssueBuilder::new(
                     "stt",
@@ -63,9 +62,20 @@ impl NativeStreamFinalizeWatchdog {
                 .user_visible(false)
                 .context("thresholdMs", threshold_ms.to_string())
                 .context("tailSamples", tail_samples.to_string())
-                .context("tailMs", samples_to_ms(tail_samples).to_string())
+                .context(
+                    "tailMs",
+                    crate::audio_toolkit::samples_to_ms(tail_samples, NATIVE_STREAM_SAMPLE_RATE)
+                        .to_string(),
+                )
                 .context("fedTailSamples", fed_tail_samples.to_string())
-                .context("fedTailMs", samples_to_ms(fed_tail_samples).to_string());
+                .context(
+                    "fedTailMs",
+                    crate::audio_toolkit::samples_to_ms(
+                        fed_tail_samples,
+                        NATIVE_STREAM_SAMPLE_RATE,
+                    )
+                    .to_string(),
+                );
                 if let Some(model_id) = &model_id {
                     issue = issue.model_id(model_id.clone());
                 }

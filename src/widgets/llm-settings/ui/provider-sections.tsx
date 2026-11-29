@@ -31,6 +31,7 @@ import type {
 	TranslateFn,
 	Verbosity,
 } from "./types";
+import { useTranslations } from "use-intl";
 
 /** Shared error banner used by both Ollama and OpenRouter sections.
  *  Null-renders on empty message so callers can pass their error state
@@ -144,6 +145,7 @@ interface OllamaSectionProps {
 }
 
 function OllamaSection(props: OllamaSectionProps) {
+	const tLlm = useTranslations("llm");
 	const {
 		dense,
 		feature,
@@ -236,14 +238,18 @@ function OllamaSection(props: OllamaSectionProps) {
 
 			{thinkingMode === "none" ? null : (
 				<FormControl
-					label={thinkingMode === "always-on" ? "Thinking" : "Thinking effort"}
+					label={
+						thinkingMode === "always-on"
+							? tLlm("ollamaThinking")
+							: tLlm("ollamaThinkingEffort")
+					}
 					layout={dense ? "row" : "stacked"}
 					tooltip={
 						thinkingMode === "always-on"
-							? "This model always reasons before answering and can't be turned off. Pick a non-reasoning model if you want faster, direct output."
+							? tLlm("ollamaThinkingAlwaysOnTooltip")
 							: thinkingMode === "toggle"
-								? "Turn the model's reasoning on or off. On thinks before answering — more accurate on hard inputs, but slower."
-								: "This model always reasons before answering; the level tunes how long it thinks. Low keeps the trace minimal and fastest, High is most thorough but slowest."
+								? tLlm("ollamaThinkingToggleTooltip")
+								: tLlm("ollamaThinkingLevelTooltip")
 					}
 				>
 					<OllamaThinkingControl

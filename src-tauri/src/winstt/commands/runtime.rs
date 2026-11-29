@@ -9,11 +9,11 @@
 // during cold start — the renderer's `pre_ready` contract).
 //
 // Generated renderer command mapping:
-//   getRuntimeInfo() → get_runtime_info
+//   getRuntimeInfo() → stt_runtime_info
 //   sttListModelsWithState() → stt_list_models_with_state
-//   assessDictationFit({ modelId, quantization, device }) → assess_dictation_fit
-//   assessOllamaFit({ sizeBytes }) → assess_ollama_fit
-//   IPC.GPU_GET_INFO                (`gpu:get-info`)                                 → gpu_get_info
+//   assessDictationFit({ modelId, quantization, device }) → stt_assess_dictation_fit
+//   assessOllamaFit({ sizeBytes }) → ollama_assess_fit
+//   IPC.GPU_GET_INFO                (`gpu:get-info`)                                 → gpu_info
 //
 // The fit assessment commands are intentionally best-effort: the renderer mirrors the SAME formulas
 // client-side (entities/system-resources/lib/fit-assessor.ts) and uses a typed nullable fallback,
@@ -21,21 +21,22 @@
 // only the actual selection-click round-trips here. Until the real footprint math lands they return
 // `None` (the client mirror covers the UI); the wiring + payload types are real.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager, State};
 
 use crate::managers::transcription::TranscriptionManager;
-use crate::winstt::catalog::{self as catalog, Accelerator};
+use crate::winstt::catalog::Accelerator;
+pub use crate::winstt::gpu::GpuInfoEntry;
+use crate::winstt::gpu::enumerate_gpus;
 use crate::winstt::managers::DownloadManager;
-use crate::winstt::stt::cache_probe::{CacheState, ProbeModel};
+use crate::winstt::stt::cache_probe::probe_cache_states;
 
-use super::catalog_data::{self, ModelCacheInfo, ModelsWithState, SystemInfoEntry};
 use super::settings::effective_realtime;
 use super::stt::picker_accelerator;
+use crate::winstt::catalog_data::{self, ModelsWithState, SystemInfoEntry};
 use crate::winstt::settings_store::read_settings_raw;
 
 /// Active-runtime snapshot — byte-identical to the renderer's `RuntimeInfoPayload` (ipc-client.ts):
@@ -124,7 +125,7 @@ fn provider_runtime(providers: &[String]) -> Option<(&'static str, bool)> {
     }
 }
 
-/// `get_runtime_info` — the active EP + loaded-model snapshot the GPU/CPU chip and the active-model
+/// `stt_runtime_info` — the active EP + loaded-model snapshot the GPU/CPU chip and the active-model
 /// reconciliation (`useSyncActiveModel`) read. Reads the loaded model from the TranscriptionManager
 /// (falling back to the persisted `model.model` when nothing is loaded yet). The EP is the LOADED
 /// engine's real per-session provider list whenever one is resident — so a DML-incompatible model
@@ -133,14 +134,14 @@ fn provider_runtime(providers: &[String]) -> Option<(&'static str, bool)> {
 /// to the persisted-device derivation (the cold-boot chip shows the user's chosen device intent).
 #[tauri::command]
 #[specta::specta]
-pub fn get_runtime_info(
+pub fn stt_runtime_info(
     app: AppHandle,
     transcription: State<'_, Arc<TranscriptionManager>>,
 ) -> RuntimeInfoPayload {
     runtime_info_snapshot(&app, transcription.inner().as_ref())
 }
 
-/// Build the active-EP + loaded-model snapshot. Shared by the `get_runtime_info` command and the
+/// Build the active-EP + loaded-model snapshot. Shared by the `stt_runtime_info` command and the
 /// swap orchestration (which pushes a fresh `stt:runtime-info` after each completed swap). Prefers
 /// the actually-loaded model; falls back to the persisted setting so the cold-boot chip shows the
 /// user's chosen model before the engine finishes loading.
@@ -252,70 +253,6 @@ pub async fn stt_list_models_with_state(
     Ok(catalog_data::models_with_state(accel, sys, &cache_by_model))
 }
 
-/// Build the `ProbeModel` list from the catalog const table, `await` the DownloadManager's HF cache
-/// probe (TTL-memoized), and reshape `(CacheState, downloaded, total)` → the renderer's
-/// `ModelCacheInfo`.
-pub(crate) async fn probe_cache_states(
-    downloads: &DownloadManager,
-) -> BTreeMap<String, BTreeMap<String, ModelCacheInfo>> {
-    let probe_models: Vec<ProbeModel> = catalog::STT_CATALOG
-        .iter()
-        .map(|m| ProbeModel {
-            id: m.id.to_string(),
-            family: m.family.as_str().to_string(),
-            onnx_name: m.onnx_model_name.to_string(),
-            quantizations: m
-                .available_quantizations
-                .iter()
-                .map(|q| q.to_string())
-                .collect(),
-        })
-        .collect();
-
-    let snapshot = downloads.cache_snapshot_async(&probe_models).await;
-    let mut out: BTreeMap<String, BTreeMap<String, ModelCacheInfo>> = BTreeMap::new();
-    for (model_id, by_quant) in snapshot {
-        let mut quant_map: BTreeMap<String, ModelCacheInfo> = BTreeMap::new();
-        for (quant, (state, downloaded, total)) in by_quant {
-            quant_map.insert(quant, cache_info_from(state, downloaded, total));
-        }
-        out.insert(model_id, quant_map);
-    }
-    out
-}
-
-/// `(CacheState, downloaded, total)` → renderer `ModelCacheInfo`. `cached` reports progress 1.0;
-/// `partial` reports the on-disk fraction; `not_cached` is zeroed.
-fn cache_info_from(state: CacheState, downloaded: u64, total: u64) -> ModelCacheInfo {
-    match state {
-        CacheState::Cached => ModelCacheInfo {
-            state: "cached".into(),
-            downloaded_bytes: downloaded,
-            total_bytes: total.max(downloaded),
-            progress: 1.0,
-        },
-        CacheState::Partial => {
-            let progress = if total > 0 {
-                (downloaded as f64 / total as f64).min(0.999)
-            } else {
-                0.0
-            };
-            ModelCacheInfo {
-                state: "partial".into(),
-                downloaded_bytes: downloaded,
-                total_bytes: total,
-                progress,
-            }
-        }
-        CacheState::NotCached => ModelCacheInfo {
-            state: "not_cached".into(),
-            downloaded_bytes: 0,
-            total_bytes: 0,
-            progress: 0.0,
-        },
-    }
-}
-
 /// Live system snapshot for the fitness fields. `sysinfo` for RAM + DXGI for VRAM. Zeros are
 /// a valid "unknown" answer (the fit heuristics skip warnings when RAM/VRAM read 0).
 pub(crate) fn system_info_snapshot() -> SystemInfoEntry {
@@ -350,11 +287,11 @@ pub struct FitAssessmentEntry {
     pub reasons: Vec<String>,
 }
 
-/// `assess_dictation_fit` — best-effort server fit for `(model_id, quantization, device)`. Returns
+/// `stt_assess_dictation_fit` — best-effort server fit for `(model_id, quantization, device)`. Returns
 /// `None` (client mirror covers it) until the real footprint+host math lands.
 #[tauri::command]
 #[specta::specta]
-pub fn assess_dictation_fit(
+pub fn stt_assess_dictation_fit(
     _app: AppHandle,
     model_id: String,
     quantization: Option<String>,
@@ -364,30 +301,22 @@ pub fn assess_dictation_fit(
     None
 }
 
-/// `assess_ollama_fit` — best-effort server fit for an Ollama model of `size_bytes`. `None` until
+/// `ollama_assess_fit` — best-effort server fit for an Ollama model of `size_bytes`. `None` until
 /// the host snapshot is wired; the renderer's `assessOllamaFitClient` mirror covers the UI.
 #[tauri::command]
 #[specta::specta]
-pub fn assess_ollama_fit(_app: AppHandle, size_bytes: u64) -> Option<FitAssessmentEntry> {
+pub fn ollama_assess_fit(_app: AppHandle, size_bytes: u64) -> Option<FitAssessmentEntry> {
     let _ = size_bytes;
     None
 }
 
-/// One GPU as the renderer's `GpuInfo` rows expect. `gpu_get_info` powers the model picker /
-/// quality settings GPU chip. Enumerate adapters via DXGI; empty list = "no GPU detected".
-#[derive(Clone, Debug, Serialize, Deserialize, Type, Default)]
-pub struct GpuInfoEntry {
-    pub name: String,
-    pub total_vram_bytes: u64,
-}
-
-/// `gpu_get_info` — the detected GPU list (drives the GPU chip + the "DirectML available?" hint).
+/// `gpu_info` — the detected GPU list (drives the GPU chip + the "DirectML available?" hint).
 /// Real DXGI adapter enumeration: a non-empty list means a DirectML-capable GPU exists, so the
 /// settings device picker stops lying ("no GPU") and offers the Auto/GPU option, agreeing with the
 /// main-window chip. Empty (true no-GPU box, or DXGI unavailable) → renderer shows "CPU only".
 #[tauri::command]
 #[specta::specta]
-pub async fn gpu_get_info(_app: AppHandle) -> Vec<GpuInfoEntry> {
+pub async fn gpu_info(_app: AppHandle) -> Vec<GpuInfoEntry> {
     // DXGI adapter discovery is a synchronous COM/driver call. Running it in a
     // synchronous Tauri command executes it on the Windows event-loop thread;
     // some DirectML drivers block that call while an execution provider is
@@ -399,90 +328,6 @@ pub async fn gpu_get_info(_app: AppHandle) -> Vec<GpuInfoEntry> {
             log::warn!("GPU enumeration worker failed: {error}");
             Vec::new()
         })
-}
-
-/// Enumerate physical GPU adapters via DXGI (skips the Microsoft Basic Render Driver / WARP
-/// software adapter). The single shipped binary already registers the DirectML EP on Windows; this
-/// just tells the UI (and VRAM fitness) whether a real GPU is present so the device choice is
-/// correct out of the box. Empty on non-Windows or if the DXGI factory can't be created.
-fn enumerate_gpus() -> Vec<GpuInfoEntry> {
-    #[cfg(windows)]
-    {
-        use windows::Win32::Graphics::Dxgi::{
-            CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1,
-        };
-        let mut gpus = Vec::new();
-        // SAFETY: DXGI factory and adapter interfaces are used only inside this enumeration
-        // block, and each fallible COM call is checked before its result is read.
-        unsafe {
-            let factory: IDXGIFactory1 = match CreateDXGIFactory1() {
-                Ok(f) => f,
-                Err(_) => return gpus,
-            };
-            let mut idx = 0u32;
-            while let Ok(adapter) = factory.EnumAdapters1(idx) {
-                idx += 1;
-                let desc = match adapter.GetDesc1() {
-                    Ok(d) => d,
-                    Err(_) => continue,
-                };
-                // Skip the software/WARP adapter (Microsoft Basic Render Driver).
-                if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
-                    continue;
-                }
-                let end = desc
-                    .Description
-                    .iter()
-                    .position(|&c| c == 0)
-                    .unwrap_or(desc.Description.len());
-                let name = String::from_utf16_lossy(&desc.Description[..end]);
-                if name.trim().is_empty() {
-                    continue;
-                }
-                let total_vram_bytes = desc.DedicatedVideoMemory as u64;
-                // Optimus / virtual-display drivers (e.g. spacedesk) can surface ONE physical GPU
-                // as two DXGI adapters. Dedupe by (name, vram) so the device picker lists one
-                // entry per real GPU instead of "NVIDIA … ×2".
-                if gpus.iter().any(|g: &GpuInfoEntry| {
-                    g.name == name && g.total_vram_bytes == total_vram_bytes
-                }) {
-                    continue;
-                }
-                gpus.push(GpuInfoEntry {
-                    name,
-                    total_vram_bytes,
-                });
-            }
-        }
-        gpus
-    }
-    #[cfg(not(windows))]
-    {
-        Vec::new()
-    }
-}
-
-/// The largest detected GPU's total VRAM in bytes (0 if no GPU / non-Windows). The load-path
-/// RAM/VRAM-aware auto-quant selector (`stt::fit_aware_auto_quant`) uses this to size the DirectML
-/// budget. DXGI exposes only the static dedicated cap (not live free VRAM), which is the right
-/// "can this model fit" upper bound for the auto choice.
-pub(crate) fn detected_max_vram_bytes() -> u64 {
-    static MAX_VRAM_BYTES: OnceLock<u64> = OnceLock::new();
-    *MAX_VRAM_BYTES.get_or_init(|| {
-        enumerate_gpus()
-            .iter()
-            .map(|g| g.total_vram_bytes)
-            .max()
-            .unwrap_or(0)
-    })
-}
-
-/// Whether the persisted device intent is GPU (helper reused by the runtime chip + tests).
-pub fn persisted_device_is_gpu(app: &AppHandle) -> bool {
-    !matches!(
-        crate::winstt::stt::resolve_accelerator(read_settings_raw(app).model.device),
-        crate::winstt::stt::Accelerator::Cpu
-    )
 }
 
 #[cfg(test)]

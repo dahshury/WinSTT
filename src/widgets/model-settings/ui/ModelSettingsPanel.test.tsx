@@ -7,7 +7,7 @@ import {
 	waitFor,
 	type RenderResult,
 } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { useConnectionStore } from "@/entities/connection";
 import {
 	useCatalogStore,

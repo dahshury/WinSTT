@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { useSettingsStore } from "@/entities/setting";
 import { useIntegrationVerifyStore } from "../model/integration-verify-store";
 import { IntegrationsSettingsPanel } from "./IntegrationsSettingsPanel";

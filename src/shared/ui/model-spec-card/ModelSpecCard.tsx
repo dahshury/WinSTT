@@ -28,10 +28,11 @@ function PriceChip({
 	tier: 1 | 2 | 3;
 	label?: string | undefined;
 }) {
+	const t = useTranslations("modelPicker");
 	return (
 		<span
 			className="shrink-0 rounded-md bg-foreground/[0.06] px-1.5 py-0.5 font-semibold text-[11px] text-foreground-secondary leading-none ring-1 ring-inset ring-divider-strong"
-			title={label ?? `Pricing tier ${tier} of 3`}
+			title={label ?? t("pricingTier", { tier })}
 		>
 			{"$".repeat(tier)}
 		</span>

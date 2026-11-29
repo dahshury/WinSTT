@@ -1,14 +1,22 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { act, type RenderHookResult, renderHook } from "@testing-library/react";
+import {
+	act,
+	type RenderHookResult,
+	renderHook,
+	waitFor,
+} from "@testing-library/react";
+import {
+	emitNativeEvent,
+	type NativeEventName,
+	nativeListenerCount,
+} from "@test/native";
 import { useSettingsStore } from "@/entities/setting";
-import { IPC } from "@test/mocks/legacy-ipc";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
 import { useVisualizerStore } from "../model/visualizer-store";
 import { useVisualizerSync } from "./use-visualizer-sync";
 
-const originalApi = window.nativeBridge;
 const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
 const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
-const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
 const frameCallbacks = new Map<number, FrameRequestCallback>();
 let nextFrameId = 1;
 // Track every mounted hook so afterEach can tear down its subscriptions and
@@ -21,7 +29,6 @@ function renderHookTracked<T>(cb: () => T): RenderHookResult<T, void> {
 }
 
 beforeEach(() => {
-	listeners.clear();
 	frameCallbacks.clear();
 	nextFrameId = 1;
 	globalThis.requestAnimationFrame = (callback: FrameRequestCallback) => {
@@ -40,20 +47,6 @@ beforeEach(() => {
 		sentencePulse: 0,
 	});
 	useSettingsStore.getState().resetSettings();
-	window.nativeBridge = {
-		...originalApi,
-		on: (channel: string, cb: (...args: unknown[]) => void) => {
-			const list = listeners.get(channel) ?? [];
-			list.push(cb);
-			listeners.set(channel, list);
-			return () => {
-				listeners.set(
-					channel,
-					(listeners.get(channel) ?? []).filter((x) => x !== cb),
-				);
-			};
-		},
-	};
 });
 
 afterEach(() => {
@@ -63,14 +56,11 @@ afterEach(() => {
 	mountedHooks = [];
 	globalThis.requestAnimationFrame = originalRequestAnimationFrame;
 	globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
-	window.nativeBridge = originalApi;
 	useSettingsStore.getState().resetSettings();
 });
 
-function fire(channel: string, ...args: unknown[]) {
-	for (const cb of listeners.get(channel) ?? []) {
-		cb(...args);
-	}
+function fire(event: NativeEventName, payload?: unknown) {
+	emitNativeEvent(event, payload);
 }
 
 function runNextFrame(): void {
@@ -96,34 +86,34 @@ function drainFrames(limit = 100): number {
 }
 
 describe("useVisualizerSync", () => {
-	test("subscribes to all visualizer-sync channels", () => {
+	test("subscribes to all visualizer-sync events", () => {
 		renderHookTracked(() => useVisualizerSync());
 		for (const ch of [
-			IPC.STT_RECORDING_START,
-			IPC.STT_RECORDING_STOP,
-			IPC.STT_VAD_START,
-			IPC.STT_VAD_STOP,
-			IPC.STT_AUDIO_LEVEL,
-			IPC.STT_FULL_SENTENCE,
-			IPC.STT_LOOPBACK_STOPPED,
+			NATIVE_EVENTS.STT_RECORDING_START,
+			NATIVE_EVENTS.STT_RECORDING_STOP,
+			NATIVE_EVENTS.STT_VAD_START,
+			NATIVE_EVENTS.STT_VAD_STOP,
+			NATIVE_EVENTS.STT_AUDIO_LEVEL,
+			NATIVE_EVENTS.STT_FULL_SENTENCE,
+			NATIVE_EVENTS.STT_LOOPBACK_STOPPED,
 		]) {
-			expect(listeners.has(ch)).toBe(true);
+			expect(nativeListenerCount(ch)).toBe(1);
 		}
 	});
 
 	test("recording-start sets isRecording=true", () => {
 		renderHookTracked(() => useVisualizerSync());
-		fire(IPC.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
 		expect(useVisualizerStore.getState().isRecording).toBe(true);
 		expect(frameCallbacks.size).toBe(0);
 	});
 
 	test("coalesces audio-level events into one frame and does not poll afterward", () => {
 		renderHookTracked(() => useVisualizerSync());
-		fire(IPC.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
 
-		fire(IPC.STT_AUDIO_LEVEL, { level: 0.2 });
-		fire(IPC.STT_AUDIO_LEVEL, { level: 0.7 });
+		fire(NATIVE_EVENTS.STT_AUDIO_LEVEL, { level: 0.2 });
+		fire(NATIVE_EVENTS.STT_AUDIO_LEVEL, { level: 0.7 });
 
 		expect(frameCallbacks.size).toBe(1);
 		expect(useVisualizerStore.getState().audioLevel).toBe(0);
@@ -141,7 +131,7 @@ describe("useVisualizerSync", () => {
 		// emitted. Its lifecycle reconciliation restores this retained state, but
 		// the hook never receives the missed recording-start edge.
 		act(() => useVisualizerStore.getState().recordingStarted());
-		fire(IPC.STT_AUDIO_LEVEL, { level: 0.65 });
+		fire(NATIVE_EVENTS.STT_AUDIO_LEVEL, { level: 0.65 });
 
 		expect(frameCallbacks.size).toBe(1);
 		runNextFrame();
@@ -152,8 +142,8 @@ describe("useVisualizerSync", () => {
 	test("ignores audio-level and sentence events outside an active recording", () => {
 		renderHookTracked(() => useVisualizerSync());
 
-		fire(IPC.STT_AUDIO_LEVEL, { level: 0.7 });
-		fire(IPC.STT_FULL_SENTENCE, { text: "done" });
+		fire(NATIVE_EVENTS.STT_AUDIO_LEVEL, { level: 0.7 });
+		fire(NATIVE_EVENTS.STT_FULL_SENTENCE, { text: "done" });
 
 		expect(frameCallbacks.size).toBe(0);
 		expect(useVisualizerStore.getState().audioLevel).toBe(0);
@@ -162,9 +152,9 @@ describe("useVisualizerSync", () => {
 
 	test("runs sentence pulse decay only until it reaches zero", () => {
 		renderHookTracked(() => useVisualizerSync());
-		fire(IPC.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
 
-		fire(IPC.STT_FULL_SENTENCE, { text: "done" });
+		fire(NATIVE_EVENTS.STT_FULL_SENTENCE, { text: "done" });
 		expect(frameCallbacks.size).toBe(1);
 
 		runNextFrame();
@@ -179,12 +169,12 @@ describe("useVisualizerSync", () => {
 
 	test("recording-stop cancels pending audio and pulse frames", () => {
 		renderHookTracked(() => useVisualizerSync());
-		fire(IPC.STT_RECORDING_START);
-		fire(IPC.STT_AUDIO_LEVEL, { level: 0.8 });
-		fire(IPC.STT_FULL_SENTENCE, { text: "done" });
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_AUDIO_LEVEL, { level: 0.8 });
+		fire(NATIVE_EVENTS.STT_FULL_SENTENCE, { text: "done" });
 		expect(frameCallbacks.size).toBe(2);
 
-		fire(IPC.STT_RECORDING_STOP);
+		fire(NATIVE_EVENTS.STT_RECORDING_STOP);
 
 		expect(frameCallbacks.size).toBe(0);
 		expect(useVisualizerStore.getState().audioLevel).toBe(0);
@@ -193,24 +183,24 @@ describe("useVisualizerSync", () => {
 
 	test("recording-stop clears isRecording and isSpeaking", () => {
 		renderHookTracked(() => useVisualizerSync());
-		fire(IPC.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
 		useVisualizerStore.setState({ isSpeaking: true });
-		fire(IPC.STT_RECORDING_STOP);
+		fire(NATIVE_EVENTS.STT_RECORDING_STOP);
 		expect(useVisualizerStore.getState().isRecording).toBe(false);
 		expect(useVisualizerStore.getState().isSpeaking).toBe(false);
 	});
 
 	test("vad-start and vad-stop toggle isSpeaking", () => {
 		renderHookTracked(() => useVisualizerSync());
-		fire(IPC.STT_VAD_START);
+		fire(NATIVE_EVENTS.STT_VAD_START);
 		expect(useVisualizerStore.getState().isSpeaking).toBe(true);
-		fire(IPC.STT_VAD_STOP);
+		fire(NATIVE_EVENTS.STT_VAD_STOP);
 		expect(useVisualizerStore.getState().isSpeaking).toBe(false);
 	});
 
 	test("recordingMode change resets stale isRecording (mode-switch bug fix)", () => {
 		renderHookTracked(() => useVisualizerSync());
-		fire(IPC.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
 		expect(useVisualizerStore.getState().isRecording).toBe(true);
 
 		// Switching mode (e.g. listen -> ptt) never emits a recording-lifecycle
@@ -230,7 +220,7 @@ describe("useVisualizerSync", () => {
 
 	test("recordingMode change to the same value is a no-op (no redundant reset)", () => {
 		renderHookTracked(() => useVisualizerSync());
-		fire(IPC.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
 		useVisualizerStore.setState({ audioLevel: 0.4 });
 
 		// Re-applying the same mode (default "ptt") must not reset an
@@ -256,10 +246,10 @@ describe("useVisualizerSync", () => {
 
 	test("loopback-stopped event resets stale isRecording", () => {
 		renderHookTracked(() => useVisualizerSync());
-		fire(IPC.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
 		expect(useVisualizerStore.getState().isRecording).toBe(true);
 
-		fire(IPC.STT_LOOPBACK_STOPPED);
+		fire(NATIVE_EVENTS.STT_LOOPBACK_STOPPED);
 
 		expect(useVisualizerStore.getState().isRecording).toBe(false);
 		expect(useVisualizerStore.getState().isSpeaking).toBe(false);
@@ -267,19 +257,21 @@ describe("useVisualizerSync", () => {
 		expect(useVisualizerStore.getState().sentencePulse).toBe(0);
 	});
 
-	test("unmount unsubscribes all listeners", () => {
+	test("unmount unsubscribes all listeners", async () => {
 		const { unmount } = renderHook(() => useVisualizerSync());
 		unmount();
-		for (const ch of [
-			IPC.STT_RECORDING_START,
-			IPC.STT_RECORDING_STOP,
-			IPC.STT_VAD_START,
-			IPC.STT_VAD_STOP,
-			IPC.STT_AUDIO_LEVEL,
-			IPC.STT_FULL_SENTENCE,
-			IPC.STT_LOOPBACK_STOPPED,
-		]) {
-			expect(listeners.get(ch)?.length ?? 0).toBe(0);
-		}
+		await waitFor(() => {
+			for (const ch of [
+				NATIVE_EVENTS.STT_RECORDING_START,
+				NATIVE_EVENTS.STT_RECORDING_STOP,
+				NATIVE_EVENTS.STT_VAD_START,
+				NATIVE_EVENTS.STT_VAD_STOP,
+				NATIVE_EVENTS.STT_AUDIO_LEVEL,
+				NATIVE_EVENTS.STT_FULL_SENTENCE,
+				NATIVE_EVENTS.STT_LOOPBACK_STOPPED,
+			]) {
+				expect(nativeListenerCount(ch)).toBe(0);
+			}
+		});
 	});
 });

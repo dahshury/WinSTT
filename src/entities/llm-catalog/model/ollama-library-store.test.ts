@@ -1,11 +1,16 @@
-import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import {
+	afterAll,
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "bun:test";
+import { mockCommand } from "@test/native";
 import type { OllamaLibraryHit, OllamaLibraryTag } from "@/shared/api/models";
 
-// Per-test fakes so we can swap return values without re-mocking the module.
-// `mock.module` is process-global under bun:test and never torn down — any
-// partial shim leaks. Spread the complete IPC fake then override only what
-// this suite controls.
+// Per-test fakes for the real generated commands behind the ipc-client
+// wrappers, so we can swap return values per test.
 interface CatalogResult {
 	error?: string;
 	hits: readonly OllamaLibraryHit[];
@@ -22,25 +27,24 @@ const tagsState: { value: TagsResult } = { value: { model: "", tags: [] } };
 const hitState: { value: OllamaLibraryHit } = { value: { name: "" } };
 const callCounts = { catalog: 0, tags: 0, hit: 0 };
 
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	fetchOllamaLibraryCatalog: async () => {
+function installCommandFakes(): void {
+	mockCommand("ollama_refresh_library", async () => {
 		callCounts.catalog++;
 		// Resolve on next microtask so concurrent calls overlap.
 		await Promise.resolve();
-		return catalogState.value;
-	},
-	fetchOllamaLibraryTags: async (model: string) => {
+		return catalogState.value as never;
+	});
+	mockCommand("ollama_refresh_tags", async (model) => {
 		callCounts.tags++;
 		await Promise.resolve();
-		return { ...tagsState.value, model };
-	},
-	fetchOllamaModelHit: async (model: string) => {
+		return { ...tagsState.value, model } as never;
+	});
+	mockCommand("ollama_refresh_model_hit", async (model) => {
 		callCounts.hit++;
 		await Promise.resolve();
-		return { ...hitState.value, name: hitState.value.name || model };
-	},
-}));
+		return { ...hitState.value, name: hitState.value.name || model } as never;
+	});
+}
 
 const {
 	useOllamaLibraryStore,
@@ -63,6 +67,7 @@ function resetStore(): void {
 	callCounts.hit = 0;
 }
 
+beforeEach(installCommandFakes);
 afterEach(resetStore);
 afterAll(resetStore);
 

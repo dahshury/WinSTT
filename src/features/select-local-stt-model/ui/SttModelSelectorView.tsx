@@ -24,6 +24,7 @@ import type {
 } from "./SttModelCard";
 import { SttModelList } from "./SttModelList";
 import { SttModelSelectorTrigger } from "./SttModelSelectorTrigger";
+import { useTranslations } from "use-intl";
 
 type SttModelChange = (
 	modelId: string,
@@ -126,6 +127,7 @@ export interface SttModelSelectorViewProps {
 export function SttModelSelectorView(
 	props: SttModelSelectorViewProps,
 ): ReactNode {
+	const t = useTranslations("modelPicker");
 	const {
 		activeRailId,
 		compact = false,
@@ -272,7 +274,7 @@ export function SttModelSelectorView(
 			popupHeightClass={popupHeightClass}
 			popupRef={popupRef}
 			popupWidthClass={popupWidthClass}
-			searchPlaceholder="Search transcription models"
+			searchPlaceholder={t("searchSttPlaceholder")}
 			selectedItemKey={selectedModel?.id || value || undefined}
 			sidebarSlot={
 				railItems.length > 1 ? (

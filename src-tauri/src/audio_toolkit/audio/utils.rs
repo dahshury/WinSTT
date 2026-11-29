@@ -1,7 +1,58 @@
 use anyhow::Result;
 use hound::{WavReader, WavSpec, WavWriter};
 use log::debug;
+use std::io::{Cursor, Seek, Write};
 use std::path::Path;
+
+/// Duration in whole milliseconds of `samples` mono samples at `sample_rate` Hz.
+pub fn samples_to_ms(samples: usize, sample_rate: usize) -> u64 {
+    if sample_rate == 0 {
+        return 0;
+    }
+    ((samples as u128 * 1000) / sample_rate as u128) as u64
+}
+
+/// The one f32 -> 16-bit PCM conversion every WAV writer uses: clamp to [-1, 1], scale by
+/// `i16::MAX`, truncate toward zero (NaN maps to 0).
+#[inline]
+pub fn f32_to_pcm16(sample: f32) -> i16 {
+    (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16
+}
+
+fn pcm16_spec(sample_rate: u32, channels: u16) -> WavSpec {
+    WavSpec {
+        channels: channels.max(1),
+        sample_rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    }
+}
+
+fn write_pcm16<W: Write + Seek>(
+    writer: W,
+    samples: &[f32],
+    sample_rate: u32,
+    channels: u16,
+) -> hound::Result<()> {
+    let mut writer = WavWriter::new(writer, pcm16_spec(sample_rate, channels))?;
+    for &sample in samples {
+        writer.write_sample(f32_to_pcm16(sample))?;
+    }
+    writer.finalize()
+}
+
+/// Encode interleaved f32 samples as an in-memory 16-bit PCM WAV (cloud STT uploads,
+/// base64 `input_audio` bodies) — byte-identical to what [`save_wav_file_with_spec`] writes.
+pub fn encode_wav_bytes(
+    samples: &[f32],
+    sample_rate: u32,
+    channels: u16,
+) -> hound::Result<Vec<u8>> {
+    let capacity = 44usize.saturating_add(samples.len().saturating_mul(2));
+    let mut cursor = Cursor::new(Vec::<u8>::with_capacity(capacity));
+    write_pcm16(&mut cursor, samples, sample_rate, channels)?;
+    Ok(cursor.into_inner())
+}
 
 /// Read a WAV file and return normalised f32 samples.
 pub fn read_wav_samples<P: AsRef<Path>>(file_path: P) -> Result<Vec<f32>> {
@@ -61,22 +112,8 @@ pub fn save_wav_file_with_spec<P: AsRef<Path>>(
     sample_rate: u32,
     channels: u16,
 ) -> Result<()> {
-    let spec = WavSpec {
-        channels: channels.max(1),
-        sample_rate,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-
-    let mut writer = WavWriter::create(file_path.as_ref(), spec)?;
-
-    // Convert f32 samples to i16 for WAV
-    for sample in samples {
-        let sample_i16 = (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
-        writer.write_sample(sample_i16)?;
-    }
-
-    writer.finalize()?;
+    let file = std::io::BufWriter::new(std::fs::File::create(file_path.as_ref())?);
+    write_pcm16(file, samples, sample_rate, channels)?;
     debug!("Saved WAV file: {:?}", file_path.as_ref());
     Ok(())
 }
@@ -141,5 +178,23 @@ mod tests {
     fn wav_duration_ms_missing_file_is_none() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(wav_duration_ms(dir.path().join("nope.wav")), None);
+    }
+
+    #[test]
+    fn encode_wav_bytes_matches_the_file_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.wav");
+        let samples = [0.0f32, 0.5, -0.5, 1.5, -1.5, f32::NAN];
+        save_wav_file_with_spec(&path, &samples, 24_000, 1).unwrap();
+        let bytes = encode_wav_bytes(&samples, 24_000, 1).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(bytes.len(), 44 + samples.len() * 2);
+    }
+
+    #[test]
+    fn samples_to_ms_at_16k() {
+        assert_eq!(samples_to_ms(16_000, 16_000), 1000);
+        assert_eq!(samples_to_ms(8, 16_000), 0);
+        assert_eq!(samples_to_ms(5, 0), 0);
     }
 }

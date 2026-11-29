@@ -19,8 +19,16 @@ use std::sync::Mutex;
 
 use tauri::AppHandle;
 
-use crate::winstt::stt::{self, WordResult};
+use crate::winstt::stt::{self, WordResult, segment_timing};
 use crate::winstt::word_timestamps::{self, MappedWord, WordTiming};
+
+/// Share of a transcript's units the aligner's own transcript must agree with before its mapped
+/// timings are trusted for file-transcript segments (see [`WordAligner::align_units`]).
+const MIN_UNIT_MATCH: f32 = 0.6;
+
+/// Longest plausible duration of the aligner's last word. Cross-attention DTW has nowhere to put the
+/// audio after the final token, so that word's window runs on to the end of the clip.
+const MAX_FINAL_WORD_S: f64 = 1.0;
 
 /// Multilingual tiny Whisper export exposing `cross_attentions.*` decoder outputs (what the DTW
 /// needs). ~40 MB, HF-cached once. Matches `word_aligner.py::DEFAULT_ALIGN_MODEL`.
@@ -54,6 +62,99 @@ impl WordAligner {
     /// Returns an empty vec when the alignment engine isn't available (the documented degrade:
     /// history playback falls back to no highlight, transcript intact).
     pub fn align_words(&self, audio: &[f32], text: &str) -> Result<Vec<WordResult>, String> {
+        let timed = self.timed_words(audio)?;
+        // USE-OUR-WORDS: relabel the aligner's timed words onto OUR transcript so the highlight
+        // matches the exact words on screen. Empty `known_text` → return the aligner's own words.
+        if text.trim().is_empty() {
+            return Ok(timed);
+        }
+        Ok(Self::map_timings_to_known_text(&timed, text))
+    }
+
+    /// Measured `(start, end)` seconds for the [`segment_timing::text_units`] units of `text`
+    /// (words; single characters for CJK), relative to `audio`. Used to time file transcripts from
+    /// engines that expose no alignment of their own.
+    ///
+    /// Covers every unit, or only a leading run of them when the aligner's own transcript stopped
+    /// early (Whisper tends to end at a long pause): the caller then aligns the remaining audio
+    /// against the remaining text. `None` when the aligner is unavailable, or when its transcript
+    /// agrees with fewer than [`MIN_UNIT_MATCH`] of the covered units — the mapped times would then be
+    /// interpolations rather than measurements, and the caller's VAD estimate is the better source.
+    pub fn align_units(&self, audio: &[f32], text: &str) -> Option<Vec<(f32, f32)>> {
+        if segment_timing::text_units(text).is_empty() {
+            return None;
+        }
+        match self.timed_words(audio) {
+            Ok(timed) => Self::units_from_timed_words(&timed, text),
+            Err(e) => {
+                log::debug!("[word-aligner] unit alignment failed: {e}");
+                None
+            }
+        }
+    }
+
+    /// The mapping half of [`Self::align_units`]: transfer the aligner's `timed` words onto the
+    /// leading units of `text` they cover, or `None` below the [`MIN_UNIT_MATCH`] agreement gate.
+    pub fn units_from_timed_words(timed: &[WordResult], text: &str) -> Option<Vec<(f32, f32)>> {
+        let units = segment_timing::text_units(text);
+        if units.is_empty() || timed.is_empty() {
+            return None;
+        }
+        // Break the aligner's words into the same units (a CJK word into its characters), spreading
+        // each word's window evenly across its units. Whisper emits punctuation as words of its own
+        // (the final one often stretched to the end of the audio); they time nothing and would hide
+        // where its transcript really stopped, so they are dropped.
+        let mut timed_units: Vec<WordTiming> = Vec::with_capacity(timed.len());
+        for word in timed
+            .iter()
+            .filter(|w| w.text.chars().any(char::is_alphanumeric))
+        {
+            let parts = segment_timing::text_units(&word.text);
+            let step = (word.end - word.start) / parts.len().max(1) as f32;
+            for (k, part) in parts.iter().enumerate() {
+                let start = word.start + step * k as f32;
+                timed_units.push(WordTiming {
+                    word: word.text[part.clone()].to_string(),
+                    start: start as f64,
+                    end: (start + step) as f64,
+                    tokens: Vec::new(),
+                });
+            }
+        }
+        if let Some(last) = timed_units.last_mut() {
+            last.end = last.end.min(last.start + MAX_FINAL_WORD_S);
+        }
+        let known: Vec<String> = units.iter().map(|u| text[u.clone()].to_string()).collect();
+        let runs = word_timestamps::matched_runs(&timed_units, &known);
+        let Some((last_timed, last_known)) = runs.last() else {
+            log::debug!("[word-aligner] unit alignment rejected: no unit matched");
+            return None;
+        };
+        // When the aligner's words end with the last agreeing unit, it stopped transcribing there:
+        // only that prefix is measured. Otherwise its trailing words time our trailing units.
+        let covered = if last_timed.end >= timed_units.len() {
+            last_known.end
+        } else {
+            known.len()
+        };
+        let matched: usize = runs.iter().map(|(_, b)| b.len()).sum();
+        if (matched as f32) < MIN_UNIT_MATCH * covered as f32 {
+            log::debug!(
+                "[word-aligner] unit alignment rejected: {matched}/{covered} units matched"
+            );
+            return None;
+        }
+        Some(
+            word_timestamps::map_timings_to_text(&timed_units, &known[..covered])
+                .into_iter()
+                .map(|m| (m.start as f32, m.end as f32))
+                .collect(),
+        )
+    }
+
+    /// The aligner's own timed words for `audio` (long audio chunked on silence). Empty when the
+    /// alignment engine isn't available.
+    fn timed_words(&self, audio: &[f32]) -> Result<Vec<WordResult>, String> {
         let mut guard = self.engine.lock().map_err(|_| "word aligner poisoned")?;
         if matches!(*guard, WordAlignerState::Untried) {
             // First touch: attempt the load exactly once and cache the outcome.
@@ -113,13 +214,7 @@ impl WordAligner {
                 Err(e) => return Err(format!("word alignment failed: {e}")),
             }
         };
-
-        // USE-OUR-WORDS: relabel the aligner's timed words onto OUR transcript so the highlight
-        // matches the exact words on screen. Empty `known_text` → return the aligner's own words.
-        if text.trim().is_empty() {
-            return Ok(timed);
-        }
-        Ok(Self::map_timings_to_known_text(&timed, text))
+        Ok(timed)
     }
 
     /// Relabel the aligner's TIMED words with OUR `known_text` words via the ported
@@ -269,5 +364,72 @@ mod tests {
         assert!(mapped.iter().all(|w| w.start == 0.0 && w.end == 0.0));
         assert_eq!(mapped[0].text, "hello");
         assert_eq!(mapped[1].text, "world");
+    }
+
+    fn words(spec: &[(&str, f32, f32)]) -> Vec<WordResult> {
+        spec.iter()
+            .map(|&(text, start, end)| WordResult {
+                speaker: None,
+                text: text.into(),
+                start,
+                end,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_aligner_that_stops_early_measures_only_the_units_it_reached() {
+        // Whisper ended at the pause after "you": the trailing sentence stays for another pass.
+        let timed = words(&[("Thank", 1.0, 1.3), ("you.", 1.3, 1.6)]);
+        let units = WordAligner::units_from_timed_words(&timed, "Thank you. Come in town.");
+        assert_eq!(units, Some(vec![(1.0, 1.3), (1.3, 1.6)]));
+    }
+
+    #[test]
+    fn punctuation_words_do_not_hide_where_the_aligner_stopped() {
+        // Whisper's own "." stretched to 21 s must not count as coverage of the trailing text.
+        let timed = words(&[
+            ("Yes", 0.0, 0.4),
+            (",", 0.4, 0.9),
+            ("budget", 1.0, 1.5),
+            (".", 1.5, 2.0),
+            ("Thank", 3.0, 3.2),
+            ("you", 3.2, 3.5),
+            (".", 3.5, 21.0),
+        ]);
+        let units =
+            WordAligner::units_from_timed_words(&timed, "Yes, budget. Thank you. Come in town.");
+        assert_eq!(
+            units,
+            Some(vec![(0.0, 0.4), (1.0, 1.5), (3.0, 3.2), (3.2, 3.5)])
+        );
+        // The last word itself stretched to the end of the clip is cut back.
+        let timed = words(&[("Thank", 3.0, 3.2), ("you", 3.2, 21.0)]);
+        assert_eq!(
+            WordAligner::units_from_timed_words(&timed, "Thank you. Come in."),
+            Some(vec![(3.0, 3.2), (3.2, 4.2)])
+        );
+    }
+
+    #[test]
+    fn trailing_aligner_words_time_the_trailing_units() {
+        // The aligner kept going ("town" misheard as "down"), so every unit is covered.
+        let timed = words(&[("come", 0.0, 0.3), ("in", 0.3, 0.5), ("down", 0.5, 0.9)]);
+        let units = WordAligner::units_from_timed_words(&timed, "Come in town.").unwrap();
+        assert_eq!(units.len(), 3);
+        assert_eq!(units[2], (0.5, 0.9));
+    }
+
+    #[test]
+    fn a_disagreeing_aligner_is_rejected() {
+        let timed = words(&[
+            ("hello", 0.0, 0.3),
+            ("there", 0.3, 0.6),
+            ("friend", 0.6, 0.9),
+        ]);
+        assert_eq!(
+            WordAligner::units_from_timed_words(&timed, "Hello world again today."),
+            None
+        );
     }
 }

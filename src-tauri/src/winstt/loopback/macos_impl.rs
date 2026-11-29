@@ -45,6 +45,7 @@ use super::{
 };
 use crate::audio_toolkit::audio::FrameResampler;
 use crate::audio_toolkit::constants::WHISPER_SAMPLE_RATE;
+use crate::winstt::sync_ext::MutexExt;
 
 /// Audio sample rate requested from SCK (its documented default). The real
 /// per-buffer rate is read from the sample-buffer format and the resampler is
@@ -154,7 +155,7 @@ define_class!(
             // SAFETY: `sample_buffer` is a valid audio CMSampleBuffer from SCK.
             let extracted = unsafe { extract_mono_i16(sample_buffer) };
             if let Some((mono, in_rate)) = extracted {
-                let mut state = self.ivars().state.lock().unwrap_or_else(|e| e.into_inner());
+                let mut state = self.ivars().state.lock_recover();
                 state.process(mono, in_rate);
             }
         }
@@ -179,7 +180,7 @@ impl StreamOutput {
     /// Drop the sink so the consumer channel closes even if SCK still holds a
     /// reference to this delegate after stop.
     fn close(&self) {
-        let mut state = self.ivars().state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.ivars().state.lock_recover();
         state.sink = None;
     }
 }
@@ -358,7 +359,7 @@ unsafe extern "C-unwind" fn shareable_invoke(
     // Retain so the object survives past this callback / its autorelease pool.
     // SAFETY: `content` is a valid (or null) SCShareableContent from SCK.
     let stored = unsafe { Retained::retain(content) }.map_or(0, |r| Retained::into_raw(r) as usize);
-    let mut slot = SHAREABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut slot = SHAREABLE.lock_recover();
     if slot.content != 0 {
         // Drop stale content from a previous (timed-out) fetch.
         // SAFETY: `slot.content` was produced by a prior `Retained::into_raw`.
@@ -374,7 +375,7 @@ fn fetch_shareable_content(
 ) -> Result<Retained<SCShareableContent>, LoopbackError> {
     // Reset the rendezvous slot.
     {
-        let mut slot = SHAREABLE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut slot = SHAREABLE.lock_recover();
         if slot.content != 0 {
             // SAFETY: prior `Retained::into_raw` pointer.
             drop(unsafe { Retained::from_raw(slot.content as *mut SCShareableContent) });
@@ -407,7 +408,7 @@ fn fetch_shareable_content(
     }
 
     // Wait (bounded) for the callback.
-    let mut slot = SHAREABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut slot = SHAREABLE.lock_recover();
     let deadline = Instant::now() + timeout;
     while !slot.ready {
         let now = Instant::now();

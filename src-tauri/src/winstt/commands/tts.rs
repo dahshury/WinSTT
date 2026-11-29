@@ -10,6 +10,7 @@
 // `ipc-client.ts` expects (TtsSpeakResult / TtsVoiceCatalog / CloudTtsVoiceCatalog
 // / {tier,creditsExhausted} / TtsDownloadEstimatePayload).
 
+use crate::winstt::event_names;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,8 +19,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::command_auth;
 use crate::winstt::managers::TtsManager;
 use crate::winstt::managers::tts_manager::{
-    CloudSubscriptionPayload, CloudVoiceCatalogPayload, DownloadEstimatePayload,
-    VoiceCatalogPayload,
+    CloudSubscriptionPayload, CloudVoiceCatalogPayload, VoiceCatalogPayload,
 };
 
 const TTS_OVERLAY_READY_TIMEOUT: Duration = Duration::from_millis(750);
@@ -75,73 +75,6 @@ pub async fn tts_speak(
     let speed_mgr = mgr.clone();
     let panic_rid = request_id.clone();
     // Run the blocking synthesis off the async pump.
-    tauri::async_runtime::spawn_blocking(move || {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            mgr.read_aloud(&rid, &text, &voice, &lang, move || {
-                speed_mgr.current_speed()
-            });
-        }));
-        if result.is_err() {
-            mgr.fail_request(&panic_rid, "TTS synthesis panicked");
-        }
-    });
-    Ok(SpeakResult { request_id })
-}
-
-/// `tts_speak_selection` — read the current selection aloud (the read hotkey).
-/// The selected text is captured by the caller (context sidecar / clipboard) and
-/// passed in; this wraps the same source-aware synthesis path. An empty selection
-/// emits `tts:failed { reason: "No text selected" }` (mirrors the reference).
-#[tauri::command]
-#[specta::specta]
-pub async fn tts_speak_selection(
-    app: AppHandle,
-    tts: State<'_, Arc<TtsManager>>,
-    text: Option<String>,
-    voice: Option<String>,
-    lang: Option<String>,
-    speed: Option<f32>,
-) -> Result<SpeakResult, String> {
-    let mgr = tts.inner().clone();
-    let request_id = mgr.next_request_id();
-    let text = text.unwrap_or_default();
-    if text.trim().is_empty() {
-        // No selection — surface the same failure the reference path broadcasts so
-        // the overlay pill shows the error and resets.
-        let _ = app.emit(
-            "tts:failed",
-            serde_json::json!({ "requestId": "", "reason": "No text selected" }),
-        );
-        return Ok(SpeakResult::default());
-    }
-    reserve_tts_playback_layer(&app);
-    // Track the id before annotating so the read is cancellable during the
-    // round-trip: the renderer holds no id yet (this command has not returned),
-    // so Escape / `ttsCancel()` reaches it only through `cancel_all`, which can
-    // only mark ids the registry already knows. Mirrors `ReadAloudAction`.
-    let cancel = mgr.track_request(&request_id);
-    // Same post-processing the hotkey path runs (`ReadAloudAction`): both are
-    // "read this selection", so both must run the modifier + inline-tag passes, or
-    // the feature would depend on which of the two fired. Fail-soft — see
-    // `prepare_read_aloud_text`.
-    let text =
-        crate::winstt::commands::tts_voice::prepare_read_aloud_text(&app, &text, &cancel).await;
-    if mgr.is_cancelled(&request_id) {
-        // Cancelled mid-preparation: `cancel_all` already emitted the terminal
-        // `tts:completed`, so report "nothing started" (the same empty result the
-        // no-selection branch returns) rather than handing back an id for a read
-        // that will never emit anything.
-        mgr.release_request(&request_id);
-        return Ok(SpeakResult::default());
-    }
-    let rid = request_id.clone();
-    let voice = voice.unwrap_or_default();
-    let lang = lang.unwrap_or_default();
-    if let Some(sp) = speed {
-        mgr.set_speed(sp);
-    }
-    let speed_mgr = mgr.clone();
-    let panic_rid = request_id.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             mgr.read_aloud(&rid, &text, &voice, &lang, move || {
@@ -214,14 +147,14 @@ pub fn request_tts_playback_pause_for_dictation(app: &AppHandle) {
 
 fn emit_tts_playback_pause(app: &AppHandle, reason: &str) {
     let _ = app.emit(
-        "tts:pause-playback",
+        event_names::TTS_PAUSE_PLAYBACK,
         serde_json::json!({ "reason": reason }),
     );
 }
 
 fn emit_tts_playback_resume(app: &AppHandle, reason: &str) {
     let _ = app.emit(
-        "tts:resume-playback",
+        event_names::TTS_RESUME_PLAYBACK,
         serde_json::json!({ "reason": reason }),
     );
 }
@@ -254,7 +187,7 @@ pub fn cancel_tts_playback_layer(app: &AppHandle) -> bool {
     }
 
     let _ = app.emit(
-        "tts:discard-playback",
+        event_names::TTS_DISCARD_PLAYBACK,
         serde_json::json!({ "reason": "escape" }),
     );
     if let Some(tts) = app.try_state::<Arc<TtsManager>>() {
@@ -279,7 +212,7 @@ pub fn tts_report_playback_started(app: AppHandle, request_id: String) {
     // `ttsStatus` store, so we just have to put the window on screen (top-anchored).
     crate::winstt::commands::overlay::show_tts_overlay(&app);
     let _ = app.emit(
-        "tts:playback-started",
+        event_names::TTS_PLAYBACK_STARTED,
         serde_json::json!({ "requestId": request_id }),
     );
 }
@@ -298,16 +231,9 @@ pub fn tts_report_playback_ended(app: AppHandle, request_id: String) {
     crate::winstt::commands::overlay::hide_tts_overlay(&app);
     crate::utils::unregister_cancel_shortcut_if_idle(&app);
     let _ = app.emit(
-        "tts:playback-ended",
+        event_names::TTS_PLAYBACK_ENDED,
         serde_json::json!({ "requestId": request_id }),
     );
-}
-
-/// `tts_cancel_all` — stop every read (STT force-stop / app exit).
-#[tauri::command]
-#[specta::specta]
-pub fn tts_cancel_all(tts: State<'_, Arc<TtsManager>>) {
-    tts.cancel_all();
 }
 
 /// `tts_init` — force the engine warm-up off the UI thread (download + session
@@ -368,18 +294,6 @@ pub async fn tts_cloud_subscription(
     Ok(tts.inner().cloud_subscription().await)
 }
 
-/// `tts_download_estimate` — side-effect-free estimate of what enabling local
-/// Kokoro TTS will download `{ alreadyInstalled, components, totalBytes,
-/// unavailable? }` (`TtsDownloadEstimatePayload`). Calling this never starts a
-/// download. Cloud source reports `alreadyInstalled: true` (nothing local to fetch).
-#[tauri::command]
-#[specta::specta]
-pub async fn tts_download_estimate(
-    tts: State<'_, Arc<TtsManager>>,
-) -> Result<DownloadEstimatePayload, String> {
-    Ok(tts.inner().download_estimate().await)
-}
-
 /// `tts_install_pause` — cooperatively pause the engine-pack download.
 ///
 /// The local Kokoro install is just the two model FILES (no separate engine pack),
@@ -392,7 +306,7 @@ pub async fn tts_download_estimate(
 #[tauri::command]
 #[specta::specta]
 pub fn tts_install_pause(app: AppHandle) {
-    let _ = app.emit("tts:install-paused", serde_json::json!({}));
+    let _ = app.emit(event_names::TTS_INSTALL_PAUSED, serde_json::json!({}));
 }
 
 /// `tts_install_resume` — resume a paused install by re-firing warm-up (which
@@ -404,7 +318,7 @@ pub async fn tts_install_resume(
     app: AppHandle,
     tts: State<'_, Arc<TtsManager>>,
 ) -> Result<(), String> {
-    let _ = app.emit("tts:install-resumed", serde_json::json!({}));
+    let _ = app.emit(event_names::TTS_INSTALL_RESUMED, serde_json::json!({}));
     let mgr = tts.inner().clone();
     if mgr.is_cloud_source() {
         return Ok(());
@@ -424,7 +338,7 @@ pub async fn tts_install_resume(
 #[specta::specta]
 pub fn tts_install_cancel(app: AppHandle) {
     let _ = app.emit(
-        "tts:model-download-complete",
+        event_names::TTS_MODEL_DOWNLOAD_COMPLETE,
         serde_json::json!({ "cancelled": true }),
     );
 }
@@ -521,7 +435,7 @@ pub struct TtsModelInfoDto {
     /// these rows also clone and need `tts.voice` for the reference-clip path.
     pub voice_instruct: bool,
     /// Longest cloning reference clip in seconds, `0` when the row does not
-    /// clone. Longer clips are trimmed by `tts_prepare_reference_clip`.
+    /// clone. Longer clips are trimmed by `tts_build_reference`.
     pub max_ref_clip_secs: u32,
     /// `"none" | "angle" | "square"` — the delimiter style for `tags`. Angle and
     /// square are NOT interchangeable; render tags from this, never hardcoded.
@@ -687,15 +601,8 @@ fn to_model_state(
     }
 }
 
-/// `tts_list_models` — the full multi-provider TTS catalog (snake_case rows).
-#[tauri::command]
-#[specta::specta]
-pub fn tts_list_models() -> Vec<TtsModelInfoDto> {
-    catalog::TTS_CATALOG.iter().map(to_model_info).collect()
-}
-
 /// `tts_list_models_with_state` — catalog + per-model cache state in one call.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn tts_list_models_with_state(
     app: AppHandle,
@@ -816,7 +723,7 @@ fn is_tts_cache_mutation_allowed(caller: &str) -> bool {
 }
 
 /// `tts_delete_model` — delete a model's cached files from disk.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn tts_delete_model(
     dl: State<'_, Arc<TtsDownloadManager>>,

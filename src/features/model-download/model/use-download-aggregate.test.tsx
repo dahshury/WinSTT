@@ -1,18 +1,7 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-
-// download-store imports ipc-client at module-eval time (for its action
-// implementations). Install the complete, behavior-faithful fake so the
-// import chain resolves cleanly and never leaks an incomplete stub into
-// sibling suites. The aggregate hook itself only READS selectors, so no IPC
-// call is exercised here.
-mock.module("@/shared/api/ipc-client", () => ipcClientMock());
-
-const { useDownloadStore } = await import("./download-store");
-const { useDownloadAggregate } = await import("./use-download-aggregate");
-
-import type { QuantDownloadState } from "./download-store";
+import { type QuantDownloadState, useDownloadStore } from "./download-store";
+import { useDownloadAggregate } from "./use-download-aggregate";
 
 // The pristine factory state, captured before any setState mutates the live
 // singleton. download-store has no `reset` action, so each test rebuilds the

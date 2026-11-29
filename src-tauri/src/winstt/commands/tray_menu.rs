@@ -91,7 +91,7 @@ pub(crate) fn mark_tray_menu_page_loaded(app: &AppHandle) {
     }
 }
 
-/// Called immediately before `resize_window` applies a new tray-menu size.
+/// Called immediately before `window_resize` applies a new tray-menu size.
 pub(crate) fn begin_tray_menu_resize() {
     TRAY_MENU_RESIZE_IN_FLIGHT.store(true, Ordering::Release);
 }
@@ -134,16 +134,6 @@ fn clamp_to_work_area(
     (clamped_x, clamped_y)
 }
 
-/// Resolve the anchor point: explicit (x, y) if supplied, else the OS cursor
-/// position (logical px). The tray icon click handler in lib.rs passes the icon
-/// rect's bottom-left; renderer-driven re-opens pass nothing.
-fn resolve_anchor(app: &AppHandle, x: Option<f64>, y: Option<f64>) -> (f64, f64) {
-    if let (Some(x), Some(y)) = (x, y) {
-        return (x, y);
-    }
-    crate::input::get_cursor_position(app).map_or((0.0, 0.0), |(cx, cy)| (cx as f64, cy as f64))
-}
-
 fn dispatch_tray_menu_dom_event(window: &tauri::WebviewWindow, event: &str) {
     let script = format!("window.dispatchEvent(new Event({event:?}));");
     if let Err(e) = window.eval(&script) {
@@ -162,7 +152,7 @@ fn position_tray_menu(
     // Use the window's live logical inner size so the clamp matches what the
     // renderer's ResizeObserver has reported (the menu is width-capped —
     // `w-max max-w-[…]` — and reports its real size right after mount via
-    // TRAY_MENU_RESIZE → resize_window).
+    // TRAY_MENU_RESIZE → window_resize).
     let scale = window.scale_factor().unwrap_or(1.0);
     let menu_size = window.inner_size().map_or((192.0, 360.0), |s| {
         (s.width as f64 / scale, s.height as f64 / scale)
@@ -231,28 +221,11 @@ fn place_tray_menu(app: &AppHandle, anchor: (f64, f64)) -> Result<(), String> {
     Ok(())
 }
 
-/// `show_tray_menu` — open the custom HTML tray menu anchored at (x, y) in
-/// logical screen px, or at the cursor when omitted. Stores the anchor so a
-/// later resize can re-anchor. Mirrors the reference's `showTrayMenuAt`.
-#[tauri::command]
-#[specta::specta]
-pub fn show_tray_menu(app: AppHandle, x: Option<f64>, y: Option<f64>) -> Result<(), String> {
-    let anchor = resolve_anchor(&app, x, y);
-    if let Some(state) = app.try_state::<TrayMenuAnchor>()
-        && let Ok(mut guard) = state.0.lock()
-    {
-        *guard = Some(anchor);
-    }
-    place_tray_menu(&app, anchor)
-}
-
 /// `reanchor_tray_menu` — re-run placement from the stored anchor. The
 /// `tray-menu:resize` path calls this (via the resize handler) so the menu,
 /// once it knows its true content size, stays glued to the original click point
 /// instead of remaining clamped against its initial (larger) size. No-op when
 /// the menu was never shown.
-#[tauri::command]
-#[specta::specta]
 pub fn reanchor_tray_menu(app: AppHandle) -> Result<(), String> {
     let anchor = app
         .try_state::<TrayMenuAnchor>()
@@ -267,8 +240,6 @@ pub fn reanchor_tray_menu(app: AppHandle) -> Result<(), String> {
 
 /// `hide_tray_menu` — hide (not destroy) the tray menu and clear the stored
 /// anchor, matching the reference's `hideTrayMenu` (window keep-alive semantics).
-#[tauri::command]
-#[specta::specta]
 pub fn hide_tray_menu(app: AppHandle) -> Result<(), String> {
     TRAY_MENU_OPEN_PENDING.store(false, Ordering::Release);
     if let Some(window) = app.get_webview_window(TRAY_MENU_LABEL) {
@@ -386,7 +357,7 @@ pub(crate) fn schedule_tray_menu_warmup(app: &AppHandle) {
 /// Install the tray-menu window's lifecycle behaviors once, on the first
 /// user-driven open. Two parities with the reference's `tray-menu-window.ts`:
 ///   1. RESIZE → RE-ANCHOR: the renderer's ResizeObserver reports the menu's real
-///      `w-fit` content size via TRAY_MENU_RESIZE → `resize_window`. When the OS
+///      `w-fit` content size via TRAY_MENU_RESIZE → `window_resize`. When the OS
 ///      resize lands, re-place the menu against the stored anchor so the now
 ///      correctly-sized menu stays glued to the click point (the reference's
 ///      `reanchorMenuIfVisible`).

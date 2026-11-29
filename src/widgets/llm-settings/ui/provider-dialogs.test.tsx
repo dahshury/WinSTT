@@ -1,12 +1,14 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
 import {
-	act,
-	cleanup,
-	fireEvent,
-	render,
-	screen,
-} from "@testing-library/react";
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	mock,
+	spyOn,
+	test,
+} from "bun:test";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@test/render";
+import { mockCommand } from "@test/native";
 import type { TranslateFn } from "./types";
 
 interface Deferred<T> {
@@ -26,13 +28,13 @@ function deferred<T>(): Deferred<T> {
 }
 
 let startRequest = deferred<{ started: boolean; error?: string }>();
-const startOllamaMock = mock(() => startRequest.promise);
+let startOllamaMock: ReturnType<typeof mockStartOllama>;
 
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	detectOllama: async () => ({ installed: true }),
-	startOllama: startOllamaMock,
-}));
+// The dialog reaches the backend through the real `ollama_detect` /
+// `ollama_start` commands; the start resolves on a per-test deferred.
+function mockStartOllama() {
+	return mockCommand("ollama_start", () => startRequest.promise as never);
+}
 
 const { OllamaDialog } = await import("./provider-dialogs");
 
@@ -53,8 +55,8 @@ function renderDialog(onStarted = mock(() => undefined)) {
 }
 
 async function finishDetection(): Promise<void> {
-	await act(async () => {
-		await Promise.resolve();
+	await waitFor(() => {
+		expect(screen.getByRole("button", { name: "runOllama" })).toBeTruthy();
 	});
 }
 
@@ -66,7 +68,8 @@ async function beginStart(): Promise<void> {
 
 beforeEach(() => {
 	startRequest = deferred();
-	startOllamaMock.mockClear();
+	mockCommand("ollama_detect", () => ({ installed: true }) as never);
+	startOllamaMock = mockStartOllama();
 });
 
 afterEach(() => {
@@ -144,20 +147,29 @@ describe("OllamaDialog start completion", () => {
 		expect(onStarted).not.toHaveBeenCalled();
 	});
 
-	test("keeps rejected-command errors visible", async () => {
-		const { onStarted } = renderDialog();
-		await beginStart();
+	test("surfaces the wrapper's fallback error when the start command fails", async () => {
+		// `startOllama` goes through `commandOrDefault`: a rejected `ollama_start`
+		// is logged and served as `{ started: false, error: "IPC unavailable" }`.
+		const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+		try {
+			const { onStarted } = renderDialog();
+			await beginStart();
 
-		await act(async () => {
-			startRequest.reject(new Error("launch rejected"));
-			try {
-				await startRequest.promise;
-			} catch {
-				// The component translates this expected rejection into dialog state.
-			}
-		});
+			await act(async () => {
+				startRequest.reject(new Error("launch rejected"));
+				try {
+					await startRequest.promise;
+				} catch {
+					// The wrapper translates this rejection into its fallback.
+				}
+			});
 
-		expect(screen.getByText("launch rejected")).toBeTruthy();
-		expect(onStarted).not.toHaveBeenCalled();
+			await waitFor(() => {
+				expect(screen.getByText("IPC unavailable")).toBeTruthy();
+			});
+			expect(onStarted).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
 	});
 });

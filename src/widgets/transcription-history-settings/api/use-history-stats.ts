@@ -119,6 +119,42 @@ const bundleCache = new WeakMap<
 	TranscriptionHistoryEntry[],
 	HistoryStatsBundle
 >();
+// In-flight computes, so a prewarm and a mounting panel share one worker trip.
+const pendingCache = new WeakMap<
+	TranscriptionHistoryEntry[],
+	Promise<HistoryStatsBundle>
+>();
+
+function bundleFor(
+	entries: TranscriptionHistoryEntry[],
+): Promise<HistoryStatsBundle> {
+	const cached = bundleCache.get(entries);
+	if (cached) {
+		return Promise.resolve(cached);
+	}
+	let pending = pendingCache.get(entries);
+	if (!pending) {
+		pending = computeBundle(entries).then((result) => {
+			bundleCache.set(entries, result);
+			pendingCache.delete(entries);
+			return result;
+		});
+		pendingCache.set(entries, pending);
+	}
+	return pending;
+}
+
+/**
+ * Compute (off-thread) and cache the stats for the full, unfiltered history
+ * ahead of time. Called from the settings-window root whenever the history
+ * changes, so opening the History tab finds a warm cache and renders its
+ * numbers on the first frame instead of flashing placeholders.
+ */
+export function prewarmHistoryStats(
+	entries: TranscriptionHistoryEntry[],
+): void {
+	void bundleFor(entries);
+}
 
 export interface UseHistoryStatsResult extends HistoryStatsBundle {
 	/** True only on the first compute for a given input (no cached bundle yet). */
@@ -144,8 +180,7 @@ export function useHistoryStats(
 			return;
 		}
 		let active = true;
-		computeBundle(filteredEntries).then((result) => {
-			bundleCache.set(filteredEntries, result);
+		bundleFor(filteredEntries).then((result) => {
 			if (active) {
 				setComputed(result);
 			}

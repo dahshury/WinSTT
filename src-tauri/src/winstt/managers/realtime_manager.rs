@@ -34,11 +34,12 @@ use tauri::AppHandle;
 
 use crate::managers::audio::AudioRecordingManager;
 use crate::managers::transcription::{RealtimeStreamOutcome, TranscriptionManager};
-use crate::winstt::commands::dictation::SttEvents;
-use crate::winstt::commands::settings::effective_realtime_with_focus;
 use crate::winstt::realtime_stabilizer::RealtimeAccumulator;
+use crate::winstt::settings_store::effective_realtime_with_focus;
 use crate::winstt::settings_store::read_settings_raw;
 use crate::winstt::stt::backend::fixed_realtime_language_from_model;
+use crate::winstt::stt_events::SttEvents;
+use crate::winstt::sync_ext::MutexExt;
 
 /// 16 kHz mono — the rate every WinSTT engine + the recorder's FrameResampler target. The
 /// realtime snapshot is in this domain, so frames == samples and fps == 16000.
@@ -276,17 +277,11 @@ impl RealtimeManager {
     }
 
     pub fn loaded_companion_model(&self) -> Option<String> {
-        self.companion_model
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.companion_model.lock_recover().clone()
     }
 
     fn publish_companion_model(&self, companion: &companion::Companion) {
-        *self
-            .companion_model
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = companion.model();
+        *self.companion_model.lock_recover() = companion.model();
     }
 
     pub(crate) fn validate_companion_selection(
@@ -308,10 +303,7 @@ impl RealtimeManager {
         }
 
         let edit = {
-            let mut state = self
-                .word_by_word_paste
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut state = self.word_by_word_paste.lock_recover();
             if is_final {
                 state.next_final_edit(generation, text)
             } else {
@@ -334,10 +326,7 @@ impl RealtimeManager {
     /// Returns `true` when the normal final paste should be suppressed.
     pub fn finish_word_by_word_session(&self, generation: u64, final_text: &str) -> bool {
         let edit = {
-            let mut state = self
-                .word_by_word_paste
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut state = self.word_by_word_paste.lock_recover();
             state.finish(generation, final_text)
         };
         let Some(mut edit) = edit else {
@@ -368,10 +357,7 @@ impl RealtimeManager {
     /// Launch the daemon thread ONCE (idempotent — repeated calls are no-ops). Called from
     /// lib.rs `initialize_core_logic` after the managers exist, like the idle-unload watcher.
     pub fn start(self: &Arc<Self>) {
-        let _lifecycle = self
-            .lifecycle
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _lifecycle = self.lifecycle.lock_recover();
         if self.started.swap(true, Ordering::SeqCst) {
             return; // already running
         }
@@ -382,10 +368,7 @@ impl RealtimeManager {
             .spawn(move || Self::run_loop(manager))
         {
             Ok(handle) => {
-                *self
-                    .worker
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(handle);
+                *self.worker.lock_recover() = Some(handle);
             }
             Err(err) => {
                 self.started.store(false, Ordering::Release);
@@ -397,19 +380,12 @@ impl RealtimeManager {
     /// Stop the worker, wake whichever callback wait currently owns it, and
     /// join the thread. Idempotent so graceful cleanup may call it repeatedly.
     pub fn shutdown(&self) {
-        let _lifecycle = self
-            .lifecycle
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _lifecycle = self.lifecycle.lock_recover();
         self.shutdown.store(true, Ordering::Release);
         crate::winstt::stt::inference::cancel_active();
         self.notify_external_conditions_changed();
 
-        let handle = self
-            .worker
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
+        let handle = self.worker.lock_recover().take();
         if let Some(handle) = handle {
             if handle.thread().id() == std::thread::current().id() {
                 // The flag is already latched; dropping the handle detaches this
@@ -419,10 +395,7 @@ impl RealtimeManager {
             let _ = handle.join();
         }
         self.started.store(false, Ordering::Release);
-        *self
-            .companion_model
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
+        *self.companion_model.lock_recover() = None;
     }
 
     /// The realtime worker loop (port of `_realtime_worker` → `_realtime_step`). One owned

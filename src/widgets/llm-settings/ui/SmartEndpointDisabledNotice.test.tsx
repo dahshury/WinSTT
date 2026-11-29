@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { useSmartEndpointDisabledNoticeStore } from "@/widgets/llm-settings/model/use-llm-settings-panel";
 import { SmartEndpointDisabledNotice } from "./SmartEndpointDisabledNotice";
 

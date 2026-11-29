@@ -1710,7 +1710,7 @@ pub struct TtsSettings {
 
 impl TtsSettings {
     fn default_model() -> String {
-        "kokoro-82m".to_string()
+        crate::winstt::tts::catalog::DEFAULT_TTS_MODEL_ID.to_string()
     }
     fn default_voice() -> String {
         "af_heart".to_string()
@@ -1959,25 +1959,6 @@ fn default_configuration_id() -> String {
 /// Intentionally empty: every setting is hot-applied, persisted-only, or handled
 /// by an in-process model/wakeword reload.
 pub const STARTUP_ONLY_KEYS: &[&str] = &[];
-
-/// Dot-paths that drive wakeword runtime reconfiguration while in (or crossing
-/// into/out of) wakeword recording mode.
-pub const WAKEWORD_CONFIG_KEYS: &[&str] = &[
-    "general.recordingMode",
-    "general.wakeWord",
-    "general.wakeWordSensitivity",
-    "general.wakeWordTimeout",
-];
-
-/// Dot-paths that can flip whether realtime transcription is *effectively*
-/// enabled. NO restart on change: the realtime worker
-/// (`winstt::managers::realtime_manager`) re-reads `effective_realtime` every loop
-/// tick and self-gates, so a flip (incl. fully disabling) is hot. Kept as a
-/// documented set of the keys that gate the effective flag.
-pub const REALTIME_EFFECTIVE_KEYS: &[&str] = &[
-    "general.liveTranscriptionDisplay",
-    "general.showRecordingOverlay",
-];
 
 /// Secret dot-paths — encrypted at rest by the persistence layer.
 pub const SECRET_KEYS: &[&str] = &["llm.openrouterApiKey", "integrations.elevenlabs.apiKey"];

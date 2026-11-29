@@ -8,10 +8,10 @@ import {
 	useRef,
 } from "react";
 import { useTranslations } from "use-intl";
-import { commands } from "@/bindings";
 import { useSettingsStore } from "@/entities/setting";
 import type { RecordingMode } from "@/shared/config/recording-mode-color";
 import {
+	onboardingEnableDictation,
 	onFullSentence,
 	onNoAudioDetected,
 	onRealtimeText,
@@ -155,7 +155,9 @@ export function OnboardingDictationDemo() {
 			return;
 		}
 		enabledRef.current = true;
-		void commands.onboardingEnableDictation();
+		void onboardingEnableDictation().catch((error: unknown) => {
+			console.error("[onboarding] enable dictation failed:", error);
+		});
 	}, []);
 
 	useEffect(

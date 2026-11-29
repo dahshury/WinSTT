@@ -7,9 +7,9 @@
 // Creation policy (matches the reference's keep-alive semantics):
 //   - `main` is created eagerly in lib.rs setup (NOT here).
 //   - settings/history/onboarding/pickers/overlay/tray-menu are created LAZILY on
-//     first `open_window` (or pre-created hidden by the startup warmup — see
+//     first `window_open` (or pre-created hidden by the startup warmup — see
 //     `schedule_secondary_window_warmup`) and HIDDEN (not destroyed) on
-//     `close_window`, so re-open preserves renderer state.
+//     `window_close`, so re-open preserves renderer state.
 //   - optional context-playground is created lazily but DESTROYED on close,
 //     resetting its live-capture renderer state.
 //
@@ -20,18 +20,18 @@
 //     the debug-only context-playground, which is destroy-on-close.
 //   - PICKER windows (model-picker/model-footprint): a frameless transparent popup
 //     anchored around the chip/row that opened it. The renderer sends the trigger's
-//     viewport rect in `open_window`; we convert it to screen space via the OPENER
+//     viewport rect in `window_open`; we convert it to screen space via the OPENER
 //     window's bounds, clamp the popup into the display work area, and:
 //       * model-picker → fills the work area as a full-screen click-to-dismiss
 //         backdrop, then EMITS `model-picker:anchor` with the window-local panel
 //         rect so the renderer positions the visible panel (it stays invisible
-//         until that event lands — this is why a naive `open_window` showed an
+//         until that event lands — this is why a naive `window_open` showed an
 //         empty transparent window).
 //       * model-footprint → the window IS sized to the popup bounds; no anchor
 //         event is needed.
 //
 // HARD-RULE-safe: this is a NEW file under winstt/commands/. The orchestrator
-// registers open_window/close_window/resize_window/anchor_window in lib.rs
+// registers window_open/window_close/window_resize/anchor_window in lib.rs
 // `collect_commands![]` and the 9 labels live in capabilities/default.json.
 // Per-picker anchor/size is held in module-level statics (no `.manage()` needed).
 //
@@ -42,13 +42,12 @@
 // `#[tauri::command]` fns) stays here so every external path is byte-for-byte
 // unchanged; the submodules' entry points are re-used below.
 
+use crate::winstt::event_names;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder,
-};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::winstt::observability::IssueBuilder;
 use crate::winstt::sync_ext::MutexExt;
@@ -309,7 +308,7 @@ const WINDOW_SPECS: &[WindowSpec] = &[
     // Context-playground — debug-only decorated/resizable window.
     // Ported from context-playground-window.ts (600×780, min 440×420).
     // Present in dev (debug_assertions) or with the `context-playground`
-    // feature; dropped from `spec_for`/`open_window` in shipping builds. It is NOT
+    // feature; dropped from `spec_for`/`window_open` in shipping builds. It is NOT
     // opened only on demand. Pairs with `CONTEXT_PLAYGROUND_ENABLED`
     // (= `import.meta.env.DEV`) in debug-flags.ts.
     #[cfg(any(debug_assertions, feature = "context-playground"))]
@@ -352,7 +351,6 @@ enum WindowOperation {
     Open,
     Close,
     Resize,
-    Anchor,
 }
 
 impl WindowOperation {
@@ -361,7 +359,6 @@ impl WindowOperation {
             Self::Open => "open",
             Self::Close => "close",
             Self::Resize => "resize",
-            Self::Anchor => "anchor",
         }
     }
 }
@@ -405,13 +402,6 @@ fn is_window_operation_allowed(caller: &str, operation: WindowOperation, target:
             "tray-menu" => caller == "tray-menu",
             _ => false,
         },
-        WindowOperation::Anchor => {
-            target == caller
-                && matches!(
-                    target,
-                    "settings" | "history" | "onboarding" | "model-picker" | "tray-menu"
-                )
-        }
     }
 }
 
@@ -435,8 +425,8 @@ fn authorize_window_operation(
 }
 
 // ── Picker placement state ──────────────────────────────────────────────────
-// The renderer reports a DESIRED footprint via `resize_window`; the trigger rect
-// arrives via `open_window`. We keep both per-picker so a `resize_window` (the
+// The renderer reports a DESIRED footprint via `window_resize`; the trigger rect
+// arrives via `window_open`. We keep both per-picker so a `window_resize` (the
 // renderer's ResizeObserver fires after mount) re-anchors the popup to the same
 // trigger with the now-correct size — exactly like the reference pickers.
 
@@ -479,7 +469,7 @@ struct PickerState {
     /// True from close-animation start until the next anchored open. A picker
     /// in this grace is still `is_visible()` (the renderer acknowledges after
     /// the faded frame composites), so placement
-    /// triggers like `resize_window` must NOT re-place it: `place_model_picker`
+    /// triggers like `window_resize` must NOT re-place it: `place_model_picker`
     /// re-shows the window and cancels the pending hide, reopening the picker.
     closing: bool,
 }
@@ -665,7 +655,7 @@ pub(crate) fn ensure_window(app: &AppHandle, label: &str) -> Result<tauri::Webvi
     let window = match builder.build() {
         Ok(window) => window,
         // A concurrent caller (the deferred warmup on the main thread vs. an
-        // `open_window` on a worker) built the same label between our existence
+        // `window_open` on a worker) built the same label between our existence
         // check and this build — use the window that won.
         Err(e) => {
             if let Some(existing) = app.get_webview_window(label) {
@@ -733,7 +723,7 @@ pub(crate) fn ensure_window(app: &AppHandle, label: &str) -> Result<tauri::Webvi
 /// Native lifecycle path for first-run setup and returning-user permission
 /// recovery. It intentionally bypasses renderer command authorization because
 /// the backend is the caller, while preserving the same placement/show/focus
-/// behavior as `open_window("onboarding")`.
+/// behavior as `window_open("onboarding")`.
 pub(crate) fn show_onboarding_window_internal(app: &AppHandle) -> Result<(), String> {
     let window = ensure_window(app, "onboarding")?;
     center_window(app, &window, false);
@@ -829,7 +819,18 @@ fn warm_window_on_main_thread(app: &AppHandle, label: &'static str) {
     // WebView2 creation must happen on the main thread; the event loop is
     // pumping by now, so this runs right after the current tick.
     if let Err(e) = app.run_on_main_thread(move || match ensure_window(&app_for_main, label) {
-        Ok(_) => log::debug!("[warmup] '{label}' pre-created (hidden, deferred)"),
+        Ok(window) => {
+            // Place the hidden Settings window where its first open will show
+            // it (centered on the pill). Without this, the first open moves it
+            // from the creation position, possibly onto another monitor with a
+            // different DPI, inside the show, and the re-layout and re-raster
+            // land on the enter animation's first frames. `window_open`
+            // re-centers on every open, so a pill moved later is still handled.
+            if label == "settings" {
+                center_window(&app_for_main, &window, true);
+            }
+            log::debug!("[warmup] '{label}' pre-created (hidden, deferred)");
+        }
         Err(e) => log::warn!("[warmup] '{label}' failed: {e}"),
     }) {
         log::warn!("secondary window warmup scheduling failed: {e}");
@@ -849,7 +850,7 @@ pub(crate) fn set_main_modal(app: &AppHandle, modal_active: bool) {
 
 // ── Commands ────────────────────────────────────────────────────────────────
 
-/// `winstt_diag` — webview → backend log bridge. The secondary windows (settings /
+/// `diag_log_renderer` — webview → backend log bridge. The secondary windows (settings /
 /// model-picker / …) are separate webviews whose console + uncaught errors are
 /// invisible to the Rust log, so a blank/non-rendering window leaves no trace. The
 /// renderer entries install `window.onerror` + an "mounted" beacon that call this,
@@ -857,7 +858,7 @@ pub(crate) fn set_main_modal(app: &AppHandle, modal_active: bool) {
 /// winstt.log where we can see them. Diagnostic; harmless to keep.
 #[tauri::command]
 #[specta::specta]
-pub fn winstt_diag(app: AppHandle, label: String, level: String, message: String) {
+pub fn diag_log_renderer(app: AppHandle, label: String, level: String, message: String) {
     match level.as_str() {
         "error" => log::error!("[webview:{label}] {message}"),
         "warn" => log::warn!("[webview:{label}] {message}"),
@@ -886,7 +887,7 @@ pub fn winstt_diag(app: AppHandle, label: String, level: String, message: String
     }
 }
 
-/// `open_window` — create-if-needed, then show + focus the labelled window.
+/// `window_open` — create-if-needed, then show + focus the labelled window.
 ///
 /// For the anchored pickers the renderer passes the trigger's viewport rect
 /// (`x`/`y`/`width`/`height`); we convert it to a screen anchor via the CALLING
@@ -901,7 +902,7 @@ pub fn winstt_diag(app: AppHandle, label: String, level: String, message: String
     clippy::too_many_arguments,
     reason = "Tauri IPC command exposes optional window geometry as generated binding parameters"
 )]
-pub async fn open_window(
+pub async fn window_open(
     app: AppHandle,
     webview: tauri::WebviewWindow,
     name: String,
@@ -913,7 +914,7 @@ pub async fn open_window(
     picker_feature: Option<String>,
     picker_target: Option<String>,
 ) -> Result<(), String> {
-    log::debug!("open_window('{name}') invoked");
+    log::debug!("window_open('{name}') invoked");
     // Resolve the static label so it can key the picker-state map / emit.
     let label = known_window_label(&name)?;
     #[cfg(any(debug_assertions, feature = "context-playground"))]
@@ -952,7 +953,7 @@ pub async fn open_window(
         }
     }
     let window = ensure_window(&app, label)
-        .inspect_err(|e| log::error!("open_window('{name}') ensure_window failed: {e}"))?;
+        .inspect_err(|e| log::error!("window_open('{name}') ensure_window failed: {e}"))?;
 
     if is_picker(label) {
         if label == "model-picker" {
@@ -994,9 +995,7 @@ pub async fn open_window(
         }
         if label == "model-footprint" {
             let snapshot = super::stt::live_resources_snapshot();
-            if let Err(error) =
-                window.emit(super::events::names::MODEL_FOOTPRINT_RESOURCES, snapshot)
-            {
+            if let Err(error) = window.emit(event_names::MODEL_FOOTPRINT_RESOURCES, snapshot) {
                 log::warn!("failed to seed model-footprint resources: {error}");
             }
         }
@@ -1029,10 +1028,7 @@ pub async fn open_window(
             // mid-close-fade) must cancel any pending renderer-side hide and
             // repair to open, but never restart the animation over live content.
             if label == "settings" {
-                let _ = app.emit(
-                    crate::winstt::commands::events::names::SETTINGS_WINDOW_SHOWN,
-                    was_visible,
-                );
+                let _ = app.emit(event_names::SETTINGS_WINDOW_SHOWN, was_visible);
             }
         }
         Ok(())
@@ -1096,12 +1092,12 @@ pub(crate) fn close_window_internal(app: &AppHandle, name: &str) -> Result<(), S
     Ok(())
 }
 
-/// `close_window` — HIDE the labelled keep-alive windows so re-open keeps state.
+/// `window_close` — HIDE the labelled keep-alive windows so re-open keeps state.
 /// Debug-only context-playground is destroyed on close to force a fresh
 /// live-capture renderer on next open.
 #[tauri::command]
 #[specta::specta]
-pub fn close_window(
+pub fn window_close(
     app: AppHandle,
     webview: tauri::WebviewWindow,
     name: String,
@@ -1111,14 +1107,14 @@ pub fn close_window(
     close_window_internal(&app, label)
 }
 
-/// `close_self_window` — hide the CALLING window (resolved from its own webview
+/// `window_close_self` — hide the CALLING window (resolved from its own webview
 /// label), the Rust-side equivalent of the renderer's `getCurrentWindow().hide()`.
 /// Self-closing secondary windows route their close button here instead of a bare
 /// webview hide so main-pill modals can release the input lock as they close. For
 /// non-modal callers this is a plain hide, identical to the old behaviour.
 #[tauri::command]
 #[specta::specta]
-pub fn close_self_window(app: AppHandle, webview: tauri::WebviewWindow) -> Result<(), String> {
+pub fn window_close_self(app: AppHandle, webview: tauri::WebviewWindow) -> Result<(), String> {
     let label = webview.label().to_string();
     if matches!(label.as_str(), "settings" | "whats-new") {
         return close_main_modal_window(app, webview);
@@ -1158,7 +1154,7 @@ pub fn window_model_picker_close_complete(
     complete_model_picker_close(&webview, sequence)
 }
 
-/// `resize_window` — set the desired footprint of the labelled window.
+/// `window_resize` — set the desired footprint of the labelled window.
 ///
 /// For the pickers the renderer's ResizeObserver reports the real content size
 /// after mount; we store it and, if the popup is currently up, re-place it so it
@@ -1167,7 +1163,7 @@ pub fn window_model_picker_close_complete(
 /// the inner size.
 #[tauri::command]
 #[specta::specta]
-pub fn resize_window(
+pub fn window_resize(
     app: AppHandle,
     webview: tauri::WebviewWindow,
     name: String,
@@ -1238,28 +1234,6 @@ pub fn resize_window(
                 let _ = crate::winstt::commands::tray_menu::reanchor_tray_menu(app);
             }
         }
-    }
-    Ok(())
-}
-
-/// `anchor_window` — move the labelled window's top-left to (x, y) in logical
-/// screen px. Used to place a detached window next to its trigger directly.
-#[tauri::command]
-#[specta::specta]
-pub fn anchor_window(
-    app: AppHandle,
-    webview: tauri::WebviewWindow,
-    name: String,
-    x: f64,
-    y: f64,
-) -> Result<(), String> {
-    let label = known_window_label(&name)?;
-    authorize_window_operation(&webview, WindowOperation::Anchor, label)?;
-
-    if let Some(window) = app.get_webview_window(label) {
-        window
-            .set_position(LogicalPosition::new(x, y))
-            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -1427,13 +1401,8 @@ mod tests {
                     WindowOperation::Resize,
                     "model-footprint",
                 ),
-                ("model-picker", WindowOperation::Anchor, "model-picker"),
             ],
             true,
-        );
-        assert_window_rules(
-            &[("model-picker", WindowOperation::Anchor, "model-footprint")],
-            false,
         );
     }
 

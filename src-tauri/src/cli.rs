@@ -454,7 +454,7 @@ fn resolve_headless_model(
         primary,
         entry.param_count,
         system.available_memory(),
-        crate::winstt::commands::runtime::detected_max_vram_bytes(),
+        crate::winstt::gpu::detected_max_vram_bytes(),
     );
     let mut providers = stt::override_dml_to_cpu_for_kind(
         stt::providers_for_accelerator(primary),

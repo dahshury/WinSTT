@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { Tooltip as TooltipProvider } from "@base-ui/react/tooltip";
-import { render, screen } from "@testing-library/react";
+import { render, screen } from "@test/render";
 import { ActiveFiltersBar } from "./ActiveFiltersBar";
 import {
 	getVariantLabel,

@@ -1,6 +1,6 @@
-import { commands } from "@/bindings";
 import { useCredentialStatusStore } from "@/entities/cloud-stt-credential";
 import { useSettingsStore } from "@/entities/setting";
+import { cloudVerifyCredential } from "@/shared/api/ipc-client";
 import type {
 	CloudSttErrorCode,
 	CloudSttProvider,
@@ -14,22 +14,16 @@ interface VerifyResponse {
 }
 
 /**
- * The ONE renderer verify seam — calls the generated `verify_credential`
- * binding directly (no IPC string channel) and collapses its tauri-specta
- * `Result` to the bare `VerifyResponse`: `ok` → the payload; `error` → THROW
- * (the caller's `try/catch` maps it to `{ ok:false, code:"network" }`), exactly
- * as the old `ipcInvoke(INTEGRATIONS_VERIFY)` → `unwrapResult` did. Shared by
- * every verify call site so the unwrap rule lives in one place.
+ * The ONE renderer verify seam — calls `cloud_verify_credential` through the
+ * unwrapping `shared/api` wrapper and narrows the payload to `VerifyResponse`.
+ * A backend error THROWS (the caller's `try/catch` maps it to
+ * `{ ok:false, code:"network" }`). Shared by every verify call site.
  */
 export async function verifyCredentialCommand(
 	provider: CloudSttProvider,
 	apiKey: string,
 ): Promise<VerifyResponse> {
-	const result = await commands.verifyCredential(provider, apiKey);
-	if (result.status === "error") {
-		throw result.error;
-	}
-	const { ok, code, message } = result.data;
+	const { ok, code, message } = await cloudVerifyCredential(provider, apiKey);
 	return {
 		ok,
 		...(code == null ? {} : { code: code as CloudSttErrorCode }),

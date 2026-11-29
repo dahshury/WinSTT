@@ -8,7 +8,7 @@ import {
 	waitFor,
 } from "@testing-library/react";
 import { useTranslations } from "use-intl";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import {
 	type CredentialPillState,
 	CredentialStatusPill,

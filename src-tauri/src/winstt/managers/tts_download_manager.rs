@@ -13,6 +13,7 @@
 //   tts:model-download-complete { model, quantization, cancelled }
 //   tts:model-cache-changed     { modelId }
 
+use crate::winstt::event_names;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -162,7 +163,7 @@ impl TtsDownloadManager {
     fn emit_catalog_progress(&self, model_id: &str, quant: &str, downloaded: u64, total: u64) {
         let progress = crate::winstt::downloads::progress_fraction_of(downloaded, total);
         let _ = self.app.emit(
-            "tts:catalog-model-download-progress",
+            event_names::TTS_CATALOG_MODEL_DOWNLOAD_PROGRESS,
             json!({
                 "model": model_id,
                 "quantization": quant,
@@ -217,40 +218,34 @@ impl TtsDownloadManager {
                 entry.hf_repo, p
             )
         };
-        // Qwen3-TTS (every checkpoint) pulls weights + config/tokenizer from TWO repos, so
-        // it emits fully-qualified (url, local) pairs directly (the shared `url()`
-        // only knows `entry.hf_repo`). See PORT_SPEC §1 + BUILD_PLAN "Wiring".
-        if matches!(entry.engine, TtsEngineId::Qwen3Tts) {
-            return Self::qwen3_tts_manifest(entry, quant, dir);
-        }
-        // Maya1 pulls the LLM from `entry.hf_repo` and the SNAC vocoder from a SECOND repo
-        // (onnx-community/snac_24khz-ONNX), so it emits fully-qualified (url, local) pairs.
-        if matches!(entry.engine, TtsEngineId::Maya1) {
-            return Self::maya1_manifest(entry, quant, dir);
-        }
-        // NeuTTS-2e pulls the backbone from `entry.hf_repo` and the NeuCodec decoder from one
-        // of TWO first-party repos (one per precision), so it emits fully-qualified pairs.
-        if matches!(entry.engine, TtsEngineId::NeuTts) {
-            return Self::neutts_manifest(entry, quant, dir);
-        }
-        // OmniVoice spans THREE repos: the fused step graph (+ its 2.45 GB external-data
-        // sidecar) is only published by the WebGPU-demo asset repo, tokenizer.json by upstream
-        // k2-fsa, and the four audio_tokenizer graphs by onnx-community.
-        if matches!(entry.engine, TtsEngineId::OmniVoice) {
-            return Self::omnivoice_manifest(dir);
-        }
-        // CosyVoice3 spans TWO repos: our export (LLM + embeddings + flow encoder + HiFT +
-        // bundled voices) and upstream FunAudioLLM, whose own ONNX graphs are used as-is.
-        if matches!(entry.engine, TtsEngineId::CosyVoice3) {
-            return Self::cosyvoice3_manifest(entry, quant, dir);
-        }
-        // Audio8 0.1B is one repo but a NON-FLAT layout (tokenizer/ subdir) plus two
-        // non-graph runtime files, so it emits fully-qualified pairs of its own.
-        if entry.id == "audio8-tts-0.1b" {
-            return Self::audio8_01_manifest(dir);
-        }
-        // (hf_path, local_relative)
-        let pairs: Vec<(String, String)> = match entry.engine {
+        // Single-repo engines list `(hf_path, local_relative)` pairs against `entry.hf_repo`.
+        let single_repo = |pairs: Vec<(String, String)>| -> Vec<(String, PathBuf)> {
+            pairs
+                .into_iter()
+                .map(|(hf, local)| (url(&hf), dir.join(local)))
+                .collect()
+        };
+        match entry.engine {
+            // Qwen3-TTS (every checkpoint) pulls weights + config/tokenizer from TWO repos, so
+            // it emits fully-qualified (url, local) pairs directly (the shared `url()`
+            // only knows `entry.hf_repo`). See PORT_SPEC §1 + BUILD_PLAN "Wiring".
+            TtsEngineId::Qwen3Tts => Self::qwen3_tts_manifest(entry, quant, dir),
+            // Maya1 pulls the LLM from `entry.hf_repo` and the SNAC vocoder from a SECOND repo
+            // (onnx-community/snac_24khz-ONNX), so it emits fully-qualified (url, local) pairs.
+            TtsEngineId::Maya1 => Self::maya1_manifest(entry, quant, dir),
+            // NeuTTS-2e pulls the backbone from `entry.hf_repo` and the NeuCodec decoder from
+            // one of TWO first-party repos (one per precision), so it emits fully-qualified pairs.
+            TtsEngineId::NeuTts => Self::neutts_manifest(entry, quant, dir),
+            // OmniVoice spans THREE repos: the fused step graph (+ its 2.45 GB external-data
+            // sidecar) is only published by the WebGPU-demo asset repo, tokenizer.json by
+            // upstream k2-fsa, and the four audio_tokenizer graphs by onnx-community.
+            TtsEngineId::OmniVoice => Self::omnivoice_manifest(dir),
+            // CosyVoice3 spans TWO repos: our export (LLM + embeddings + flow encoder + HiFT +
+            // bundled voices) and upstream FunAudioLLM, whose own ONNX graphs are used as-is.
+            TtsEngineId::CosyVoice3 => Self::cosyvoice3_manifest(entry, quant, dir),
+            // Audio8 0.1B is one repo but a NON-FLAT layout (tokenizer/ subdir) plus two
+            // non-graph runtime files, so it emits fully-qualified pairs of its own.
+            TtsEngineId::Audio8 if entry.id == "audio8-tts-0.1b" => Self::audio8_01_manifest(dir),
             TtsEngineId::Kitten => {
                 // KittenML publishes nano's int8 and fp32 rungs as SEPARATE repos with the
                 // same graph filename, so the files come from the rung's own repo and the
@@ -260,21 +255,21 @@ impl TtsDownloadManager {
                 let files = catalog::kitten_files(entry.id, quant);
                 let url =
                     |p: &str| format!("https://huggingface.co/{}/resolve/main/{p}", files.repo);
-                return [
+                [
                     (files.remote_graph, files.local_graph),
                     ("voices.npz", "voices.npz"),
                     ("config.json", "config.json"),
                 ]
                 .into_iter()
                 .map(|(remote, local)| (url(remote), dir.join(local)))
-                .collect();
+                .collect()
             }
             // Paradee: one self-contained graph (its vocab IS Kokoro's, compiled in), the
             // int8 rung its publisher recommends ("the fp32 sounds the same").
-            TtsEngineId::Paradee => vec![(
+            TtsEngineId::Paradee => single_repo(vec![(
                 format!("onnx/{}", crate::winstt::tts::paradee::PARADEE_GRAPH),
                 format!("onnx/{}", crate::winstt::tts::paradee::PARADEE_GRAPH),
-            )],
+            )]),
             TtsEngineId::Piper => {
                 // Piper is unlike the other engines: each "voice" is its OWN full VITS
                 // model (~30-90 MB), and the curated set totals ~3.4 GB — far too large
@@ -283,7 +278,7 @@ impl TtsDownloadManager {
                 // `ensure_voice`. Files land FLAT (`{stem}.onnx[.json]`) for the engine's
                 // cache_dir. (Pending a product call on whether to bundle all of them.)
                 let def = piper_voice_def(PIPER_DEFAULT_VOICE);
-                match def {
+                single_repo(match def {
                     Some(d) => vec![
                         (
                             format!("{}/{}.onnx", d.subdir, d.stem),
@@ -295,7 +290,7 @@ impl TtsDownloadManager {
                         ),
                     ],
                     None => Vec::new(),
-                }
+                })
             }
             TtsEngineId::Supertonic => {
                 let mut v: Vec<(String, String)> = Vec::new();
@@ -318,7 +313,7 @@ impl TtsDownloadManager {
                         format!("voice_styles/{nm}.json"),
                     ));
                 }
-                v
+                single_repo(v)
             }
             TtsEngineId::Kokoro => {
                 // onnx-community layout: the quant graph + ALL 54 voice `.bin`s
@@ -339,51 +334,44 @@ impl TtsDownloadManager {
                         format!("voices/{}.bin", vi.id),
                     ));
                 }
-                v
+                single_repo(v)
             }
             // Audio8: single repo, fixed file set (int4 AR graphs + fp16 codec decoder +
             // tokenizer + the registration encoder that makes runtime cloning possible).
             // The two tiny manifest JSONs upstream ships are NOT fetched — their values
             // are inlined as constants in `audio8.rs` (this port pins one export).
-            TtsEngineId::Audio8 => [
-                "slow_ar_int4.onnx",
-                "slow_ar_int4.onnx.data",
-                "fast_ar_int4.onnx",
-                "fast_ar_int4.onnx.data",
-                "codec_decoder_fp16.onnx",
-                "codec_decoder_fp16.onnx.data",
-                "registration/codec_encoder_fp16.onnx",
-                "registration/codec_encoder_fp16.onnx.data",
-                "tokenizer/tokenizer.json",
-            ]
-            .iter()
-            .map(|p| ((*p).to_string(), (*p).to_string()))
-            .collect(),
+            TtsEngineId::Audio8 => single_repo(
+                [
+                    "slow_ar_int4.onnx",
+                    "slow_ar_int4.onnx.data",
+                    "fast_ar_int4.onnx",
+                    "fast_ar_int4.onnx.data",
+                    "codec_decoder_fp16.onnx",
+                    "codec_decoder_fp16.onnx.data",
+                    "registration/codec_encoder_fp16.onnx",
+                    "registration/codec_encoder_fp16.onnx.data",
+                    "tokenizer/tokenizer.json",
+                ]
+                .iter()
+                .map(|p| ((*p).to_string(), (*p).to_string()))
+                .collect(),
+            ),
             // Magpie: one repo. The quant picks the three step graphs; the NanoCodec decoder,
             // the embedding tables, the tokenizer config + G2P dictionaries and the NVIDIA
             // Open Model License / NOTICE (redistribution condition) are shared by both rungs.
             TtsEngineId::Magpie => {
                 let set = crate::winstt::tts::magpie::magpie_graph_set(quant);
-                [set.text_encoder, set.decoder_step, set.local_step]
+                let pairs = [set.text_encoder, set.decoder_step, set.local_step]
                     .iter()
                     .chain(crate::winstt::tts::magpie::MAGPIE_SHARED_FILES)
                     .map(|p| ((*p).to_string(), (*p).to_string()))
-                    .collect()
+                    .collect();
+                single_repo(pairs)
             }
             // Chatterbox emits fully-qualified pairs: only the multilingual repo publishes
             // a `default_voice.wav`, so turbo/nano borrow it from there (second repo).
-            TtsEngineId::Chatterbox => return Self::chatterbox_manifest(entry, quant, dir),
-            // Handled above via early return (two-repo / multi-repo, fully-qualified URLs).
-            TtsEngineId::Qwen3Tts => unreachable!("qwen3-tts manifest is built above"),
-            TtsEngineId::Maya1 => unreachable!("maya1 manifest is built above"),
-            TtsEngineId::NeuTts => unreachable!("neutts manifest is built above"),
-            TtsEngineId::OmniVoice => unreachable!("omnivoice manifest is built above"),
-            TtsEngineId::CosyVoice3 => unreachable!("cosyvoice3 manifest is built above"),
-        };
-        pairs
-            .into_iter()
-            .map(|(hf, local)| (url(&hf), dir.join(local)))
-            .collect()
+            TtsEngineId::Chatterbox => Self::chatterbox_manifest(entry, quant, dir),
+        }
     }
 
     /// Audio8 0.1B: Audio8's own INT8 ONNX release. Fetches exactly the files its
@@ -809,13 +797,11 @@ impl TtsDownloadManager {
                     .record(Some(&this.app));
                 }
                 let _ = this.app.emit(
-                    "tts:catalog-model-download-complete",
+                    event_names::TTS_CATALOG_MODEL_DOWNLOAD_COMPLETE,
                     json!({ "model": model_id, "quantization": quant, "cancelled": cancelled }),
                 );
             }
-            let _ = this
-                .app
-                .emit("tts:model-cache-changed", json!({ "modelId": model_id }));
+            emit_model_cache_changed(&this.app, &model_id);
         });
     }
 
@@ -1020,9 +1006,7 @@ impl TtsDownloadManager {
         };
         let dir = self.model_cache_dir(model_id);
         let _ = std::fs::remove_dir_all(&dir);
-        let _ = self
-            .app
-            .emit("tts:model-cache-changed", json!({ "modelId": model_id }));
+        emit_model_cache_changed(&self.app, model_id);
     }
 }
 
@@ -1036,6 +1020,15 @@ pub enum TtsDownloadErr {
     Network(String),
     #[error("{0}")]
     Other(String),
+}
+
+/// Emit `tts:model-cache-changed` — the single emitter for the channel (catalog
+/// download finish, cache delete, and the legacy Kokoro install path).
+pub(crate) fn emit_model_cache_changed(app: &AppHandle, model_id: &str) {
+    let _ = app.emit(
+        event_names::TTS_MODEL_CACHE_CHANGED,
+        json!({ "modelId": model_id }),
+    );
 }
 
 #[cfg(test)]

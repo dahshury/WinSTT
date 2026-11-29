@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { create } from "zustand";
-import { fetchModelCatalog, onModelCatalog } from "@/shared/api/ipc-client";
+import { fetchModelCatalog } from "@/shared/api/ipc-client";
 import { hasNativeRuntime } from "@/shared/api/native-boundary";
 import { type ModelFamily, ModelFamilySchema } from "@/shared/api/schema.zod";
 
@@ -172,7 +172,6 @@ function applyNonEmptyRaw(raw: unknown[]): void {
 }
 
 let catalogStoreInitialized = false;
-let unsubscribeModelCatalog: (() => void) | null = null;
 
 export const useCatalogStore = create<CatalogState>()((set, get) => ({
 	models: [],
@@ -197,12 +196,9 @@ export function initCatalogStore(): void {
 			applyNonEmptyRaw(raw);
 		}
 	});
-	unsubscribeModelCatalog = onModelCatalog(applyNonEmptyRaw);
 }
 
 export function _resetCatalogStoreInitForTests(): void {
-	unsubscribeModelCatalog?.();
-	unsubscribeModelCatalog = null;
 	catalogStoreInitialized = false;
 }
 

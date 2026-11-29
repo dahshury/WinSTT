@@ -27,6 +27,7 @@ import {
 	applyVirtualScrollMakerUpdate,
 	findActiveVirtualIndex,
 } from "../lib/model-list-content-virtualized-utils/scroll";
+import { useTranslations } from "use-intl";
 
 export interface ModelListContentVirtualizedProps {
 	expandedModels: Set<string>;
@@ -162,6 +163,7 @@ export function ModelListContentVirtualized({
 	onToggleModelFavorite,
 	showFavoritesGroup = true,
 }: ModelListContentVirtualizedProps): ReactNode {
+	const t = useTranslations("modelPicker");
 	const virtualizerHandleRef = useRef<VirtualizerHandle>(null);
 	const scrollViewportRef = useRef<HTMLDivElement>(null);
 	const scrollAnchorRef = useRef<ScrollAnchor | null>(null);
@@ -278,7 +280,7 @@ export function ModelListContentVirtualized({
 				// convention).
 				<GroupHeader
 					icon={<NeutralHeaderIcon icon={ArrowUpDownIcon} />}
-					label="Sorted"
+					label={t("sorted")}
 					subtitle={`· ${sortHeaderLabel}`}
 				/>
 			) : null}

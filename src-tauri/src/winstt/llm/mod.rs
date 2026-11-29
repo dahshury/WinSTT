@@ -15,6 +15,7 @@ mod answer;
 mod normalize;
 mod ollama_request;
 mod prompts;
+pub(crate) mod settings_conversions;
 mod side_effects;
 mod transport;
 

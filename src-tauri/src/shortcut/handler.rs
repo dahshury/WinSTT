@@ -31,7 +31,7 @@ pub fn handle_shortcut_event(
     if crate::shortcut::dev_hotkey_dispatch_is_suppressed() {
         return;
     }
-    if crate::winstt::commands::onboarding::is_onboarding_active() {
+    if crate::winstt::onboarding_state::is_onboarding_active() {
         return;
     }
 
@@ -63,7 +63,7 @@ pub fn handle_shortcut_event(
             return;
         }
 
-        match crate::winstt::commands::settings::recording_mode(app) {
+        match crate::winstt::settings_store::recording_mode(app) {
             // PTT: press starts, release stops (the key hold IS the recording boundary).
             RecordingMode::Ptt => {
                 log::debug!(

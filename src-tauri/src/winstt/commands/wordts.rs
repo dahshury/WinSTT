@@ -36,7 +36,7 @@ pub struct WordResultPayload {
 /// yet (documented degrade: history playback falls back to no highlight).
 #[tauri::command]
 #[specta::specta]
-pub async fn align_words(
+pub async fn stt_align_words(
     aligner: State<'_, Arc<WordAligner>>,
     history_manager: State<'_, Arc<HistoryManager>>,
     entry_id: String,

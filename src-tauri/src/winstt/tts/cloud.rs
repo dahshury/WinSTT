@@ -299,40 +299,6 @@ impl ElevenLabsEngine {
         }
     }
 
-    /// Fetch the live `/v2/voices` list (includes cloned voices). The host calls
-    /// this for the cloud-voice picker (not via `list_voices`, which is static).
-    pub fn fetch_voices(&self) -> TtsResult<Vec<CloudVoice>> {
-        use tauri::async_runtime::block_on;
-        if self.api_key.is_empty() {
-            return Err(TtsError::Cloud("ElevenLabs API key not configured".into()));
-        }
-        let fetch = async {
-            let resp = self
-                .client
-                .get(ELEVENLABS_VOICES_URL)
-                .header("xi-api-key", &self.api_key)
-                .timeout(Duration::from_secs(30))
-                .send()
-                .await
-                .map_err(|e| TtsError::Cloud(format!("ElevenLabs voices request failed: {e}")))?;
-            let status = resp.status().as_u16();
-            let body = resp
-                .text()
-                .await
-                .map_err(|e| TtsError::Cloud(format!("ElevenLabs voices read failed: {e}")))?;
-            if !(200..300).contains(&status) {
-                return Err(TtsError::Cloud(classify_cloud_error_body(status, &body)));
-            }
-            Ok(parse_cloud_voices(&body))
-        };
-        block_on(crate::winstt::cloud_metrics::timed(
-            "elevenlabs",
-            "tts_voices",
-            fetch,
-            |e: &TtsError| e.to_string(),
-        ))
-    }
-
     /// Fetch a CDN preview mp3 for a voice (no character credits). Refuses any
     /// non-https URL and local/private destinations (trust-boundary check).
     pub fn fetch_preview(&self, preview_url: &str) -> TtsResult<Vec<u8>> {

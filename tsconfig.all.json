@@ -3,6 +3,6 @@
   "compilerOptions": {
     "types": ["bun", "node", "vite/client"]
   },
-  "include": ["src", "spec", "test"],
+  "include": ["src", "test"],
   "exclude": []
 }

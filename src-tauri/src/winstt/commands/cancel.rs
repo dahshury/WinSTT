@@ -37,7 +37,7 @@ use crate::winstt::commands::dictation::SttEvents;
 // and its tray/overlay calls hop to the main thread themselves.
 #[tauri::command(async)]
 #[specta::specta]
-pub fn cancel_current_operation(app: AppHandle) {
+pub fn stt_cancel_current_operation(app: AppHandle) {
     // The single source-of-truth cancel: stop recording, reset tray+overlay,
     // maybe-unload, notify coordinator.
     let cancelled = crate::utils::cancel_current_operation(&app);

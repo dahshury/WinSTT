@@ -24,7 +24,7 @@ import type {
 	EntryCardMetaPart,
 } from "@/shared/ui/entry-card-list";
 import {
-	formatDuration,
+	formatDurationMs,
 	formatProcessingDuration,
 	formatTokensPerSecond,
 	formatUsd,
@@ -258,7 +258,7 @@ export function buildHistoryRowMeta(
 					label: labels.recordingDuration,
 					value:
 						entry.durationMs > 0
-							? formatDuration(entry.durationMs)
+							? formatDurationMs(entry.durationMs)
 							: labels.notRecorded,
 				},
 				{

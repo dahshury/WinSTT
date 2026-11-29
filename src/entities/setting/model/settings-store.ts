@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { commands } from "@/bindings";
+import { settingsResetDefaults } from "@/shared/api/ipc-client";
 import {
 	type AppSettingsOutput,
 	appSettingsSchema,
@@ -389,14 +389,10 @@ export const useSettingsStore = create<SettingsState>()(
 				// dump. Plain Vite/tests have no native command and reset locally; the
 				// normal dev settings bridge persists that local diff.
 				if (isRealSettingsWindow()) {
-					void commands
-						.settingsResetDefaults()
+					void settingsResetDefaults()
 						.then((result) => {
-							if (result.status === "error") {
-								throw new Error(result.error);
-							}
 							set({
-								settings: appSettingsSchema.parse(result.data.settings),
+								settings: appSettingsSchema.parse(result.settings),
 								isLoaded: true,
 							});
 						})

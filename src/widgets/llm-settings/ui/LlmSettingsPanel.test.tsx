@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { asInvalid } from "@test/lib/cast";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { useLlmCatalogStore } from "@/entities/llm-catalog";
 import { DEFAULT_SETTINGS, useSettingsStore } from "@/entities/setting";
 import { useLlmModelPickerStore } from "@/features/llm-model-picker";

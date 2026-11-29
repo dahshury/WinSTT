@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@test/render";
 import { ModelPicker } from "./ModelPicker";
 import { scrollModelItemIntoView } from "./model-picker-scroll";
 import { useModelPickerShortcut } from "./model-picker-shortcuts";

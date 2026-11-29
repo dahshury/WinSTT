@@ -1,53 +1,29 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { renderHook } from "@testing-library/react";
-import { IPC } from "@test/mocks/legacy-ipc";
+import { renderHook, waitFor } from "@testing-library/react";
+import { emitNativeEvent, nativeListenerCount } from "@test/native";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
 import { useFileTranscriptionStore } from "./file-transcription-store";
 import { useFileTranscriptionListener } from "./use-file-transcription-listener";
 
-const originalApi = window.nativeBridge;
-const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
-
 beforeEach(() => {
-	listeners.clear();
 	useFileTranscriptionStore.getState().reset();
-	window.nativeBridge = {
-		...originalApi,
-		on: (channel: string, cb: (...args: unknown[]) => void) => {
-			const list = listeners.get(channel) ?? [];
-			list.push(cb);
-			listeners.set(channel, list);
-			return () => {
-				listeners.set(
-					channel,
-					(listeners.get(channel) ?? []).filter((x) => x !== cb),
-				);
-			};
-		},
-	};
 });
 
 afterEach(() => {
-	window.nativeBridge = originalApi;
 	useFileTranscriptionStore.getState().reset();
 });
 
-function fire(channel: string, ...args: unknown[]) {
-	for (const cb of listeners.get(channel) ?? []) {
-		cb(...args);
-	}
-}
-
 describe("useFileTranscriptionListener", () => {
-	test("subscribes to all three queue channels", () => {
+	test("subscribes to all three queue events", () => {
 		renderHook(() => useFileTranscriptionListener());
-		expect(listeners.has(IPC.FILE_QUEUE_UPDATE)).toBe(true);
-		expect(listeners.has(IPC.FILE_QUEUE_PROGRESS)).toBe(true);
-		expect(listeners.has(IPC.FILE_QUEUE_ACTIVE)).toBe(true);
+		expect(nativeListenerCount(NATIVE_EVENTS.FILE_QUEUE_UPDATE)).toBe(1);
+		expect(nativeListenerCount(NATIVE_EVENTS.FILE_QUEUE_PROGRESS)).toBe(1);
+		expect(nativeListenerCount(NATIVE_EVENTS.FILE_QUEUE_ACTIVE)).toBe(1);
 	});
 
 	test("queue-update replaces the items", () => {
 		renderHook(() => useFileTranscriptionListener());
-		fire(IPC.FILE_QUEUE_UPDATE, {
+		emitNativeEvent(NATIVE_EVENTS.FILE_QUEUE_UPDATE, {
 			items: [
 				{
 					id: "a",
@@ -66,7 +42,7 @@ describe("useFileTranscriptionListener", () => {
 
 	test("queue-progress patches the matching row's progress", () => {
 		renderHook(() => useFileTranscriptionListener());
-		fire(IPC.FILE_QUEUE_UPDATE, {
+		emitNativeEvent(NATIVE_EVENTS.FILE_QUEUE_UPDATE, {
 			items: [
 				{
 					id: "a",
@@ -78,7 +54,7 @@ describe("useFileTranscriptionListener", () => {
 				},
 			],
 		});
-		fire(IPC.FILE_QUEUE_PROGRESS, {
+		emitNativeEvent(NATIVE_EVENTS.FILE_QUEUE_PROGRESS, {
 			id: "a",
 			progress: 0.5,
 			stage: "transcribing",
@@ -88,15 +64,17 @@ describe("useFileTranscriptionListener", () => {
 
 	test("queue-active updates the cross-window busy flag", () => {
 		renderHook(() => useFileTranscriptionListener());
-		fire(IPC.FILE_QUEUE_ACTIVE, { active: true });
+		emitNativeEvent(NATIVE_EVENTS.FILE_QUEUE_ACTIVE, { active: true });
 		expect(useFileTranscriptionStore.getState().queueActive).toBe(true);
 	});
 
-	test("unsubscribes all channels on unmount", () => {
+	test("unsubscribes all events on unmount", async () => {
 		const { unmount } = renderHook(() => useFileTranscriptionListener());
 		unmount();
-		expect(listeners.get(IPC.FILE_QUEUE_UPDATE)?.length ?? 0).toBe(0);
-		expect(listeners.get(IPC.FILE_QUEUE_PROGRESS)?.length ?? 0).toBe(0);
-		expect(listeners.get(IPC.FILE_QUEUE_ACTIVE)?.length ?? 0).toBe(0);
+		await waitFor(() => {
+			expect(nativeListenerCount(NATIVE_EVENTS.FILE_QUEUE_UPDATE)).toBe(0);
+			expect(nativeListenerCount(NATIVE_EVENTS.FILE_QUEUE_PROGRESS)).toBe(0);
+			expect(nativeListenerCount(NATIVE_EVENTS.FILE_QUEUE_ACTIVE)).toBe(0);
+		});
 	});
 });

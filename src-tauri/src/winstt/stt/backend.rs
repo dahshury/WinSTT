@@ -37,6 +37,7 @@
 
 use crate::audio_toolkit::vad::{SileroVad, VAD_FRAME_SAMPLES, VAD_SPEECH_THRESHOLD};
 use crate::winstt::audio_conditioning::peak_normalize;
+use crate::winstt::event_names;
 use crate::winstt::stt::formatting::apply_deterministic_formatting;
 use crate::winstt::stt::vad_segment::{
     VAD_COMPACT_MIN_S, compact_for_transcription, compact_for_transcription_mask,
@@ -45,6 +46,7 @@ use crate::winstt::stt::vad_segment::{
 use crate::winstt::stt::{
     EngineConfig, EngineKind, Segment, TranscribeOptions, Transcriber, Transcription,
 };
+use crate::winstt::sync_ext::MutexExt;
 use anyhow::Result;
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
@@ -361,10 +363,6 @@ fn quantization_fallback_order(
     candidates
 }
 
-fn samples_to_ms(samples: usize) -> u64 {
-    ((samples as u128 * 1000) / STT_SAMPLE_RATE as u128) as u64
-}
-
 struct DecodePhaseMeta<'a> {
     request_id: &'a str,
     model_id: &'a str,
@@ -401,7 +399,10 @@ fn record_slow_backend_phase(
     .context("modelKind", meta.kind.to_string())
     .context("providers", meta.providers.to_string())
     .context("audioSamples", meta.audio_samples.to_string())
-    .context("audioMs", samples_to_ms(meta.audio_samples).to_string())
+    .context(
+        "audioMs",
+        crate::audio_toolkit::samples_to_ms(meta.audio_samples, STT_SAMPLE_RATE).to_string(),
+    )
     .context("thresholdMs", threshold_ms.to_string())
     .record(Some(app));
 }
@@ -473,7 +474,7 @@ impl SttBackend for WinsttSttBackend {
         let mut sys = sysinfo::System::new();
         sys.refresh_memory();
         let available_ram = sys.available_memory();
-        let vram = crate::winstt::commands::runtime::detected_max_vram_bytes();
+        let vram = crate::winstt::gpu::detected_max_vram_bytes();
         let auto_quant = || {
             stt::fit_aware_auto_quant(
                 &available,
@@ -548,7 +549,7 @@ impl SttBackend for WinsttSttBackend {
                             error
                         );
                         let _ = app.emit(
-                            crate::winstt::commands::events::names::STT_QUANTIZATION_FALLBACK,
+                            event_names::STT_QUANTIZATION_FALLBACK,
                             serde_json::json!({
                                 "modelId": model_id,
                                 "fromQuantization": effective.suffix(),
@@ -702,7 +703,7 @@ impl SttBackend for WinsttSttBackend {
         log::debug!(
             "[stt][{request_id}] local_decode_start model='{model_id}' kind={kind_label} providers='{providers}' audio_samples={} audio_ms={}",
             audio.len(),
-            samples_to_ms(audio.len())
+            crate::audio_toolkit::samples_to_ms(audio.len(), STT_SAMPLE_RATE)
         );
 
         // Read the WinSTT settings tree ONCE for this decode (picker is the source of truth).
@@ -744,8 +745,7 @@ impl SttBackend for WinsttSttBackend {
             && crate::winstt::catalog::find(&ws.model.model)
                 .is_some_and(|e| matches!(e.family, crate::winstt::catalog::Family::Cohere))
         {
-            language_candidates =
-                crate::winstt::commands::catalog_data::languages_for(&ws.model.model);
+            language_candidates = crate::winstt::catalog_data::languages_for(&ws.model.model);
         }
         // This model's translation is explicitly controlled by ASR instructions
         // or the reused Translate preset, not a hidden target carried from Whisper.
@@ -798,7 +798,7 @@ impl SttBackend for WinsttSttBackend {
             log::debug!(
                 "[stt][{request_id}] {phase}_start model='{model_id}' kind={kind_label} samples={} audio_ms={} final_silence_pad_ms={}",
                 decode_input.len(),
-                samples_to_ms(decode_input.len()),
+                crate::audio_toolkit::samples_to_ms(decode_input.len(), STT_SAMPLE_RATE),
                 if pad { FINAL_DECODE_SILENCE_PAD_MS } else { 0 }
             );
             let phase_started = Instant::now();
@@ -843,7 +843,7 @@ impl SttBackend for WinsttSttBackend {
                 "single_pass"
             },
             audio_len,
-            samples_to_ms(audio_len)
+            crate::audio_toolkit::samples_to_ms(audio_len, STT_SAMPLE_RATE)
         );
         let text = if mask_short_path {
             // Mask-driven silence compaction (no Silero) + one decode, with the conditional
@@ -867,9 +867,9 @@ impl SttBackend for WinsttSttBackend {
             };
             log::debug!(
                 "[stt][{request_id}] mask_compact_start model='{model_id}' kind={kind_label} input_audio_ms={} compacted_audio_ms={} decode_audio_ms={} final_silence_pad_ms={}",
-                samples_to_ms(conditioned.len()),
-                samples_to_ms(compacted_len),
-                samples_to_ms(decode_input.len()),
+                crate::audio_toolkit::samples_to_ms(conditioned.len(), STT_SAMPLE_RATE),
+                crate::audio_toolkit::samples_to_ms(compacted_len, STT_SAMPLE_RATE),
+                crate::audio_toolkit::samples_to_ms(decode_input.len(), STT_SAMPLE_RATE),
                 if apply_final_pad {
                     FINAL_DECODE_SILENCE_PAD_MS
                 } else {
@@ -930,7 +930,7 @@ impl SttBackend for WinsttSttBackend {
                 let vad_segment_started = Instant::now();
                 log::debug!(
                     "[stt][{request_id}] vad_segment_start model='{model_id}' kind={kind_label} max_chunk_s={max_chunk_s:.1} audio_ms={} has_mask={has_mask}",
-                    samples_to_ms(conditioned.len())
+                    crate::audio_toolkit::samples_to_ms(conditioned.len(), STT_SAMPLE_RATE)
                 );
                 // Explicit reborrow: the closure must not consume the `&mut` engine —
                 // the VAD-unavailable fallback below still decodes with it. The capture mask
@@ -1043,6 +1043,16 @@ impl SttBackend for WinsttSttBackend {
                 .map_err(|e| anyhow::anyhow!("WinSTT file transcription failed: {e}"));
         }
         let max_chunk_s = engine.kind().max_chunk_seconds();
+        // Engines without their own timing get VAD-estimated segments; chunks where that estimate
+        // is ambiguous are measured with the shared word aligner (whisper-tiny DTW, CPU).
+        let aligner = app
+            .try_state::<std::sync::Arc<crate::winstt::managers::word_aligner::WordAligner>>()
+            .map(|state| state.inner().clone());
+        let mut align = |chunk: &[f32], text: &str| {
+            aligner
+                .as_ref()
+                .and_then(|aligner| aligner.align_units(chunk, text))
+        };
         let segmented = with_segmentation_vad(app, |vad| {
             vad_segment_decode_transcription(
                 engine,
@@ -1050,6 +1060,7 @@ impl SttBackend for WinsttSttBackend {
                 max_chunk_s,
                 vad,
                 &opts,
+                &mut align,
                 request_id,
             )
         });
@@ -1338,7 +1349,7 @@ pub(crate) fn with_segmentation_vad<R>(
     let cell = SEGMENTATION_VAD.get_or_init(|| std::sync::Mutex::new(None));
     // Poison recovery is safe here: `reset()` below restores a well-defined state even if
     // a previous holder panicked mid-inference.
-    let mut guard = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut guard = cell.lock_recover();
     if guard.is_none() {
         *guard = Some(build_segmentation_vad(app)?);
     }
@@ -1368,7 +1379,7 @@ fn file_decode_options(
         && crate::winstt::catalog::find(&ws.model.model)
             .is_some_and(|entry| matches!(entry.family, crate::winstt::catalog::Family::Cohere))
     {
-        language_candidates = crate::winstt::commands::catalog_data::languages_for(&ws.model.model);
+        language_candidates = crate::winstt::catalog_data::languages_for(&ws.model.model);
     }
     // This model's translation is explicitly controlled by ASR instructions
     // or the reused Translate preset, not a hidden target carried from Whisper.

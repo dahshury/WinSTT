@@ -193,6 +193,40 @@ impl FrameResampler {
     }
 }
 
+/// Resample a whole in-memory mono clip from `from_hz` to `to_hz` (rubato FFT resampler,
+/// the same one [`FrameResampler`] streams through).
+///
+/// Unlike a hand-rolled chunk loop this FLUSHES the final partial chunk and TRIMS the
+/// resampler's output delay, so the result is exactly `ceil(len * to_hz / from_hz)` samples
+/// time-aligned with the input: no dropped tail, no leading silence shifting timestamps.
+/// Equal rates and empty input return the input unchanged. If rubato rejects the rate pair,
+/// falls back to nearest-sample picking at the target length (still the right length/rate).
+pub fn resample_mono(audio: &[f32], from_hz: usize, to_hz: usize) -> Vec<f32> {
+    if from_hz == to_hz || audio.is_empty() || from_hz == 0 || to_hz == 0 {
+        return audio.to_vec();
+    }
+    let resampled = Fft::<f32>::new(from_hz, to_hz, RESAMPLER_CHUNK_SIZE, 1, FixedSync::Input)
+        .map_err(|e| e.to_string())
+        .and_then(|mut resampler| {
+            let input = InterleavedSlice::new(audio, 1, audio.len()).map_err(|e| e.to_string())?;
+            resampler
+                .process_all(&input, audio.len(), None)
+                .map_err(|e| e.to_string())
+        });
+    match resampled {
+        Ok(out) => out.take_data(),
+        Err(err) => {
+            log::warn!(
+                "resample {from_hz}->{to_hz} Hz failed ({err}); using nearest-sample fallback"
+            );
+            let out_len = (audio.len() as u128 * to_hz as u128).div_ceil(from_hz as u128) as usize;
+            (0..out_len)
+                .map(|i| audio[((i as u128 * from_hz as u128) / to_hz as u128) as usize])
+                .collect()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,5 +384,46 @@ mod tests {
             70,
             "second flush reports its own pad, not the accumulated total"
         );
+    }
+
+    #[test]
+    fn resample_mono_keeps_the_tail_and_exact_length() {
+        // 16 k -> 8 k and 16 k -> 24 k over a length that is NOT a multiple of the chunk:
+        // the old tone.rs loop dropped/padded the final chunk and never trimmed the delay.
+        for &(from, to) in &[
+            (16_000usize, 8_000usize),
+            (16_000, 24_000),
+            (24_000, 16_000),
+        ] {
+            let len = from + 777; // ~1.05 s, partial final chunk
+            // Silence, then a loud marker tone in the LAST 50 ms.
+            let marker_start = len - from / 20;
+            let wave: Vec<f32> = (0..len)
+                .map(|i| {
+                    if i >= marker_start {
+                        (2.0 * std::f32::consts::PI * 440.0 * i as f32 / from as f32).sin()
+                    } else {
+                        0.0
+                    }
+                })
+                .collect();
+            let out = resample_mono(&wave, from, to);
+            let expected = (len * to).div_ceil(from);
+            assert_eq!(out.len(), expected, "{from}->{to} length");
+            // The marker survives at the END (tail not lost) ...
+            let tail = &out[out.len() - to / 40..];
+            let tail_rms = (tail.iter().map(|x| x * x).sum::<f32>() / tail.len() as f32).sqrt();
+            assert!(tail_rms > 0.5, "{from}->{to} tail rms {tail_rms}");
+            // ... and is not smeared early (delay trimmed: the head stays silent).
+            let head_end = (marker_start * to / from).saturating_sub(to / 100);
+            let head_peak = out[..head_end].iter().fold(0f32, |m, x| m.max(x.abs()));
+            assert!(head_peak < 0.05, "{from}->{to} head peak {head_peak}");
+        }
+    }
+
+    #[test]
+    fn resample_mono_identity_and_empty() {
+        assert_eq!(resample_mono(&[0.1, 0.2], 16_000, 16_000), vec![0.1, 0.2]);
+        assert!(resample_mono(&[], 16_000, 8_000).is_empty());
     }
 }

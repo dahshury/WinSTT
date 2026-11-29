@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
 import { useTranslations } from "use-intl";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import type { BreakdownSection } from "../lib/runtime-model-breakdown";
 import { GpuModelBreakdown } from "./GpuModelBreakdown";
 

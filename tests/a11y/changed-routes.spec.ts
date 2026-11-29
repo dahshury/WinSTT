@@ -2,6 +2,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import type { Result } from "axe-core";
 
+type AxePage = ConstructorParameters<typeof AxeBuilder>[0]["page"];
+
 // Each Tauri window is a separate HTML entry served by the Vite dev server.
 // The set below covers the windows whose UI changed in this branch (app/layouts
 // changed, which every window mounts, plus the settings widgets, model-picker,
@@ -66,7 +68,11 @@ for (const route of ROUTES) {
 		await page.goto(route.path, { waitUntil: "domcontentloaded" });
 		await settle(page);
 
-		const results = await new AxeBuilder({ page }).analyze();
+		// @axe-core/playwright resolves its own (older) playwright-core, so its
+		// `Page` type is nominally distinct from @playwright/test's; the runtime
+		// object is the same page.
+		const axePage = page as unknown as AxePage;
+		const results = await new AxeBuilder({ page: axePage }).analyze();
 
 		const failing = results.violations.filter(
 			(v) => v.impact != null && FAILING_IMPACTS.has(v.impact),

@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import {
+	type CommandName,
+	invocationLog,
+	mockCommand,
+	mockPluginCommand,
+} from "@test/native";
+import { IntlProvider } from "@test/render";
 import type { ReferenceBuild } from "@/bindings";
 import { DEFAULT_SETTINGS, useSettingsStore } from "@/entities/setting";
 import {
@@ -13,24 +19,13 @@ import { useTtsModelSection } from "./use-tts-model-section";
 /**
  * `useTtsModelSection` is the clip lifecycle: adopt → build → transcribe →
  * rebuild → discard. It is driven ENTIRELY through the generated command
- * bindings, so the seam these tests hold is `window.__TAURI_INTERNALS__.invoke`
- * rather than a `mock.module` of `@/bindings`.
- *
- * That choice is deliberate. `mock.module` installs a PROCESS-GLOBAL module
- * replacement bun never tears down, and a sibling suite in this same directory
- * (`use-tts-voice-catalog.test.tsx`) already owns that slot for `@/bindings`.
- * The Tauri internals, by contrast, are re-installed from defaults after every
- * test by `test/preload.ts`, so instrumenting them leaks nothing.
+ * bindings, so the seam these tests hold is the native harness's command fakes
+ * (keyed by real command names) rather than a `mock.module` of `@/bindings`.
+ * The harness is reset after every test by `test/preload.ts`, so it leaks
+ * nothing into sibling suites.
  */
 
-type InvokeHandler = (args: Record<string, unknown>) => unknown;
-
-interface TauriWindow extends Window {
-	__TAURI_INTERNALS__: {
-		invoke: (cmd: string, args?: unknown) => Promise<unknown>;
-		transformCallback: (cb?: (payload: unknown) => void) => number;
-	};
-}
+type InvokeHandler = () => unknown;
 
 const CLONE_MODEL = "audio8-tts-0.6b";
 const COMBINED_A = "C:/appdata/tts/reference-voices/voice-a1b2.wav";
@@ -41,25 +36,25 @@ const SOURCE_2 = "C:/appdata/tts/reference-voices/part-2-22bb.wav";
  *  test can tell "read from the catalog" apart from "read from the report". */
 const CATALOG_MAX_SECS = 30;
 
-/** Every invoke the hook made, in order — the assertion surface for "the build
- *  command was called with the right ordered paths". */
-let invokes: Array<{ args: Record<string, unknown>; cmd: string }> = [];
-let handlers: Record<string, InvokeHandler> = {};
-
-function tauriWindow(): TauriWindow {
-	return window as unknown as TauriWindow;
-}
-
 /** Register the response for one command. A handler may return a value, a
  *  promise, or throw — the three shapes the generated bindings distinguish. */
-function onInvoke(cmd: string, handler: InvokeHandler): void {
-	handlers[cmd] = handler;
+function onInvoke(
+	cmd: CommandName | `plugin:${string}`,
+	handler: InvokeHandler,
+): void {
+	if (cmd.startsWith("plugin:")) {
+		mockPluginCommand(cmd as `plugin:${string}`, handler);
+	} else {
+		mockCommand(cmd as CommandName, handler as never);
+	}
 }
 
+/** Wire args of every invoke of `cmd`, in order — the assertion surface for
+ *  "the build command was called with the right ordered paths". */
 function invokedWith(cmd: string): Record<string, unknown>[] {
-	return invokes
+	return invocationLog()
 		.filter((entry) => entry.cmd === cmd)
-		.map((entry) => entry.args);
+		.map((entry) => entry.args ?? {});
 }
 
 /** A backend `Result::Err`: the generated binding turns a rejection with a
@@ -178,14 +173,6 @@ async function renderSection() {
 }
 
 beforeEach(() => {
-	invokes = [];
-	handlers = {};
-	tauriWindow().__TAURI_INTERNALS__.invoke = (cmd, args) => {
-		const payload = (args ?? {}) as Record<string, unknown>;
-		invokes.push({ args: payload, cmd });
-		const handler = handlers[cmd];
-		return Promise.resolve(handler ? handler(payload) : undefined);
-	};
 	// The engine's own preset voices, so "clearing the live voice falls back to
 	// the first preset" has something to fall back TO.
 	onInvoke("tts_list_voices", () => ({

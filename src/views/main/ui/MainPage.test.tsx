@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { mockCommand } from "@test/native";
+import { IntlProvider } from "@test/render";
 import { DEFAULT_SETTINGS, useSettingsStore } from "@/entities/setting";
 import { useTranscriptionStore } from "@/entities/transcription";
 import { useVisualizerStore } from "@/features/audio-visualizer";
@@ -38,19 +39,6 @@ function renderMainPage() {
 			<MainPage />
 		</IntlProvider>,
 	);
-}
-
-interface TauriInternals {
-	invoke: (
-		command: string,
-		args?: unknown,
-		options?: unknown,
-	) => Promise<unknown>;
-}
-
-function getTauriInternals(): TauriInternals {
-	return (window as unknown as { __TAURI_INTERNALS__: TauriInternals })
-		.__TAURI_INTERNALS__;
 }
 
 beforeEach(resetStores);
@@ -116,43 +104,31 @@ describe("MainPage", () => {
 				},
 			},
 		});
-		const tauriInternals = getTauriInternals();
-		const originalInvoke = tauriInternals.invoke;
-		let persisted = false;
-		tauriInternals.invoke = async (command, args, options) => {
-			if (command === "winstt_get_settings_snapshot") {
-				return { revision: 0, settings: DEFAULT_SETTINGS };
-			}
-			if (command === "winstt_patch_settings") {
-				persisted = true;
-				return {
-					applied: true,
-					changedSections: ["general"],
-					snapshot: {
-						revision: 1,
-						settings: useSettingsStore.getState().settings,
-					},
-				};
-			}
-			return originalInvoke(command, args, options);
-		};
+		mockCommand("settings_snapshot", () => ({
+			revision: 0,
+			settings: DEFAULT_SETTINGS as never,
+		}));
+		const patchSettings = mockCommand("settings_patch", () => ({
+			applied: true,
+			changedSections: ["general"],
+			snapshot: {
+				revision: 1,
+				settings: useSettingsStore.getState().settings as never,
+			},
+		}));
 
-		try {
-			renderMainPage();
+		renderMainPage();
 
-			fireEvent.click(
-				screen.getByRole("button", { name: "Switch to Push-to-Talk" }),
-			);
+		fireEvent.click(
+			screen.getByRole("button", { name: "Switch to Push-to-Talk" }),
+		);
 
-			expect(useSettingsStore.getState().settings.general.recordingMode).toBe(
-				"ptt",
-			);
-			expect(
-				screen.queryByRole("button", { name: "Switch to Push-to-Talk" }),
-			).toBeNull();
-			await waitFor(() => expect(persisted).toBe(true));
-		} finally {
-			tauriInternals.invoke = originalInvoke;
-		}
+		expect(useSettingsStore.getState().settings.general.recordingMode).toBe(
+			"ptt",
+		);
+		expect(
+			screen.queryByRole("button", { name: "Switch to Push-to-Talk" }),
+		).toBeNull();
+		await waitFor(() => expect(patchSettings).toHaveBeenCalled());
 	});
 });

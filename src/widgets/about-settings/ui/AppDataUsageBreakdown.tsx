@@ -12,8 +12,11 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import type { AppDataUsageEntry } from "@/bindings";
-import { commands } from "@/bindings";
-import { appDataUsage, removeAppDataCategory } from "@/shared/api/ipc-client";
+import {
+	appDataUsage,
+	clearTranscriptionHistory,
+	removeAppDataCategory,
+} from "@/shared/api/ipc-client";
 import { emitAppDataCategoryRemoved } from "@/shared/lib/app-data-events";
 import type { SettingsTranslateFn } from "@/shared/i18n/translation-types";
 import { cn } from "@/shared/lib/cn";
@@ -188,7 +191,7 @@ export function AppDataUsageBreakdown(): ReactNode {
 			// History is cleared via its own command (deletes rows + their WAVs);
 			// every other category goes through the per-category cleanup command.
 			if (key === "history") {
-				await commands.historyClear();
+				await clearTranscriptionHistory();
 			} else {
 				await removeAppDataCategory(key);
 			}

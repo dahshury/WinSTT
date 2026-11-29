@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
+import { commandCalls, emitNativeEvent, mockCommand } from "@test/native";
 import * as realTtsCatalog from "@/entities/tts-catalog";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
 
 type ProgressPayload = {
 	downloadedBytes: number;
@@ -11,20 +12,7 @@ type ProgressPayload = {
 	totalBytes: number;
 };
 
-type CompleteListener = (
-	model: string,
-	cancelled: boolean,
-	quantization: string,
-) => void;
-
-let progressListeners: Array<(payload: ProgressPayload) => void> = [];
-let completeListeners: CompleteListener[] = [];
-
 const refreshSpy = mock(() => Promise.resolve());
-const predownloadSpy = mock(() => Promise.resolve());
-const pauseSpy = mock(() => Promise.resolve());
-const resumeSpy = mock(() => Promise.resolve());
-const cancelSpy = mock(() => Promise.resolve());
 
 type MockTtsModelState = {
 	isLoaded: boolean;
@@ -70,35 +58,11 @@ mock.module("@/entities/tts-catalog", () => ({
 	useTtsSwapStore,
 }));
 
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	onTtsModelDownloadProgressCatalog: (
-		cb: (payload: ProgressPayload) => void,
-	) => {
-		progressListeners.push(cb);
-		return () => {
-			progressListeners = progressListeners.filter((x) => x !== cb);
-		};
-	},
-	onTtsModelDownloadCompleteCatalog: (cb: CompleteListener) => {
-		completeListeners.push(cb);
-		return () => {
-			completeListeners = completeListeners.filter((x) => x !== cb);
-		};
-	},
-	ttsDownloadCancel: cancelSpy,
-	ttsDownloadPause: pauseSpy,
-	ttsDownloadResume: resumeSpy,
-	ttsPredownloadModel: predownloadSpy,
-}));
-
 const { useTtsModelDownloads } = await import("./use-tts-model-downloads");
 
 function fireProgress(payload: ProgressPayload): void {
 	act(() => {
-		for (const listener of progressListeners) {
-			listener(payload);
-		}
+		emitNativeEvent(NATIVE_EVENTS.TTS_CATALOG_MODEL_DOWNLOAD_PROGRESS, payload);
 	});
 }
 
@@ -108,26 +72,21 @@ function fireComplete(
 	quantization: string,
 ): void {
 	act(() => {
-		for (const listener of completeListeners) {
-			listener(model, cancelled, quantization);
-		}
+		emitNativeEvent(NATIVE_EVENTS.TTS_CATALOG_MODEL_DOWNLOAD_COMPLETE, {
+			cancelled,
+			model,
+			quantization,
+		});
 	});
 }
 
 beforeEach(() => {
-	progressListeners = [];
-	completeListeners = [];
 	refreshSpy.mockClear();
-	predownloadSpy.mockClear();
-	pauseSpy.mockClear();
-	resumeSpy.mockClear();
-	cancelSpy.mockClear();
+	mockCommand("tts_predownload_model");
+	mockCommand("tts_download_pause");
+	mockCommand("tts_download_resume");
+	mockCommand("tts_download_cancel");
 	useTtsModelStateStore.setState({ isLoaded: true, statesById: {} });
-});
-
-afterEach(() => {
-	progressListeners = [];
-	completeListeners = [];
 });
 
 describe("useTtsModelDownloads", () => {
@@ -179,7 +138,7 @@ describe("useTtsModelDownloads", () => {
 
 		act(() => result.current.onDownloadAction("resume", "kokoro", "fp16"));
 
-		expect(resumeSpy).toHaveBeenCalledWith("kokoro", "fp16");
+		expect(commandCalls("tts_download_resume")).toEqual([["kokoro", "fp16"]]);
 		expect(result.current.getSnapshot("kokoro", "fp16")).toBeUndefined();
 	});
 

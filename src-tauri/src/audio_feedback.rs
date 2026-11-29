@@ -1,3 +1,5 @@
+#[cfg(target_os = "windows")]
+use crate::winstt::sync_ext::MutexExt;
 use cpal::traits::HostTrait;
 use log::{debug, warn};
 use rodio::{DeviceSinkBuilder, MixerDeviceSink};
@@ -178,9 +180,7 @@ pub(crate) fn prepare_audio_output(
     // `stop_microphone_stream` is what retires the renderer, which ties its lifetime
     // to the microphone's.
     {
-        let prepared = PREPARED_AUDIO_OUTPUT
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let prepared = PREPARED_AUDIO_OUTPUT.lock_recover();
         if prepared.as_ref().is_some_and(|existing| {
             existing.selected_device == selected_device && existing.is_alive()
         }) {
@@ -191,17 +191,12 @@ pub(crate) fn prepare_audio_output(
 
     release_prepared_audio_output();
 
-    let previous_cleanup = PENDING_RENDER_CLEANUP
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .take();
+    let previous_cleanup = PENDING_RENDER_CLEANUP.lock_recover().take();
     if let Some(completion) = previous_cleanup {
         match completion.recv_timeout(RENDER_CLEANUP_TIMEOUT) {
             Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => {}
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                *PENDING_RENDER_CLEANUP
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(completion);
+                *PENDING_RENDER_CLEANUP.lock_recover() = Some(completion);
                 return Err(AudioFeedbackError::Communication(
                     "previous communications renderer is still closing; skipping this chime"
                         .to_string(),
@@ -233,9 +228,7 @@ pub(crate) fn prepare_audio_output(
         }
         Err(error) => {
             let _ = commands.send(CommunicationOutputCommand::Shutdown);
-            *PENDING_RENDER_CLEANUP
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(completion_rx);
+            *PENDING_RENDER_CLEANUP.lock_recover() = Some(completion_rx);
             drop(worker);
             return Err(AudioFeedbackError::Communication(format!(
                 "timed out opening communications render stream: {error}"
@@ -243,9 +236,7 @@ pub(crate) fn prepare_audio_output(
         }
     };
 
-    *PREPARED_AUDIO_OUTPUT
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(PreparedAudioOutput {
+    *PREPARED_AUDIO_OUTPUT.lock_recover() = Some(PreparedAudioOutput {
         selected_device,
         sample_rate,
         channels,
@@ -433,9 +424,7 @@ pub(crate) fn play_audio_file_using_prepared_output(
     volume: f32,
 ) -> Result<(), AudioFeedbackError> {
     let selected_device = normalize_selected_device(selected_device);
-    let prepared = PREPARED_AUDIO_OUTPUT
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let prepared = PREPARED_AUDIO_OUTPUT.lock_recover();
     let Some(prepared) = prepared
         .as_ref()
         .filter(|prepared| prepared.selected_device == selected_device)
@@ -478,15 +467,10 @@ pub(crate) fn play_audio_file_using_prepared_output(
 /// against teardown or joining a driver thread that may be stuck.
 #[cfg(target_os = "windows")]
 pub(crate) fn release_prepared_audio_output() {
-    let prepared = PREPARED_AUDIO_OUTPUT
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .take();
+    let prepared = PREPARED_AUDIO_OUTPUT.lock_recover().take();
     if let Some(prepared) = prepared {
         let _ = prepared.commands.send(CommunicationOutputCommand::Shutdown);
-        *PENDING_RENDER_CLEANUP
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(prepared.completion);
+        *PENDING_RENDER_CLEANUP.lock_recover() = Some(prepared.completion);
     }
 }
 

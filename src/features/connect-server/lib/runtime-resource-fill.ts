@@ -1,4 +1,5 @@
 import type { LiveResourcesEntry } from "@/shared/api/ipc-client";
+import { clampPercent } from "@/shared/lib/clamp-percent";
 
 /**
  * Live device-memory pressure derived from a {@link LiveResourcesEntry}
@@ -13,13 +14,6 @@ export interface RuntimeResourceFill {
 	percent: number;
 	totalBytes: number;
 	usedBytes: number;
-}
-
-function clampPercent(value: number): number {
-	if (!Number.isFinite(value)) {
-		return 0;
-	}
-	return Math.max(0, Math.min(100, value));
 }
 
 function percentUsed(usedBytes: number, totalBytes: number): number {

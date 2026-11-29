@@ -2,7 +2,7 @@ import { GlobeIcon, Wrench01Icon } from "@hugeicons/core-free-icons";
 import { render } from "@testing-library/react";
 import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { ModelSpecCard } from "./ModelSpecCard";
 import { ModelSpecHoverCard } from "./ModelSpecHoverCard";
 import type { ModelSpec } from "./types";

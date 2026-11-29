@@ -3,7 +3,6 @@ import type { OllamaModel, RecommendedOllamaModel } from "@/shared/api/models";
 import {
 	filterInstalledModels,
 	filterRecommendedModels,
-	formatGigabytes,
 	isCustomModelQuery,
 	matchesQuery,
 	matchesRecommended,
@@ -308,27 +307,5 @@ describe("isCustomModelQuery", () => {
 
 	test("trims before validating", () => {
 		expect(isCustomModelQuery("  qwen3:1.7b  ")).toBe(true);
-	});
-});
-
-// ---------------------------------------------------------------------------
-// formatGigabytes
-// ---------------------------------------------------------------------------
-
-describe("formatGigabytes", () => {
-	test("formats 1 GB correctly", () => {
-		expect(formatGigabytes(1_000_000_000)).toBe("1.0");
-	});
-
-	test("formats sub-GB to one decimal", () => {
-		expect(formatGigabytes(500_000_000)).toBe("0.5");
-	});
-
-	test("formats 0", () => {
-		expect(formatGigabytes(0)).toBe("0.0");
-	});
-
-	test("formats fractional GB", () => {
-		expect(formatGigabytes(2_400_000_000)).toBe("2.4");
 	});
 });

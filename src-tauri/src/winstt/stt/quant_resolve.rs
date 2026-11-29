@@ -351,9 +351,11 @@ pub fn pick_intra_op_threads(is_gpu: bool, cpu_count: usize) -> usize {
     }
     // CPU EP: use PHYSICAL cores (matches onnx-asr / onnxruntime's own default, which kept
     // pace with us — the old hard `min(logical, 8)` cap left ~12% on the table on this 24-logical
-    // box: 16 threads beat 8). `get_physical()` avoids HT over-subscription; capped at 16 for
+    // box: 16 threads beat 8). Physical cores avoid HT over-subscription; capped at 16 for
     // diminishing returns on big servers, and never exceeds the logical count (sanity).
-    num_cpus::get_physical().min(cpu_count).clamp(1, 16)
+    super::device::physical_cores_best_effort()
+        .min(cpu_count)
+        .clamp(1, 16)
 }
 
 #[cfg(test)]
@@ -834,7 +836,7 @@ mod tests {
     #[test]
     fn intra_op_threads_policy() {
         assert_eq!(pick_intra_op_threads(true, 16), 2); // GPU
-        let physical = num_cpus::get_physical();
+        let physical = crate::winstt::stt::device::physical_cores_best_effort();
         assert_eq!(
             pick_intra_op_threads(false, 16),
             physical.min(16).clamp(1, 16)

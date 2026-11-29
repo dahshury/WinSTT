@@ -1,5 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
 	act,
 	type RenderHookResult,
@@ -7,31 +6,24 @@ import {
 	waitFor,
 } from "@testing-library/react";
 import { DEFAULT_SETTINGS, useSettingsStore } from "@/entities/setting";
-import { IPC } from "@test/mocks/legacy-ipc";
-
-mock.module("@/shared/api/ipc-client", () => ipcClientMock());
-
-const { useVadCalibration } = await import("./use-vad-calibration");
-
-const originalNativeBridge = window.nativeBridge;
+import { mockCommand } from "@test/native";
+import { useVadCalibration } from "./use-vad-calibration";
 
 let audioGetDevicesImpl: () => Promise<
 	Array<{ index: number; name: string; isDefault: boolean }>
 > = async () => [];
 
-function installNativeBridgeStub(): void {
-	window.nativeBridge = {
-		getPathForFile: () => "",
-		send: () => undefined,
-		invoke: async (channel: string) => {
-			if (channel === IPC.AUDIO_GET_DEVICES) {
-				return audioGetDevicesImpl();
-			}
-			return undefined;
-		},
-		secureInvoke: async () => undefined,
-		on: () => () => undefined,
-	};
+function installDeviceCommandFakes(): void {
+	// Mount loads via `audio_list_input_devices`; hot-plug refreshes use
+	// `audio_refresh_input_devices`. Serve the same per-test list from both.
+	mockCommand(
+		"audio_list_input_devices",
+		async () => (await audioGetDevicesImpl()) as never,
+	);
+	mockCommand(
+		"audio_refresh_input_devices",
+		async () => (await audioGetDevicesImpl()) as never,
+	);
 }
 
 function freshSettings() {
@@ -40,7 +32,7 @@ function freshSettings() {
 
 beforeEach(() => {
 	audioGetDevicesImpl = async () => [];
-	installNativeBridgeStub();
+	installDeviceCommandFakes();
 	useSettingsStore.setState({
 		settings: freshSettings(),
 	});
@@ -52,7 +44,6 @@ afterEach(() => {
 	for (const handle of mountedHooks.splice(0)) {
 		act(() => handle.unmount());
 	}
-	window.nativeBridge = originalNativeBridge;
 	useSettingsStore.setState({ settings: freshSettings() });
 	audioGetDevicesImpl = async () => [];
 });

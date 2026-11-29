@@ -7,6 +7,7 @@ import { InfoTooltip } from "@/shared/ui/info-tooltip";
 import { PendingBadge } from "@/shared/ui/pending";
 import { Toggle } from "@/shared/ui/toggle";
 import { Tooltip } from "@/shared/ui/tooltip";
+import { useTranslations } from "use-intl";
 
 export interface SettingSectionProps {
 	/**
@@ -41,6 +42,11 @@ export interface SettingSectionProps {
 	icon?: IconSvgElement;
 	onToggle?: (checked: boolean) => void;
 	title: string;
+	/**
+	 * Inline content right after the title's info pill (e.g. the keyboard
+	 * shortcut that drives this section, via `ShortcutHint`).
+	 */
+	titleAddon?: ReactNode;
 	/** Optional help text shown in an info-icon tooltip next to the section title. */
 	tooltip?: string;
 	toggleDisabled?: boolean;
@@ -85,11 +91,13 @@ export function SettingSection({
 	icon,
 	toggled,
 	onToggle,
+	titleAddon,
 	tooltip,
 	toggleDisabled,
 	toggleDisabledTooltip,
 	togglePending = false,
 }: SettingSectionProps) {
+	const tCommon = useTranslations("common");
 	const substrate = useSurface();
 	const contentLevel = Math.min(substrate + 1, 8);
 
@@ -136,6 +144,11 @@ export function SettingSection({
 							{title}
 						</h3>
 						{helpText ? <InfoTooltip content={helpText} /> : null}
+						{titleAddon ? (
+							<span className="ms-1 inline-flex shrink-0 items-center">
+								{titleAddon}
+							</span>
+						) : null}
 					</div>
 					{headerAction ? <div className="shrink-0">{headerAction}</div> : null}
 					{hasToggle && (
@@ -144,7 +157,7 @@ export function SettingSection({
 								<Tooltip content={toggleDisabledTooltip}>
 									<span className="inline-flex">
 										<Toggle
-											aria-label={`Toggle ${title}`}
+											aria-label={tCommon("toggleNamed", { title })}
 											checked={toggled ?? false}
 											disabled={toggleDisabled || togglePending}
 											onCheckedChange={onToggle}
@@ -154,7 +167,7 @@ export function SettingSection({
 							) : (
 								<PendingBadge pending={togglePending}>
 									<Toggle
-										aria-label={`Toggle ${title}`}
+										aria-label={tCommon("toggleNamed", { title })}
 										checked={toggled ?? false}
 										disabled={toggleDisabled || togglePending}
 										onCheckedChange={onToggle}

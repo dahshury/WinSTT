@@ -2,8 +2,6 @@ import { type Dispatch, useEffect, useReducer, useRef } from "react";
 import {
 	hotkeyStartRecording,
 	hotkeyStopRecording,
-	onHotkeyRecordingDone,
-	onHotkeyRecordingUpdate,
 } from "@/shared/api/ipc-client";
 
 interface UseKeyRecorderOptions {
@@ -194,15 +192,12 @@ function comboFromPeak(keys: readonly string[]): string | null {
 
 function finishRecorderState(
 	combo: string | null,
-	sendStop: boolean,
-	pendingDoneRef: { current: boolean },
 	recordingRef: { current: boolean },
 	heldKeysRef: { current: string[] },
 	peakKeysRef: { current: string[] },
 	onKeyRecordedRef: { current: ((key: string) => void) | undefined },
 	dispatch: Dispatch<RecorderAction>,
 ): void {
-	pendingDoneRef.current = false;
 	recordingRef.current = false;
 	heldKeysRef.current = [];
 	peakKeysRef.current = [];
@@ -210,9 +205,7 @@ function finishRecorderState(
 	if (combo) {
 		onKeyRecordedRef.current?.(combo);
 	}
-	if (sendStop) {
-		hotkeyStopRecording();
-	}
+	hotkeyStopRecording();
 }
 
 export function useKeyRecorder({
@@ -222,12 +215,6 @@ export function useKeyRecorder({
 	const recordingRef = useRef(false);
 	const heldKeysRef = useRef<string[]>([]);
 	const peakKeysRef = useRef<string[]>([]);
-	// Separate from `recordingRef` so the Stop button can flip the UI out of
-	// "recording" immediately without losing the done-event reply that the main
-	// process emits after `hotkey:stop-recording`. Multiple HotkeyRecorder
-	// instances share the global IPC channel, so this also identifies which
-	// instance owns the next done event.
-	const pendingDoneRef = useRef(false);
 	const onKeyRecordedRef = useRef(onKeyRecorded);
 	useEffect(() => {
 		onKeyRecordedRef.current = onKeyRecorded;
@@ -235,7 +222,6 @@ export function useKeyRecorder({
 
 	const startRecording = () => {
 		recordingRef.current = true;
-		pendingDoneRef.current = true;
 		heldKeysRef.current = [];
 		peakKeysRef.current = [];
 		dispatch({ type: "start" });
@@ -248,8 +234,6 @@ export function useKeyRecorder({
 			dispatch({ type: "stop" });
 			finishRecorderState(
 				combo,
-				true,
-				pendingDoneRef,
 				recordingRef,
 				heldKeysRef,
 				peakKeysRef,
@@ -274,8 +258,6 @@ export function useKeyRecorder({
 			if (key === "Escape") {
 				finishRecorderState(
 					null,
-					true,
-					pendingDoneRef,
 					recordingRef,
 					heldKeysRef,
 					peakKeysRef,
@@ -317,44 +299,6 @@ export function useKeyRecorder({
 		return () => {
 			window.removeEventListener("keydown", handleKeyDown, { capture: true });
 			window.removeEventListener("keyup", handleKeyUp, { capture: true });
-		};
-	}, []);
-
-	useEffect(() => {
-		const unsubUpdate = onHotkeyRecordingUpdate((keys) => {
-			if (recordingRef.current) {
-				const sorted = sortKeys(keys);
-				heldKeysRef.current = sorted;
-				if (sorted.length > peakKeysRef.current.length) {
-					peakKeysRef.current = sorted;
-				}
-				dispatch({ type: "live", keys });
-			}
-		});
-
-		const unsubDone = onHotkeyRecordingDone((combo) => {
-			// Multiple HotkeyRecorder instances share this global IPC channel.
-			// Only the instance that initiated the recording owns the done
-			// event; otherwise every mounted recorder would overwrite its
-			// setting with the same combo on a single keypress.
-			if (!pendingDoneRef.current) {
-				return;
-			}
-			finishRecorderState(
-				combo,
-				false,
-				pendingDoneRef,
-				recordingRef,
-				heldKeysRef,
-				peakKeysRef,
-				onKeyRecordedRef,
-				dispatch,
-			);
-		});
-
-		return () => {
-			unsubUpdate();
-			unsubDone();
 		};
 	}, []);
 

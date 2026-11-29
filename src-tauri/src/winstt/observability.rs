@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -81,11 +80,6 @@ impl IssueBuilder {
 
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
-        self
-    }
-
-    pub fn maybe_detail(mut self, detail: Option<String>) -> Self {
-        self.detail = detail;
         self
     }
 
@@ -287,13 +281,6 @@ fn issue_store() -> &'static Mutex<VecDeque<ObservabilityIssue>> {
     ISSUES.get_or_init(|| Mutex::new(VecDeque::with_capacity(MAX_ISSUES)))
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
-}
-
 fn severity_for_kind(kind: &str) -> &'static str {
     match kind {
         "panic" | "out_of_memory" | "disk_full" | "permission_denied" | "model_corrupt" => "error",
@@ -378,7 +365,7 @@ fn build_issue(input: IssueBuilder) -> ObservabilityIssue {
         .or_else(|| remediation_for_kind(&kind).map(str::to_string));
     ObservabilityIssue {
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-        timestamp_ms: now_ms(),
+        timestamp_ms: crate::helpers::time::now_ms(),
         severity,
         area: input.area,
         operation: input.operation,

@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { useTranslations } from "use-intl";
-import {
-	cleanup,
-	fireEvent,
-	render,
-	screen,
-} from "@/shared/ui/model-picker/test/render-with-intl";
+import { cleanup, fireEvent, render, screen } from "@test/render";
 import { InlineTagsField, type InlineTagsFieldProps } from "./InlineTagsField";
 
 const LABEL = "Inline tags";

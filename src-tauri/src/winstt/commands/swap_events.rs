@@ -20,19 +20,21 @@
 //   IPC.STT_MODEL_SWAP_FAILED    → "stt:model-swap-failed"    { kind, name, category, detail, reason }
 //   IPC.STT_RUNTIME_INFO         → "stt:runtime-info"         (RuntimeInfoPayload)
 
+use crate::winstt::event_names;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use specta::Type;
+use std::sync::LazyLock;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::runtime::{self, RuntimeInfoPayload};
-use crate::winstt::commands::model_lifecycle::{SttModelLifecyclePhase, transition_activation};
+use crate::winstt::model_lifecycle::{SttModelLifecyclePhase, transition_activation};
+use crate::winstt::sync_ext::MutexExt;
 
-static STT_SWITCH_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
+static STT_SWITCH_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 static STT_SWITCH_REVISION: AtomicU64 = AtomicU64::new(0);
 static STT_SWITCH_LATEST: AtomicU64 = AtomicU64::new(0);
 
@@ -151,7 +153,7 @@ impl SwapEvents {
     /// `stt:runtime-info` — push the active-EP + loaded-model snapshot (on `server_ready` and after
     /// each completed swap) so `useSyncActiveModel` reconciles the picker with what's actually loaded.
     pub fn runtime_info(app: &AppHandle, info: &RuntimeInfoPayload) {
-        let _ = app.emit(super::events::names::STT_RUNTIME_INFO, info);
+        let _ = app.emit(event_names::STT_RUNTIME_INFO, info);
     }
 
     fn started_correlated(
@@ -162,7 +164,7 @@ impl SwapEvents {
         revision: u64,
     ) {
         let _ = app.emit(
-            super::events::names::STT_MODEL_SWAP_STARTED,
+            event_names::STT_MODEL_SWAP_STARTED,
             json!({
                 "kind": kind.as_str(),
                 "name": name,
@@ -176,7 +178,7 @@ impl SwapEvents {
 
     fn completed_correlated(app: &AppHandle, name: &str, result: &SttSwitchModelResult) {
         let _ = app.emit(
-            super::events::names::STT_MODEL_SWAP_COMPLETED,
+            event_names::STT_MODEL_SWAP_COMPLETED,
             json!({
                 "kind": result.kind.as_str(),
                 "name": name,
@@ -196,7 +198,7 @@ impl SwapEvents {
         detail: &str,
     ) {
         let _ = app.emit(
-            super::events::names::STT_MODEL_SWAP_FAILED,
+            event_names::STT_MODEL_SWAP_FAILED,
             json!({
                 "kind": result.kind.as_str(),
                 "name": name,
@@ -265,9 +267,7 @@ fn perform_atomic_model_switch(
     request: SttSwitchModelRequest,
     revision: u64,
 ) -> SttSwitchModelResult {
-    let _transaction = STT_SWITCH_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _transaction = STT_SWITCH_LOCK.lock_recover();
     let target_model = if request.model_id.trim().is_empty() {
         String::new()
     } else {
@@ -400,7 +400,7 @@ fn perform_atomic_model_switch(
     }
     // Only the `model` section is mutated above — validate just that section so a
     // stale-invalid value persisted in an unrelated section can never fail a swap.
-    if let Err(detail) = super::settings::validate_sections(&next, &["model"]) {
+    if let Err(detail) = crate::winstt::settings_validation::validate_sections(&next, &["model"]) {
         let result = switch_result(
             app,
             &request.request_id,

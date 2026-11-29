@@ -1,4 +1,9 @@
-/** Renderer-facing native events. Command names live exclusively in generated bindings. */
+/**
+ * Renderer-facing native events — the canonical backend names, key-for-key the
+ * Rust consts in `src-tauri/src/winstt/event_names.rs` (key = value upper-snaked).
+ * The `emit-coverage` test enforces both directions. Command names live
+ * exclusively in generated bindings.
+ */
 export const NATIVE_EVENTS = {
 	AUDIO_DEVICECHANGE_DETECTED: "audio:devicechange-detected",
 	AUDIO_DEVICES_CHANGED: "audio:devices-changed",
@@ -13,18 +18,14 @@ export const NATIVE_EVENTS = {
 	FILE_QUEUE_ACTIVE: "file:queue-active",
 	FILE_QUEUE_PROGRESS: "file:queue-progress",
 	FILE_QUEUE_UPDATE: "file:queue-update",
-	FILE_TRANSCRIPTION_COMPLETE: "file:transcription-complete",
-	FILE_TRANSCRIPTION_ERROR: "file:transcription-error",
-	FILE_TRANSCRIPTION_PROGRESS: "file:transcription-progress",
 	HISTORY_ADDED: "history:added",
 	HISTORY_DELETED: "history:deleted",
 	HISTORY_ROW_ADDED: "history:row-added",
 	HISTORY_ROW_DELETED: "history:row-deleted",
 	HISTORY_ROW_TOGGLED: "history:row-toggled",
 	HOTKEY_PRESSED: "hotkey:pressed",
-	HOTKEY_RECORDING_DONE: "hotkey:recording-done",
-	HOTKEY_RECORDING_UPDATE: "hotkey:recording-update",
 	HOTKEY_RELEASED: "hotkey:released",
+	LLM_APP_PROFILE_ACTIVE: "llm:app-profile-active",
 	LLM_CATALOG: "llm:catalog",
 	LLM_LEARNED_PROPER_NOUNS: "llm:learned-proper-nouns",
 	LLM_PROCESSING_END: "llm:processing-end",
@@ -41,6 +42,7 @@ export const NATIVE_EVENTS = {
 	MODEL_FOOTPRINT_RESOURCES: "model-footprint:resources",
 	OVERLAY_HIDE: "overlay:hide",
 	PTT_MODIFIER_ONLY_UNSUPPORTED: "ptt:modifier-only-unsupported",
+	REALTIME_UPDATE: "realtime:update",
 	RECORDING_MODE_CYCLE: "recording:mode-cycle",
 	RECORDING_MODE_TRANSITION: "recording:mode-transition",
 	SETTINGS_CHANGED: "settings:changed",
@@ -48,11 +50,7 @@ export const NATIVE_EVENTS = {
 	SETTINGS_WINDOW_SHOWN: "settings:window-shown",
 	STT_AUDIO_LEVEL: "stt:audio-level",
 	STT_CAPTURE_ACTIVE: "stt:capture-active",
-	STT_CLOUD_AUTH_FAILED: "stt:cloud-auth-failed",
-	STT_CLOUD_KEY_MISSING: "stt:cloud-key-missing",
-	STT_CLOUD_NETWORK_ERROR: "stt:cloud-network-error",
-	STT_CLOUD_PROVIDER_ERROR: "stt:cloud-provider-error",
-	STT_CLOUD_RATE_LIMITED: "stt:cloud-rate-limited",
+	STT_CLOUD_ERROR: "stt:cloud-error",
 	STT_CONNECTION_CHANGE: "stt:connection-change",
 	STT_DEVICE_SWITCH_FAILED: "stt:device-switch-failed",
 	STT_DIARIZATION_TOGGLE_COMPLETED: "stt:diarization-toggle-completed",
@@ -62,7 +60,6 @@ export const NATIVE_EVENTS = {
 	STT_LOOPBACK_STARTED: "stt:loopback-started",
 	STT_LOOPBACK_STOPPED: "stt:loopback-stopped",
 	STT_MODEL_CACHE_CHANGED: "stt:model-cache-changed",
-	STT_MODEL_CATALOG: "stt:model-catalog",
 	STT_MODEL_DOWNLOAD_COMPLETE: "stt:model-download-complete",
 	STT_MODEL_DOWNLOAD_PAUSED: "stt:model-download-paused",
 	STT_MODEL_DOWNLOAD_PROGRESS: "stt:model-download-progress",
@@ -75,7 +72,6 @@ export const NATIVE_EVENTS = {
 	STT_NO_AUDIO_DETECTED: "stt:no-audio-detected",
 	STT_PIPELINE_UNAVAILABLE: "stt:pipeline-unavailable",
 	STT_PREVIEW_READY: "stt:preview-ready",
-	STT_REALTIME_TEXT: "stt:realtime-text",
 	STT_RECORDING_START: "stt:recording-start",
 	STT_RECORDING_STOP: "stt:recording-stop",
 	STT_RUNTIME_INFO: "stt:runtime-info",
@@ -85,14 +81,12 @@ export const NATIVE_EVENTS = {
 	STT_TRANSCRIPTION_START: "stt:transcription-start",
 	STT_VAD_START: "stt:vad-start",
 	STT_VAD_STOP: "stt:vad-stop",
-	STT_WAKEWORD_DETECTED: "stt:wakeword-detected",
 	TRANSFORM_HISTORY_ADDED: "transform-history:added",
 	TRANSFORM_HISTORY_DELETED: "transform-history:deleted",
 	TRANSFORMS_APPLIED: "transforms:applied",
 	TRANSFORMS_FAILED: "transforms:failed",
 	TRANSFORMS_PROCESSING_END: "transforms:processing-end",
 	TRANSFORMS_PROCESSING_START: "transforms:processing-start",
-	TTS_CATALOG_MODEL_CACHE_CHANGED: "tts:model-cache-changed",
 	TTS_CATALOG_MODEL_DOWNLOAD_COMPLETE: "tts:catalog-model-download-complete",
 	TTS_CATALOG_MODEL_DOWNLOAD_PROGRESS: "tts:catalog-model-download-progress",
 	TTS_CHUNK: "tts:chunk",
@@ -105,6 +99,7 @@ export const NATIVE_EVENTS = {
 	TTS_INSTALL_PAUSED: "tts:install-paused",
 	TTS_INSTALL_RESUMED: "tts:install-resumed",
 	TTS_INSTALL_STATUS: "tts:install-status",
+	TTS_MODEL_CACHE_CHANGED: "tts:model-cache-changed",
 	TTS_MODEL_DOWNLOAD_COMPLETE: "tts:model-download-complete",
 	TTS_MODEL_DOWNLOAD_PROGRESS: "tts:model-download-progress",
 	TTS_MODEL_DOWNLOAD_START: "tts:model-download-start",
@@ -117,6 +112,7 @@ export const NATIVE_EVENTS = {
 	TTS_UNAVAILABLE: "tts:unavailable",
 	TTS_UNLOAD_STATUS: "tts:unload-status",
 	UPDATER_STATUS: "updater:status",
+	WAKEWORD_DETECTED: "wakeword:detected",
 	WAKEWORD_MODEL_STATUS: "wakeword:model-status",
 } as const;
 

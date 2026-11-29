@@ -1,27 +1,9 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
-
-// The real `cancelDownload` returns `Promise<void>` (it's `invokeOrDefault`).
-// The store calls `ipcCancelDownload().catch(...)`, so the spy MUST resolve to a
-// promise — a bare `undefined` makes `.catch` throw `undefined is not an object`.
-const cancelSpy = mock(() => Promise.resolve(undefined));
-
-// Spread the COMPLETE, behavior-faithful ipc-client fake, then override only
-// the export this suite controls. bun:test's `mock.module` is process-global
-// and never torn down, so a partial shim leaks an incomplete module into
-// every later test file. `ipcClientMock()` exposes every real export and
-// routes each through `window.nativeBridge` exactly as the real module, so the
-// leak is harmless regardless of file order.
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	cancelDownload: cancelSpy,
-}));
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 const { useDownloadStore, normalizeProgressPayload, isQuantDownloading } =
 	await import("./download-store");
 
 beforeEach(() => {
-	cancelSpy.mockClear();
 	useDownloadStore.setState({
 		isDownloading: false,
 		modelName: null,
@@ -143,11 +125,6 @@ describe("useDownloadStore", () => {
 		expect(cleared.cancelled).toBe(false);
 		expect(cleared.modelName).toBeNull();
 	}, 4000);
-
-	test("cancelDownload calls the IPC client's cancelDownload", () => {
-		useDownloadStore.getState().cancelDownload();
-		expect(cancelSpy).toHaveBeenCalledTimes(1);
-	});
 
 	test("projects authoritative lifecycle and rejects stale revisions", () => {
 		const snapshot = {

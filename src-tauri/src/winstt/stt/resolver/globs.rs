@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use super::sidecars::file_quantization;
 use crate::winstt::stt::{EngineKind, Quantization};
 use globset::{GlobBuilder, GlobMatcher};
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 // ---------------------------------------------------------------------------
 // 1. Alias / repo-id resolution (resolver.py `model_repos` + the `/`-in-id rule)
@@ -641,8 +641,8 @@ pub(crate) fn pick_kaldi_tiebreak<'a>(
 // 3. POSIX glob matching (forward-slash; `**` / `*` / `?` semantics)
 // ---------------------------------------------------------------------------
 
-static GLOB_MATCHER_CACHE: Lazy<Mutex<HashMap<String, Option<Arc<GlobMatcher>>>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
+static GLOB_MATCHER_CACHE: LazyLock<Mutex<HashMap<String, Option<Arc<GlobMatcher>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Match a POSIX repo path against one of our `_get_model_files` globs. Semantics mirror Python's
 /// `pathlib.Path.glob` as onnx-asr uses it:

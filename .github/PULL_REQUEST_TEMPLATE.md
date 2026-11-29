@@ -47,7 +47,7 @@ Link the GitHub Discussion or Issue this PR addresses.
 
 - [ ] Code change has tests (renderer: `bun test` / property tests where it makes sense; backend: Rust unit tests where it makes sense).
 - [ ] Renderer gates pass: `bun run lint`, `bun run build` (tsc + Vite), `bun test`, `bun run check:i18n`.
-- [ ] Backend gates pass in `src-tauri/` (via `rust-migration\cargo-env.bat`): `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo check`.
+- [ ] Backend gates pass in `src-tauri/` (`bun run check:rust`, or `tools\windows\cargo-env.bat` for raw cargo): `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings`.
 - [ ] If Tauri commands or shared types changed: `src/bindings.ts` regenerated (tauri-specta).
 - [ ] FSD layer/import contract preserved.
 - [ ] No new `useMemo` / `useCallback` (React Compiler memoizes for us).

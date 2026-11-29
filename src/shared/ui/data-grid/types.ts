@@ -4,50 +4,8 @@ export type Direction = "ltr" | "rtl";
 
 export type RowHeightValue = "short" | "medium" | "tall" | "extra-tall";
 
-export interface CellSelectOption {
-	label: string;
-	value: string;
-	icon?: React.ComponentType<React.ComponentProps<"svg">>;
-	count?: number;
-}
-
-export type CellOpts =
-	| {
-			variant: "short-text";
-	  }
-	| {
-			variant: "long-text";
-	  }
-	| {
-			variant: "number";
-			min?: number;
-			max?: number;
-			step?: number;
-	  }
-	| {
-			variant: "select";
-			options: CellSelectOption[];
-	  }
-	| {
-			variant: "multi-select";
-			options: CellSelectOption[];
-	  }
-	| {
-			variant: "checkbox";
-	  }
-	| {
-			variant: "date";
-	  }
-	| {
-			variant: "url";
-	  }
-	| {
-			variant: "file";
-			maxFileSize?: number;
-			maxFiles?: number;
-			accept?: string;
-			multiple?: boolean;
-	  };
+/** Cell editor variants. Only the text editors the app's grids use are kept. */
+export type CellOpts = { variant: "short-text" } | { variant: "long-text" };
 
 export interface CellUpdate {
 	rowIndex: number;
@@ -134,20 +92,6 @@ declare module "@tanstack/react-table" {
 		onCellsCut?: (() => void) | undefined;
 		onCellsPaste?: ((expand?: boolean) => void) | undefined;
 		onSelectionClear?: (() => void) | undefined;
-		onFilesUpload?:
-			| ((params: {
-					files: File[];
-					rowIndex: number;
-					columnId: string;
-			  }) => Promise<FileCellData[]>)
-			| undefined;
-		onFilesDelete?:
-			| ((params: {
-					fileIds: string[];
-					rowIndex: number;
-					columnId: string;
-			  }) => void | Promise<void>)
-			| undefined;
 		contextMenu?: ContextMenuState;
 		onContextMenuOpenChange?: ((open: boolean) => void) | undefined;
 		pasteDialog?: PasteDialogState;
@@ -230,14 +174,6 @@ export interface DataGridCellProps<TData> {
 	state: DataGridCellState;
 }
 
-export interface FileCellData {
-	id: string;
-	name: string;
-	size: number;
-	type: string;
-	url?: string | undefined;
-}
-
 export type TextFilterOperator =
 	| "contains"
 	| "notContains"
@@ -248,47 +184,9 @@ export type TextFilterOperator =
 	| "isEmpty"
 	| "isNotEmpty";
 
-export type NumberFilterOperator =
-	| "equals"
-	| "notEquals"
-	| "lessThan"
-	| "lessThanOrEqual"
-	| "greaterThan"
-	| "greaterThanOrEqual"
-	| "isBetween"
-	| "isEmpty"
-	| "isNotEmpty";
-
-export type DateFilterOperator =
-	| "equals"
-	| "notEquals"
-	| "before"
-	| "after"
-	| "onOrBefore"
-	| "onOrAfter"
-	| "isBetween"
-	| "isEmpty"
-	| "isNotEmpty";
-
-export type SelectFilterOperator =
-	| "is"
-	| "isNot"
-	| "isAnyOf"
-	| "isNoneOf"
-	| "isEmpty"
-	| "isNotEmpty";
-
-export type BooleanFilterOperator = "isTrue" | "isFalse";
-
-export type FilterOperator =
-	| TextFilterOperator
-	| NumberFilterOperator
-	| DateFilterOperator
-	| SelectFilterOperator
-	| BooleanFilterOperator;
+export type FilterOperator = TextFilterOperator;
 
 export interface FilterValue {
 	operator: FilterOperator;
-	value?: string | number | string[];
-	endValue?: string | number;
+	value?: string;
 }

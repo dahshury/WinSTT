@@ -10,6 +10,7 @@ import {
 import { Modal } from "@/shared/ui/modal";
 import { PasswordField } from "@/shared/ui/text-field";
 import type { TranslateFn } from "./types";
+import { errorText } from "@/shared/lib/errors";
 
 interface DialogProps {
 	t: TranslateFn;
@@ -24,10 +25,6 @@ interface OllamaDialogProps extends DialogProps {
 
 function openSignup(): void {
 	window.open("https://openrouter.ai/keys", "_blank", "noopener,noreferrer");
-}
-
-function errorMessage(err: unknown): string {
-	return err instanceof Error ? err.message : String(err);
 }
 
 interface OllamaDialogTexts {
@@ -187,7 +184,7 @@ export function OllamaDialog({
 				if (!cancelled) {
 					dispatch({
 						type: "detect-failed",
-						error: errorMessage(err) || t("ollamaStartFailed"),
+						error: errorText(err) || t("ollamaStartFailed"),
 					});
 				}
 			}
@@ -218,7 +215,7 @@ export function OllamaDialog({
 				activeStartRef.current = null;
 				dispatch({
 					type: "start-failed",
-					error: errorMessage(err) || t("ollamaStartFailed"),
+					error: errorText(err) || t("ollamaStartFailed"),
 				});
 			}
 			return;

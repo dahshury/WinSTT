@@ -45,13 +45,13 @@
 use std::borrow::Cow;
 use std::path::Path;
 
-use ndarray::{Array2, Array3, Array4, ArrayD, IxDyn};
+use ndarray::{Array3, ArrayD, IxDyn};
 use ort::session::{Session, SessionInputValue};
-use ort::value::Tensor;
+use ort::value::{DynValue, Tensor};
 use tokenizers::Tokenizer;
 use unicode_normalization::UnicodeNormalization;
 
-use super::sampling::{SplitMix64Rng, UniformF64};
+use super::sampling::{SplitMix64Rng, UniformF64, fnv1a_seed};
 
 pub const NEUTTS_SAMPLE_RATE: u32 = 24_000;
 
@@ -122,7 +122,6 @@ pub const NEUTTS_EMOTIONS: &[(&str, Option<i64>)] = &[
 
 /// Default speaker/emotion for an empty or unrecognized voice id.
 pub const NEUTTS_DEFAULT_SPEAKER: &str = "emily";
-pub const NEUTTS_DEFAULT_EMOTION: &str = "neutral";
 
 /// `emily.pt` from the `neutts` package (NeuCodec codes, 402 frames = 8.04 s).
 const EMILY_CODES: &[i32] = &[
@@ -434,10 +433,10 @@ impl NeuTtsEngine {
             for (i, name) in self.past_names.iter().enumerate() {
                 // take ownership — past[i] is refilled from `present` after the run.
                 let t = match past[i].take() {
-                    Some(v) => v,
-                    None => empty_kv(self.kv_heads, self.head_dim)?,
+                    Some(v) => SessionInputValue::from(v),
+                    None => SessionInputValue::from(empty_kv(self.kv_heads, self.head_dim)?),
                 };
-                inputs.push((Cow::Owned(name.clone()), SessionInputValue::from(t)));
+                inputs.push((Cow::Owned(name.clone()), t));
             }
 
             let outputs = self
@@ -513,10 +512,9 @@ fn peak_normalized(mut samples: Vec<f32>) -> Vec<f32> {
     samples
 }
 
-fn empty_kv(heads: usize, head_dim: usize) -> NeuTtsResult<Tensor<f32>> {
-    let arr = Array4::<f32>::from_shape_vec((1, heads, 0, head_dim), Vec::new())
-        .map_err(|e| NeuTtsError::Inference(format!("empty kv arr: {e}")))?;
-    Tensor::from_array(arr).map_err(|e| NeuTtsError::Inference(format!("empty kv tensor: {e}")))
+fn empty_kv(heads: usize, head_dim: usize) -> NeuTtsResult<DynValue> {
+    crate::helpers::onnx::empty_kv([1, heads, 0, head_dim], false)
+        .map_err(|e| NeuTtsError::Inference(format!("empty kv: {e}")))
 }
 
 /// Generated ids → NeuCodec codes. Anything outside the speech-token block (a stray text or
@@ -556,11 +554,9 @@ fn cpu_session(path: &Path, engine: &str) -> NeuTtsResult<Session> {
 }
 
 fn tensor_i64(shape: (usize, usize), data: Vec<i64>) -> NeuTtsResult<SessionInputValue<'static>> {
-    let arr = Array2::from_shape_vec(shape, data)
-        .map_err(|e| NeuTtsError::Inference(format!("i64 arr: {e}")))?;
-    let t =
-        Tensor::from_array(arr).map_err(|e| NeuTtsError::Inference(format!("i64 tensor: {e}")))?;
-    Ok(SessionInputValue::from(t))
+    crate::helpers::onnx::tensor_i64([shape.0, shape.1], data)
+        .map(SessionInputValue::from)
+        .map_err(|e| NeuTtsError::Inference(format!("i64 tensor: {e}")))
 }
 
 fn out_f32_named(
@@ -625,15 +621,6 @@ fn kv_shape(sess: &Session, name: &str) -> NeuTtsResult<(usize, usize)> {
 }
 
 // ── sampling ───────────────────────────────────────────────────────────────────────
-
-fn fnv1a_seed(prompt: &[i64]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &t in prompt {
-        h ^= t as u64;
-        h = h.wrapping_mul(0x100_0000_01b3);
-    }
-    h | 1
-}
 
 /// temperature → top-k → top-p → min-p → categorical draw, over a 217k-wide row.
 ///

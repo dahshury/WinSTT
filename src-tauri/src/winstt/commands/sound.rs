@@ -51,7 +51,6 @@ enum SoundLibraryOperation {
     PickAndAdd,
     Remove,
     ReadFile,
-    ReadActiveSound,
 }
 
 impl SoundLibraryOperation {
@@ -61,7 +60,6 @@ impl SoundLibraryOperation {
             Self::PickAndAdd => "open recording sound picker",
             Self::Remove => "remove recording sound",
             Self::ReadFile => "read recording sound",
-            Self::ReadActiveSound => "read active recording sound",
         }
     }
 }
@@ -321,7 +319,7 @@ fn sound_add_success(entry: SoundLibraryEntry) -> SoundLibraryAddResult {
 
 /// Add a picker/drag-drop path that Tauri granted to this webview's asset scope.
 /// Scope is checked before metadata/decode so this cannot probe arbitrary paths.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn sound_library_add(
     app: AppHandle,
@@ -388,7 +386,7 @@ pub async fn sound_library_pick_and_add(
 
 /// `sound_library_remove` — delete a file, but ONLY inside the managed folder.
 /// Mirrors `handleRemove`.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn sound_library_remove(
     app: AppHandle,
@@ -432,7 +430,7 @@ pub fn sound_library_remove(
 /// Audio preview decode. Supports the original empty-path bundled default,
 /// allow-listed `builtin:<file>` bundled sounds, and managed-library files.
 /// Returns `None` on any error (the renderer treats null as "couldn't load").
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn sound_library_read_file(
     app: AppHandle,
@@ -530,18 +528,6 @@ pub(crate) fn prepare_recording_chime_output(app: &AppHandle) {
     }
 }
 
-/// `sound_get_data` — serve the ACTIVE recording chime's bytes to the renderer's
-/// Web Audio preloader. Returns `None` when the chime is disabled or the file is
-/// missing/unreadable (the renderer treats null as "no sound"). Mirrors the
-/// `ipcMain.handle("sound:get-data", ...)` body in `sound.ts`.
-#[tauri::command]
-#[specta::specta]
-pub fn sound_get_data(app: AppHandle, webview: tauri::WebviewWindow) -> Option<Vec<u8>> {
-    authorize_sound_library_operation(&webview, SoundLibraryOperation::ReadActiveSound).ok()?;
-    let path = active_recording_sound_path(&app)?;
-    std::fs::read(&path).ok()
-}
-
 /// Play the ACTIVE recording chime NATIVELY (rodio), off the press path.
 ///
 /// Replaces the old `app.emit("sound:play")` → renderer Web Audio path. The
@@ -599,23 +585,6 @@ pub fn play_error_sound(app: &AppHandle) {
             log::error!("Failed to play error sound '{}': {e}", path.display());
         }
     });
-}
-
-/// Play the ACTIVE recording chime synchronously (blocks until playback ends).
-///
-/// Used by the Settings UI "test sound" command, which is invoked on the blocking
-/// pool and expects the sound to play to completion. Shares gating + file
-/// selection with [`active_recording_sound_path`] (so a disabled chime stays
-/// silent and the same default/custom file is used) — the single recording-sound
-/// pathway the rest of the app uses, no separate AppSettings sound theme.
-pub(crate) fn play_recording_chime_blocking(app: &AppHandle) {
-    let Some(path) = active_recording_sound_path(app) else {
-        return;
-    };
-    let selected_device = crate::settings::get_settings(app).selected_output_device;
-    if let Err(e) = crate::audio_feedback::play_audio_file(&path, selected_device, 1.0) {
-        log::error!("Failed to play recording chime '{}': {e}", path.display());
-    }
 }
 
 fn recording_generation_is_active(app: &AppHandle, recording_generation: u64) -> bool {

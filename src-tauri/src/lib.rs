@@ -10,7 +10,6 @@ mod clipboard;
 mod clipboard_snapshot;
 mod cloud_llm;
 mod command_auth;
-mod commands;
 mod commands_registry;
 mod foreground_window;
 mod helpers;
@@ -32,6 +31,7 @@ mod window_state;
 mod windows_com;
 pub mod winstt;
 
+use crate::winstt::event_names;
 pub use cli::CliArgs;
 #[cfg(test)]
 use specta_typescript::{BigIntExportBehavior, Typescript};
@@ -90,7 +90,7 @@ fn post_process_typescript_bindings(path: &str) -> std::io::Result<()> {
     let text = std::fs::read_to_string(path)?;
     let processed = strip_unused_tauri_channel_import(&text);
     let processed = normalize_generated_result_errors(&processed);
-    let processed = replace_generated_event_helper(&processed);
+    let processed = strip_generated_event_helpers(&processed);
     let processed = trim_trailing_whitespace(&processed);
 
     if processed != text {
@@ -135,22 +135,36 @@ fn normalize_generated_result_errors(text: &str) -> String {
     without_error_casts.replacen(&result_type, &replacement, 1)
 }
 
+/// No events are registered with tauri-specta (event names are the plain
+/// `winstt::event_names` consts, mirrored by the renderer's `NATIVE_EVENTS`), but
+/// the export template still emits its typed-event helpers. Strip them — unused
+/// declarations fail the renderer's `noUnusedLocals` typecheck.
 #[cfg(test)]
-fn replace_generated_event_helper(text: &str) -> String {
-    let start_marker = "function __makeEvents__<T extends Record<string, any>>(";
-    let Some(start) = text.find(start_marker) else {
+fn strip_generated_event_helpers(text: &str) -> String {
+    if text.contains("export const events = __makeEvents__") {
         return text.to_string();
-    };
-
-    let newline = preferred_typescript_newline(text);
-    let helper = normalize_newlines(EVENT_HELPER_LF, newline);
-    let mut processed = String::with_capacity(start + helper.len() + 1);
-    processed.push_str(&text[..start]);
-    processed.push_str(&helper);
-    if text.ends_with('\n') {
-        processed.push_str(newline);
     }
-    processed
+    let newline = preferred_typescript_newline(text);
+    let mut out = text.to_string();
+    for import in [
+        "import * as TAURI_API_EVENT from \"@tauri-apps/api/event\";",
+        "import { type WebviewWindow as __WebviewWindow__ } from \"@tauri-apps/api/webviewWindow\";",
+    ] {
+        out = out.replace(&format!("{import}{newline}"), "");
+    }
+    let obj_end = format!("{newline}}};{newline}{newline}");
+    if let Some(start) = out.find("type __EventObj__<T> = {")
+        && let Some(len) = out[start..].find(&obj_end)
+    {
+        out.replace_range(start..start + len + obj_end.len(), "");
+    }
+    if let Some(start) = out.find("function __makeEvents__<") {
+        out.truncate(start);
+        let kept = out.trim_end().len();
+        out.truncate(kept);
+        out.push_str(newline);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -169,55 +183,6 @@ fn normalize_newlines(text: &str, newline: &str) -> String {
 
 #[cfg(test)]
 const COMMAND_ERROR_HELPER_LF: &str = "function __commandError__<E>(error: unknown): { status: \"error\"; error: E } {\n\treturn { status: \"error\", error: error as E };\n}\n";
-
-#[cfg(test)]
-const EVENT_HELPER_LF: &str = r#"type __EventAccessor__<T> = __EventObj__<T> & {
-	(handle: __WebviewWindow__): __EventObj__<T>;
-};
-
-type __EventMap__<T extends object> = {
-	[K in keyof T]: __EventAccessor__<T[K]>;
-};
-
-function __makeWindowEventObj__<T>(
-	name: string,
-	window: __WebviewWindow__,
-): __EventObj__<T> {
-	return {
-		listen: (cb) => window.listen<T>(name, cb),
-		once: (cb) => window.once<T>(name, cb),
-		emit: ((payload?: T) =>
-			window.emit(name, payload)) as __EventObj__<T>["emit"],
-	};
-}
-
-function __makeGlobalEventObj__<T>(name: string): __EventObj__<T> {
-	return {
-		listen: (cb) => TAURI_API_EVENT.listen<T>(name, cb),
-		once: (cb) => TAURI_API_EVENT.once<T>(name, cb),
-		emit: ((payload?: T) =>
-			TAURI_API_EVENT.emit(name, payload)) as __EventObj__<T>["emit"],
-	};
-}
-
-function __makeEventAccessor__<T>(name: string): __EventAccessor__<T> {
-	const eventObj = __makeGlobalEventObj__<T>(name);
-	const accessor = ((window: __WebviewWindow__) =>
-		__makeWindowEventObj__<T>(name, window)) as __EventAccessor__<T>;
-	accessor.listen = eventObj.listen;
-	accessor.once = eventObj.once;
-	accessor.emit = eventObj.emit;
-	return accessor;
-}
-
-function __makeEvents__<T extends object>(
-	mappings: Record<keyof T, string>,
-): __EventMap__<T> {
-	return new Proxy({} as __EventMap__<T>, {
-		get: (_, event: string | symbol) =>
-			__makeEventAccessor__<T[keyof T]>(mappings[event as keyof T]),
-	});
-}"#;
 
 #[cfg(test)]
 fn trim_trailing_whitespace(text: &str) -> String {
@@ -265,7 +230,7 @@ fn spawn_stt_boot_warmup(
         // Onboarding owns this launch: stay model-free until the user finishes and
         // `warm_models_after_onboarding` runs. Still release the splash gate so a
         // failed-to-open onboarding window's fallback ready-watcher can proceed.
-        if winstt::commands::onboarding::is_onboarding_active() {
+        if winstt::onboarding_state::is_onboarding_active() {
             if profile_stt {
                 log::info!("[startup] STT boot/warmup skipped -- onboarding active");
             }
@@ -348,10 +313,8 @@ pub(crate) fn schedule_stt_boot_warmup_after_renderer_ready(app: &AppHandle) {
 /// first usable, and STT-ready; renderer-ready remains an explicit benchmark policy.
 /// Nothing in here touches a window or webview.
 ///
-/// Note: Enigo (keyboard/mouse simulation) is NOT initialized here.
-/// The frontend is responsible for calling the `initialize_enigo` command
-/// after onboarding completes. This avoids triggering permission dialogs
-/// on macOS before the user is ready.
+/// Note: Enigo (keyboard/mouse simulation) and the global shortcuts are NOT
+/// initialized here; `bootstrap::state` installs both in `activate_interactive_runtime`.
 fn initialize_model_runtime(
     app_handle: &AppHandle,
     startup: &mut StartupProfiler,
@@ -386,7 +349,7 @@ fn initialize_model_runtime(
     // First adopt hf-hub caches downloaded under a repo id that has since MOVED (Audio8 → Edge0),
     // so the reconcile below — and every later probe/load — finds them under the current id.
     winstt::stt::resolver::adopt_moved_repo_caches();
-    if !winstt::commands::onboarding::is_onboarding_active() {
+    if !winstt::onboarding_state::is_onboarding_active() {
         winstt::stt::startup_recovery::recover_stt_selection_at_startup(app_handle);
     }
     advance_startup_phase(startup, app_handle, "STT model availability reconciled");
@@ -413,7 +376,7 @@ fn initialize_model_runtime(
     // setup isn't blocked; `preload_vad` is idempotent (the press-path call then
     // no-ops).
     {
-        if winstt::commands::onboarding::is_onboarding_active() {
+        if winstt::onboarding_state::is_onboarding_active() {
             if startup_profile_enabled() {
                 log::info!("[startup] VAD preload skipped - onboarding active");
             }
@@ -444,7 +407,7 @@ fn initialize_model_runtime(
     // launch start listening. Held back while onboarding owns the launch (the mic
     // stays closed + the wakeword model unloaded); `warm_models_after_onboarding`
     // re-runs this once the wizard is done.
-    if !winstt::commands::onboarding::is_onboarding_active() {
+    if !winstt::onboarding_state::is_onboarding_active() {
         winstt::commands::settings::sync_wakeword_runtime_from_settings_in_background(app_handle);
     }
     advance_startup_phase(startup, app_handle, "wakeword runtime sync scheduled");
@@ -452,9 +415,9 @@ fn initialize_model_runtime(
     // Tray-menu placement state + the custom-HTML-tray + history live-event bridge.
     app_handle.manage(crate::winstt::commands::tray_menu::TrayMenuAnchor::default());
     // Preview-before-pasting: holds the foreground (paste-target) HWND captured
-    // when the editable preview pill opens, so `confirm_paste` can restore it
-    // before pasting. Managed here so `capture_foreground` / `confirm_paste` /
-    // `cancel_preview` find it via `app.try_state::<PreviewState>()`.
+    // when the editable preview pill opens, so `preview_confirm_paste` can restore it
+    // before pasting. Managed here so `capture_foreground` / `preview_confirm_paste` /
+    // `preview_cancel` find it via `app.try_state::<PreviewState>()`.
     app_handle.manage(crate::winstt::commands::preview::PreviewState::default());
     winstt::commands::history::install_history_event_bridge(app_handle);
     // Snippet expansion cache: warm at startup + rebuild on every settings:changed.
@@ -464,19 +427,11 @@ fn initialize_model_runtime(
     {
         use tauri::Listener;
         let app_for_ww = app_handle.clone();
-        app_handle.listen(
-            crate::winstt::commands::events::names::WAKEWORD_DETECTED,
-            move |_event| {
-                crate::actions::start_dictation_from_wakeword(&app_for_ww);
-            },
-        );
+        app_handle.listen(event_names::WAKEWORD_DETECTED, move |_event| {
+            crate::actions::start_dictation_from_wakeword(&app_for_ww);
+        });
     }
     advance_startup_phase(startup, app_handle, "event bridges installed");
-
-    // Note: Shortcuts are NOT initialized here.
-    // The frontend is responsible for calling the `initialize_shortcuts` command
-    // after permissions are confirmed (on macOS) or after onboarding completes.
-    // This matches the pattern used for Enigo initialization.
 
     #[cfg(unix)]
     let signals = Signals::new([SIGUSR1, SIGUSR2])
@@ -507,7 +462,7 @@ fn initialize_desktop_integration(
     // If the tray icon is disabled, keep the dock icon so the user can reopen.
     #[cfg(target_os = "macos")]
     {
-        let settings = winstt::commands::settings::read_settings_raw(app_handle);
+        let settings = winstt::settings_store::read_settings_raw(app_handle);
         if settings.general.start_minimized && settings.core.show_tray_icon {
             let _ = app_handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
         }
@@ -561,7 +516,7 @@ fn initialize_desktop_integration(
                 } => {
                     // Don't surface the main window from the tray while the first-run
                     // wizard is up — it must be completed, not bypassed.
-                    if !winstt::commands::onboarding::is_onboarding_in_progress(
+                    if !winstt::onboarding_state::is_onboarding_in_progress(
                         tray_handle.app_handle(),
                     ) {
                         window_state::show_main_window_from_tray(tray_handle.app_handle());
@@ -591,21 +546,18 @@ fn initialize_desktop_integration(
     utils::update_tray_menu(app_handle, &utils::TrayIconState::Idle, None);
 
     // Apply show_tray_icon setting
-    let settings = winstt::commands::settings::read_settings_raw(app_handle).core;
+    let settings = winstt::settings_store::read_settings_raw(app_handle).core;
     if !settings.show_tray_icon {
         tray::set_tray_visibility(app_handle, false);
     }
 
     // Refresh tray menu when model state changes
     let app_handle_for_listener = app_handle.clone();
-    app_handle.listen(
-        crate::winstt::commands::events::names::MODEL_STATE_CHANGED,
-        move |_| {
-            tray::update_tray_menu(&app_handle_for_listener, &tray::TrayIconState::Idle, None);
-        },
-    );
+    app_handle.listen(event_names::MODEL_STATE_CHANGED, move |_| {
+        tray::update_tray_menu(&app_handle_for_listener, &tray::TrayIconState::Idle, None);
+    });
 
-    let auto_start = winstt::commands::settings::read_settings_raw(app_handle)
+    let auto_start = winstt::settings_store::read_settings_raw(app_handle)
         .general
         .auto_start;
     let app_for_autostart = app_handle.clone();
@@ -637,10 +589,10 @@ fn run_headless_boot(
 ) -> Result<(), String> {
     // Materialize the canonical settings tree, including backend-only `core`,
     // before any manager reads settings.
-    winstt::commands::settings::seed_defaults(app_handle);
+    winstt::settings_store::seed_defaults(app_handle);
     advance_startup_phase(startup, app_handle, "settings defaults seeded");
 
-    let mut settings = winstt::commands::settings::read_settings_raw(app_handle).core;
+    let mut settings = winstt::settings_store::read_settings_raw(app_handle).core;
     if cli_args.debug {
         settings.debug_mode = true;
         settings.log_level = settings::LogLevel::Trace;
@@ -737,7 +689,7 @@ fn continue_startup_after_splash_paint(
     }
     advance_startup_phase(&mut startup, &app_handle, "core logic initialized");
 
-    if winstt::commands::onboarding::is_onboarding_active() {
+    if winstt::onboarding_state::is_onboarding_active() {
         log::info!("[startup] interactive runtime deferred until onboarding finishes");
         advance_startup_phase(&mut startup, &app_handle, "interactive runtime deferred");
     } else {
@@ -756,12 +708,12 @@ fn continue_startup_after_splash_paint(
     }
     advance_startup_phase(&mut startup, &app_handle, "tray CLI visibility applied");
 
-    let visibility_settings = winstt::commands::settings::read_settings_raw(&app_handle);
+    let visibility_settings = winstt::settings_store::read_settings_raw(&app_handle);
     // Third gate alongside first-run and permission recovery: this launch found no usable STT
     // model on disk, so the wizard has to run again to download one.
     let should_show_onboarding = !visibility_settings.general.onboarded
         || winstt::commands::permission::is_recovery_active()
-        || winstt::commands::onboarding::is_model_setup_required();
+        || winstt::onboarding_state::is_model_setup_required();
     let should_hide = visibility_settings.general.start_minimized || cli_args.start_hidden;
     let tray_available = visibility_settings.core.show_tray_icon && !cli_args.no_tray;
     let will_show_main = !should_show_onboarding && (!should_hide || !tray_available);
@@ -798,8 +750,8 @@ fn continue_startup_after_splash_paint(
                 // on a model-free app. (A launch forced here by "no model installed"
                 // clears that flag too — a wizard that cannot open must not leave the
                 // main window permanently unreachable.)
-                winstt::commands::onboarding::set_model_setup_required(false);
-                winstt::commands::onboarding::set_onboarding_active(false);
+                winstt::onboarding_state::set_model_setup_required(false);
+                winstt::onboarding_state::set_onboarding_active(false);
                 bootstrap::state::activate_runtime_after_onboarding(&app_handle);
                 let fallback_will_show = !should_hide || !tray_available;
                 if splash::is_active(&app_handle) {
@@ -862,7 +814,6 @@ pub fn run(cli_args: CliArgs) {
         .setup(move |app| {
             startup::log_since_launch("setup entered");
             let app_handle = app.handle().clone();
-            specta_builder.mount_events(app);
 
             // Global panic hook -> the file log. Install it before the deferred
             // startup thread begins so worker panics are captured from phase one.
@@ -918,11 +869,11 @@ pub fn run(cli_args: CliArgs) {
             // raced the main loop's refcount and aborted with an `Rc::inc_strong` UB
             // precondition violation. Caching the handle here keeps every later read on
             // the clone-free path. (Must precede the first `read_settings_raw` below.)
-            winstt::commands::settings::init_settings_store(&app_handle);
+            winstt::settings_store::init_settings_store(&app_handle);
             startup::log_since_launch("settings store initialized");
 
             let startup_winstt_settings =
-                winstt::commands::settings::read_settings_raw(&app_handle);
+                winstt::settings_store::read_settings_raw(&app_handle);
             let should_show_splash =
                 !cli_args.start_hidden && !startup_winstt_settings.general.start_minimized;
             let app_handle_for_startup = app_handle.clone();
@@ -992,7 +943,7 @@ pub fn run(cli_args: CliArgs) {
                 // app.exit(0)+watchdog pattern. (No blocking joins are added to any Drop.)
                 if window.label() == "main" {
                     let settings =
-                        winstt::commands::settings::read_settings_raw(window.app_handle());
+                        winstt::settings_store::read_settings_raw(window.app_handle());
                     let tray_available = settings.core.show_tray_icon
                         && !window.app_handle().state::<CliArgs>().no_tray;
                     if settings.general.minimize_to_tray && tray_available {
@@ -1021,12 +972,12 @@ pub fn run(cli_args: CliArgs) {
                 // app with no reachable main window.
                 if window.label() == "onboarding" {
                     let onboarded =
-                        winstt::commands::settings::read_settings_raw(window.app_handle())
+                        winstt::settings_store::read_settings_raw(window.app_handle())
                             .general
                             .onboarded;
                     if !onboarded
                         || winstt::commands::permission::is_recovery_active()
-                        || winstt::commands::onboarding::is_model_setup_required()
+                        || winstt::onboarding_state::is_model_setup_required()
                     {
                         request_app_exit(
                             window.app_handle(),
@@ -1037,7 +988,7 @@ pub fn run(cli_args: CliArgs) {
                 }
 
                 // Native close of a main-window modal (Alt+F4 etc.) bypasses
-                // close_self_window, so route it through the same teardown path.
+                // window_close_self, so route it through the same teardown path.
                 if matches!(window.label(), "settings" | "whats-new") {
                     let _ = winstt::commands::windows::close_window_internal(
                         window.app_handle(),
@@ -1058,7 +1009,7 @@ pub fn run(cli_args: CliArgs) {
                 #[cfg(target_os = "macos")]
                 {
                     let settings =
-                        winstt::commands::settings::read_settings_raw(window.app_handle()).core;
+                        winstt::settings_store::read_settings_raw(window.app_handle()).core;
                     let tray_visible =
                         settings.show_tray_icon && !window.app_handle().state::<CliArgs>().no_tray;
                     if tray_visible {
@@ -1130,7 +1081,7 @@ pub fn run(cli_args: CliArgs) {
         if let tauri::RunEvent::Reopen { .. } = &event {
             // Don't surface the main window from a dock reopen while the first-run
             // wizard is up — it must be completed, not bypassed.
-            if !winstt::commands::onboarding::is_onboarding_in_progress(app) {
+            if !winstt::onboarding_state::is_onboarding_in_progress(app) {
                 show_main_window(app);
             }
         }
@@ -1261,7 +1212,7 @@ mod startup_policy_tests {
 mod bindings_export_tests {
     use super::{
         export_typescript_bindings, make_specta_builder, normalize_generated_result_errors,
-        replace_generated_event_helper, strip_unused_tauri_channel_import,
+        strip_generated_event_helpers, strip_unused_tauri_channel_import,
     };
 
     #[test]
@@ -1287,14 +1238,32 @@ mod bindings_export_tests {
     }
 
     #[test]
-    fn replaces_generated_event_helper_any_proxies() {
-        let generated = "type __EventObj__<T> = {\n\tlisten: unknown;\n};\n\nfunction __makeEvents__<T extends Record<string, any>>(\n\tmappings: Record<keyof T, string>,\n) {\n\treturn new Proxy({} as unknown as {}, {});\n}\n";
-        let cleaned = replace_generated_event_helper(generated);
+    fn strips_unused_generated_event_helpers() {
+        let generated = "import { invoke as TAURI_INVOKE } from \"@tauri-apps/api/core\";
+import * as TAURI_API_EVENT from \"@tauri-apps/api/event\";
+import { type WebviewWindow as __WebviewWindow__ } from \"@tauri-apps/api/webviewWindow\";
 
-        assert!(cleaned.contains("type __EventAccessor__<T>"));
-        assert!(cleaned.contains("function __makeEvents__<T extends object>"));
-        assert!(!cleaned.contains("Record<string, any>"));
-        assert!(!cleaned.contains("as unknown as"));
+type __EventObj__<T> = {
+	listen: unknown;
+};
+
+export type Result<T, E> = T | E;
+
+function __makeEvents__<T extends Record<string, any>>(
+	mappings: Record<keyof T, string>,
+) {
+	return new Proxy({} as unknown as {}, {});
+}
+";
+        let cleaned = strip_generated_event_helpers(generated);
+
+        assert_eq!(
+            cleaned,
+            "import { invoke as TAURI_INVOKE } from \"@tauri-apps/api/core\";
+
+export type Result<T, E> = T | E;
+"
+        );
     }
 
     /// Regenerates `src/bindings.ts` from the live command/event registry.

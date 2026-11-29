@@ -1,15 +1,15 @@
 // Ollama chat request-body construction and stream-state parsing.
 //
 // ThinkingEffort, keep-alive, thinking flag, structured-output schema,
-// dictionary tool, chunk/tool-call types, and stream-line parsing. Runtime
+// chunk types, and stream-line parsing. Runtime
 // HTTP transport lives in `winstt::ollama_client`.
 
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 
 use super::side_effects::{
-    HISTORY_TAGS, OLLAMA_DICTIONARY_TOOL_NAME, OLLAMA_SIDE_EFFECT_SCHEMA_INSTRUCTION_DISABLED,
-    OLLAMA_SIDE_EFFECT_SCHEMA_INSTRUCTION_ENABLED, PRIVACY_MARKERS, cleanup_dictionary_terms,
+    HISTORY_TAGS, OLLAMA_SIDE_EFFECT_SCHEMA_INSTRUCTION_DISABLED,
+    OLLAMA_SIDE_EFFECT_SCHEMA_INSTRUCTION_ENABLED, PRIVACY_MARKERS,
 };
 use crate::helpers::regex::static_regex;
 
@@ -75,8 +75,8 @@ pub fn is_s1_mini_model(model: &str) -> bool {
 /// never parse as sizes. Mirrors `PARAM_FROM_VARIANT_RE` in
 /// `entities/llm-catalog/lib/lite-model.ts` (regex crate has no lookahead, so
 /// the trailing boundary is consumed instead).
-static PARAM_FROM_VARIANT_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r"(?i)(?:^|[-_])e?(\d+(?:\.\d+)?)([bmk])(?:$|[-_])"));
+static PARAM_FROM_VARIANT_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"(?i)(?:^|[-_])e?(\d+(?:\.\d+)?)([bmk])(?:$|[-_])"));
 
 /// Effective parameter count parsed from an Ollama tag name, in billions.
 /// `None` when the name carries no param token (bare bases like `gemma4` or
@@ -364,39 +364,6 @@ pub fn ollama_structured_output_schema() -> serde_json::Value {
     })
 }
 
-/// Tool schema for optional dictionary suggestions. The backend treats tool
-/// calls as suggestions, sanitizes/dedupes them, and persists accepted-shaped
-/// terms through the normal settings dictionary path.
-pub fn ollama_dictionary_suggestion_tool() -> serde_json::Value {
-    serde_json::json!({
-        "type": "function",
-        "function": {
-            "name": OLLAMA_DICTIONARY_TOOL_NAME,
-            "description": "Suggest only canonical terms that were corrected from a different, incorrect speech-to-text rendering in the input. This is correction memory, not vocabulary extraction: never suggest a term merely because it is a proper noun, product, acronym, or technical term, and never suggest a term the input already transcribed correctly. Use no suggestion when uncertain. Do not include common phrases, full sentences, URLs, emails, passwords, or secrets.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "terms": {
-                        "type": "array",
-                        "items": { "type": "string" },
-                        "description": "Zero to five canonical terms that replace demonstrated STT mistakes. Return an empty array when no such correction occurred."
-                    }
-                },
-                "required": ["terms"]
-            }
-        }
-    })
-}
-
-pub fn add_ollama_dictionary_tool(body: &mut serde_json::Value) {
-    if let Some(obj) = body.as_object_mut() {
-        obj.insert(
-            "tools".to_string(),
-            serde_json::json!([ollama_dictionary_suggestion_tool()]),
-        );
-    }
-}
-
 pub fn add_ollama_side_effect_schema_instruction(
     body: &mut serde_json::Value,
     auto_learning_enabled: bool,
@@ -554,22 +521,6 @@ pub struct OllamaChunkMessage {
     pub content: Option<String>,
     #[serde(default)]
     pub thinking: Option<String>,
-    #[serde(default)]
-    pub tool_calls: Vec<OllamaToolCall>,
-}
-
-#[derive(Debug, Clone, serde::Deserialize, Default)]
-pub struct OllamaToolCall {
-    #[serde(default)]
-    pub function: OllamaToolFunction,
-}
-
-#[derive(Debug, Clone, serde::Deserialize, Default)]
-pub struct OllamaToolFunction {
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub arguments: serde_json::Value,
 }
 
 /// Accumulated stream state. Mirrors OllamaChatStreamState (content +
@@ -579,7 +530,6 @@ pub struct OllamaToolFunction {
 pub struct OllamaStreamState {
     pub content: String,
     pub thinking: String,
-    pub tool_calls: Vec<OllamaToolCall>,
     pub done: bool,
     pub done_reason: Option<String>,
     pub error: Option<String>,
@@ -604,9 +554,6 @@ impl OllamaStreamState {
             {
                 self.content.push_str(c);
             }
-            if !msg.tool_calls.is_empty() {
-                self.tool_calls.extend(msg.tool_calls.iter().cloned());
-            }
         }
         if let Some(e) = &chunk.error {
             self.error = Some(e.clone());
@@ -619,49 +566,6 @@ impl OllamaStreamState {
         }
         deltas
     }
-}
-
-fn collect_tool_terms_from_value(value: &serde_json::Value, terms: &mut Vec<String>) {
-    if let Some(text) = value.as_str() {
-        terms.push(text.to_string());
-        return;
-    }
-    if let Some(arr) = value.as_array() {
-        for item in arr {
-            collect_tool_terms_from_value(item, terms);
-        }
-    }
-}
-
-fn collect_dictionary_terms_from_arguments(args: &serde_json::Value, terms: &mut Vec<String>) {
-    if let Some(raw) = args.as_str() {
-        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(raw) {
-            collect_dictionary_terms_from_arguments(&parsed, terms);
-        } else {
-            terms.push(raw.to_string());
-        }
-        return;
-    }
-    if let Some(obj) = args.as_object() {
-        for key in ["terms", "term", "words", "word", "nouns", "proper_nouns"] {
-            if let Some(value) = obj.get(key) {
-                collect_tool_terms_from_value(value, terms);
-            }
-        }
-        return;
-    }
-    collect_tool_terms_from_value(args, terms);
-}
-
-pub fn extract_dictionary_terms_from_tool_calls(calls: &[OllamaToolCall]) -> Vec<String> {
-    let mut raw_terms = Vec::new();
-    for call in calls {
-        if call.function.name != OLLAMA_DICTIONARY_TOOL_NAME {
-            continue;
-        }
-        collect_dictionary_terms_from_arguments(&call.function.arguments, &mut raw_terms);
-    }
-    cleanup_dictionary_terms(raw_terms)
 }
 
 #[derive(Debug, Default)]
@@ -976,21 +880,6 @@ mod tests {
     }
 
     #[test]
-    fn chat_body_can_attach_dictionary_tool() {
-        let mut body =
-            build_ollama_chat_body("qwen3", "sys", "usr", 100, true, ThinkingEffort::Medium);
-        add_ollama_dictionary_tool(&mut body);
-        assert_eq!(
-            body["tools"][0]["function"]["name"],
-            OLLAMA_DICTIONARY_TOOL_NAME
-        );
-        assert_eq!(
-            body["tools"][0]["function"]["parameters"]["required"][0],
-            "terms"
-        );
-    }
-
-    #[test]
     fn chat_body_can_attach_dictionary_schema_instruction() {
         let mut body =
             build_ollama_chat_body("qwen3", "sys", "usr", 100, true, ThinkingEffort::Medium);
@@ -1079,18 +968,5 @@ mod tests {
         assert_eq!(state.content, "answer");
         assert!(state.done);
         assert_eq!(state.done_reason.unwrap(), "stop");
-    }
-
-    #[test]
-    fn stream_state_accumulates_tool_calls_and_extracts_terms() {
-        let mut state = OllamaStreamState::default();
-        let chunk = parse_chat_stream_line(
-            r#"{"message":{"tool_calls":[{"function":{"name":"suggest_dictionary_terms","arguments":{"terms":["WinSTT","Ollama","", "https://example.com", "A B C D E F G"]}}}]}}"#,
-        )
-        .unwrap();
-        state.apply_chunk(&chunk);
-
-        let terms = extract_dictionary_terms_from_tool_calls(&state.tool_calls);
-        assert_eq!(terms, vec!["WinSTT", "Ollama"]);
     }
 }

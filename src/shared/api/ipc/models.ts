@@ -1,6 +1,5 @@
 import {
 	commands,
-	type Result,
 	type SttModelSnapshot,
 	type SttSwitchKind,
 	type SttSwitchModelRequest,
@@ -14,15 +13,9 @@ import {
 	on,
 	onCast,
 	onTyped,
+	unwrapResult,
 } from "../native-boundary";
 import { sttCallMethod } from "./stt-audio";
-
-function unwrapResult<T, E>(result: Result<T, E>): T {
-	if (result.status === "ok") {
-		return result.data;
-	}
-	throw result.error;
-}
 
 export const onModelDownloadStart = (
 	cb: (model: string, quantization?: string) => void,
@@ -62,25 +55,8 @@ export const onModelDownloadComplete = (
 		cb(d.model, d.cancelled ?? false, d.quantization);
 	});
 
-/** Per-quant download PAUSED — broadcast to EVERY window so each one flips its
- *  badge + selector trigger out of the "downloading" state, including the
- *  windows that didn't issue the pause. A paused worker emits no further
- *  progress, so without this signal a window that only watched the download
- *  (e.g. the settings trigger while the pause happened in the detached picker)
- *  would stay stuck on "Downloading X%". Resume is signalled by the inverse
- *  ``stt:model-download-start`` re-emit. */
-export const onModelDownloadPaused = (
-	cb: (model: string, quantization?: string) => void,
-) =>
-	on(IPC.STT_MODEL_DOWNLOAD_PAUSED, (data) => {
-		const d = data as { model: string; quantization?: string };
-		cb(d.model, d.quantization);
-	});
-
-export const cancelDownload = () => commands.winsttCancelDownload();
-
 export const deleteModelCache = async (modelId: string) => {
-	unwrapResult(await commands.deleteModelCache(modelId));
+	unwrapResult(await commands.sttDeleteModelCache(modelId));
 };
 
 /** Per-quant delete — drops just the weight files matching ``quantization``
@@ -91,7 +67,8 @@ export const deleteModelCache = async (modelId: string) => {
 export const deleteModelQuantization = (
 	modelId: string,
 	quantization: string,
-) => commands.deleteModelQuantization(modelId, quantization).then(unwrapResult);
+) =>
+	commands.sttDeleteModelQuantization(modelId, quantization).then(unwrapResult);
 
 /** Kick off a byte-level pause/resume capable download for one
  *  ``(modelId, quantization)`` tuple. The server downloads into the HF
@@ -107,15 +84,12 @@ export const predownloadModelQuant = (modelId: string, quantization: string) =>
  *  next chunk; .partial files survive on disk so the next resume picks
  *  up from the current byte offset via HTTP Range. */
 export const pauseModelDownload = (modelId: string, quantization: string) =>
-	commands.downloadPauseQuant(modelId, quantization).then(unwrapResult);
+	commands.sttPauseQuantDownload(modelId, quantization).then(unwrapResult);
 
 /** Resume a paused per-quant download. Server re-runs the worker which
  *  skips any files already in cache. */
 export const resumeModelDownload = (modelId: string, quantization: string) =>
-	commands.downloadResumeQuant(modelId, quantization).then(unwrapResult);
-
-export const onModelCatalog = (cb: (models: unknown[]) => void) =>
-	onTyped(IPC.STT_MODEL_CATALOG, (d: { models: unknown[] }) => d.models, cb);
+	commands.sttResumeQuantDownload(modelId, quantization).then(unwrapResult);
 
 export const fetchModelCatalog = () =>
 	commandOrDefault("stt_list_models", () => commands.sttListModels(), []);
@@ -139,8 +113,8 @@ export const onRuntimeInfo = (cb: (info: RuntimeInfoPayload | null) => void) =>
 
 export const fetchRuntimeInfo = () =>
 	commandOrDefault(
-		"get_runtime_info",
-		async () => (await commands.getRuntimeInfo()) as RuntimeInfoPayload,
+		"stt_runtime_info",
+		async () => (await commands.sttRuntimeInfo()) as RuntimeInfoPayload,
 		null,
 	);
 
@@ -363,9 +337,9 @@ export interface FitAssessmentEntry {
 
 export const fetchLiveResources = (forceRefresh = false) =>
 	commandOrDefault(
-		"get_live_resources",
+		"stt_live_resources",
 		async () =>
-			(await commands.getLiveResources(forceRefresh)) as LiveResourcesEntry,
+			(await commands.sttLiveResources(forceRefresh)) as LiveResourcesEntry,
 		null,
 	);
 
@@ -375,20 +349,20 @@ export const assessDictationFit = (
 	device: string | null = null,
 ) =>
 	commandOrDefault(
-		"assess_dictation_fit",
+		"stt_assess_dictation_fit",
 		() =>
 			commands
-				.assessDictationFit(modelId, quantization || null, device)
+				.sttAssessDictationFit(modelId, quantization || null, device)
 				.then((value) => value as FitAssessmentEntry | null),
 		null,
 	);
 
 export const assessOllamaFitOnServer = (sizeBytes: number) =>
 	commandOrDefault(
-		"assess_ollama_fit",
+		"ollama_assess_fit",
 		() =>
 			commands
-				.assessOllamaFit(sizeBytes)
+				.ollamaAssessFit(sizeBytes)
 				.then((value) => value as FitAssessmentEntry | null),
 		null,
 	);
@@ -420,11 +394,11 @@ export const loopbackStart = async (
 	captureMicrophone: boolean,
 ) => {
 	unwrapResult(
-		await commands.startListen(deviceIndex, modelId, captureMicrophone),
+		await commands.listenStart(deviceIndex, modelId, captureMicrophone),
 	);
 };
 
-export const loopbackStop = () => void commands.stopListen();
+export const loopbackStop = () => void commands.listenStop();
 
 /** Live transcript state of the current listen session (History live card). */
 export interface ListenSessionSnapshot {
@@ -446,11 +420,6 @@ export const listenSessionSnapshot = () =>
 		IDLE_LISTEN_SESSION,
 	);
 
-/** Subscribe to authoritative changes in the ongoing Listen-session transcript. */
-export const onListenSessionChanged = (
-	cb: (snapshot: ListenSessionSnapshot) => void,
-) => onCast<ListenSessionSnapshot>(IPC.LISTEN_SESSION_CHANGED, cb);
-
 /** Subscribe and resolve only once the native listen command is installed. */
 export const onListenSessionChangedReady = (
 	cb: (snapshot: ListenSessionSnapshot) => void,
@@ -466,8 +435,8 @@ export const onListenSessionChangedReady = (
  */
 export const finalizeListenSession = () =>
 	commandOrDefault<boolean>(
-		"finalize_listen_session",
-		async () => unwrapResult(await commands.finalizeListenSession()),
+		"listen_finalize_session",
+		async () => unwrapResult(await commands.listenFinalizeSession()),
 		false,
 	);
 

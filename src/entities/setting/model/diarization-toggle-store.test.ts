@@ -1,47 +1,21 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { IPC } from "@test/mocks/legacy-ipc";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { emitNativeEvent, type NativeEventName } from "@test/native";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
 import {
 	initDiarizationToggleStore,
 	useDiarizationToggleStore,
 } from "./diarization-toggle-store";
 import { useSettingsStore } from "./settings-store";
 
-const originalApi = window.nativeBridge;
 const initialSettings = useSettingsStore.getState().settings;
-const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
 
-function installListeningApi() {
-	listeners.clear();
-	window.nativeBridge = {
-		...originalApi,
-		on: (channel: string, cb: (...args: unknown[]) => void) => {
-			const list = listeners.get(channel) ?? [];
-			list.push(cb);
-			listeners.set(channel, list);
-			return () => {
-				listeners.set(
-					channel,
-					(listeners.get(channel) ?? []).filter((x) => x !== cb),
-				);
-			};
-		},
-	};
-}
-
-function fire(channel: string, ...args: unknown[]) {
-	for (const cb of listeners.get(channel) ?? []) {
-		cb(...args);
-	}
+function fire(name: NativeEventName, payload?: unknown) {
+	emitNativeEvent(name, payload);
 }
 
 beforeEach(() => {
 	useDiarizationToggleStore.setState({ pending: false, lastError: null });
 	useSettingsStore.setState({ settings: initialSettings, isLoaded: false });
-	installListeningApi();
-});
-
-afterEach(() => {
-	window.nativeBridge = originalApi;
 });
 
 describe("useDiarizationToggleStore actions", () => {
@@ -87,14 +61,14 @@ describe("useDiarizationToggleStore actions", () => {
 describe("initDiarizationToggleStore", () => {
 	test("wires started → begin", () => {
 		initDiarizationToggleStore();
-		fire(IPC.STT_DIARIZATION_TOGGLE_STARTED);
+		fire(NATIVE_EVENTS.STT_DIARIZATION_TOGGLE_STARTED);
 		expect(useDiarizationToggleStore.getState().pending).toBe(true);
 	});
 
 	test("wires completed → finish", () => {
 		useDiarizationToggleStore.setState({ pending: true, lastError: null });
 		initDiarizationToggleStore();
-		fire(IPC.STT_DIARIZATION_TOGGLE_COMPLETED);
+		fire(NATIVE_EVENTS.STT_DIARIZATION_TOGGLE_COMPLETED);
 		expect(useDiarizationToggleStore.getState().pending).toBe(false);
 	});
 
@@ -107,7 +81,7 @@ describe("initDiarizationToggleStore", () => {
 			isLoaded: true,
 		});
 		initDiarizationToggleStore();
-		fire(IPC.STT_DIARIZATION_TOGGLE_FAILED, {
+		fire(NATIVE_EVENTS.STT_DIARIZATION_TOGGLE_FAILED, {
 			category: "model_not_found",
 			detail: "no model",
 			enabled: true,
@@ -132,7 +106,7 @@ describe("initDiarizationToggleStore", () => {
 		initDiarizationToggleStore();
 		// Server reports failure for an "enable" attempt — settings show
 		// disabled so the optimistic flip already settled; revert path skips.
-		fire(IPC.STT_DIARIZATION_TOGGLE_FAILED, {
+		fire(NATIVE_EVENTS.STT_DIARIZATION_TOGGLE_FAILED, {
 			category: "model_not_found",
 			detail: "no model",
 			enabled: true,
@@ -146,8 +120,9 @@ describe("initDiarizationToggleStore", () => {
 	test("unsub returned by initDiarizationToggleStore unwires every listener", () => {
 		const unsub = initDiarizationToggleStore();
 		unsub();
-		// After unsub, firing the events should be no-ops.
-		fire(IPC.STT_DIARIZATION_TOGGLE_STARTED);
+		// After unsub, firing the events should be no-ops (the store's own
+		// listeners are inactive synchronously, before the async unlisten).
+		fire(NATIVE_EVENTS.STT_DIARIZATION_TOGGLE_STARTED);
 		expect(useDiarizationToggleStore.getState().pending).toBe(false);
 	});
 });

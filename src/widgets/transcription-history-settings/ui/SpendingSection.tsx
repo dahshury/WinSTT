@@ -35,20 +35,17 @@ function Card({
 	icon,
 	label,
 	children,
-	index,
 }: {
 	icon: IconSvgElement;
 	label: string;
 	children: ReactNode;
-	index: number;
 }) {
 	const substrate = useSurface();
 	const cardBg = surfaceBg(Math.min(substrate + 1, 8));
 	const chipBg = surfaceBg(Math.min(substrate + 2, 8));
 	return (
 		<div
-			className={`flex flex-col gap-2.5 overflow-hidden rounded-lg border border-divider ${cardBg} p-3 opacity-0 shadow-surface-2`}
-			style={{ animation: `fade-in 240ms ease-out ${index * 40}ms forwards` }}
+			className={`flex flex-col gap-2.5 overflow-hidden rounded-lg border border-divider ${cardBg} p-3 shadow-surface-2`}
 		>
 			<div className="flex items-center gap-2">
 				<div
@@ -134,11 +131,7 @@ export function SpendingSection({ analytics }: SpendingSectionProps) {
 	return (
 		<div className="flex flex-col gap-4 py-2">
 			<div className={`grid grid-cols-1 gap-2 ${gridCols}`}>
-				<Card
-					icon={ChartLineData01Icon}
-					index={0}
-					label={t("spendingTotalLabel")}
-				>
+				<Card icon={ChartLineData01Icon} label={t("spendingTotalLabel")}>
 					<div className={BIG_VALUE}>
 						{costText(analytics.total, analytics.estimated)}
 					</div>
@@ -182,11 +175,7 @@ export function SpendingSection({ analytics }: SpendingSectionProps) {
 				</Card>
 
 				{showModality ? (
-					<Card
-						icon={DollarCircleIcon}
-						index={1}
-						label={t("spendingByModalityTitle")}
-					>
+					<Card icon={DollarCircleIcon} label={t("spendingByModalityTitle")}>
 						<div className="flex flex-1 items-center justify-center">
 							<CostPie
 								ariaLabel={t("spendingByModalityTitle")}
@@ -199,11 +188,7 @@ export function SpendingSection({ analytics }: SpendingSectionProps) {
 				) : null}
 
 				{showProvider ? (
-					<Card
-						icon={DollarCircleIcon}
-						index={showModality ? 2 : 1}
-						label={t("spendingByProviderTitle")}
-					>
+					<Card icon={DollarCircleIcon} label={t("spendingByProviderTitle")}>
 						<div className="flex flex-1 items-center justify-center">
 							<CostPie
 								ariaLabel={t("spendingByProviderTitle")}

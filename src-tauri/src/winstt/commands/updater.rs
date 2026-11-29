@@ -1,9 +1,10 @@
+use crate::winstt::event_names;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::{
     sync::{Arc, Mutex},
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::Instant,
 };
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -11,11 +12,11 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use crate::command_auth;
 use crate::winstt::commands::settings::read_settings;
 use crate::winstt::observability::IssueBuilder;
+use crate::winstt::sync_ext::MutexExt;
 
 const GITHUB_RELEASES_API: &str =
     "https://api.github.com/repos/dahshury/WinSTT/releases?per_page=30";
 const LATEST_JSON_ASSET: &str = "latest.json";
-const STATUS_EVENT: &str = "updater:status";
 const MAX_STATUS_HISTORY: usize = 200;
 const PORTABLE_UPDATES_DISABLED_REASON: &str = "portable-updates-disabled";
 const UPDATER_CHECK_ALLOWED_WINDOWS: &[&str] = &["settings", "tray-menu", "main"];
@@ -125,17 +126,7 @@ impl UpdaterOperation {
 }
 
 fn lock_state(state: &UpdaterRuntimeState) -> std::sync::MutexGuard<'_, UpdaterStateInner> {
-    state
-        .inner
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
-}
-
-fn now_millis() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis().try_into().unwrap_or(u64::MAX))
-        .unwrap_or_default()
+    state.inner.lock_recover()
 }
 
 fn record_status(
@@ -148,7 +139,7 @@ fn record_status(
         message: input.message,
         percent: input.percent,
         status: input.status.to_string(),
-        timestamp: now_millis(),
+        timestamp: crate::helpers::time::now_ms(),
         total: input.total,
         transferred: input.transferred,
         version: input.version,
@@ -163,7 +154,7 @@ fn record_status(
         }
     }
 
-    if let Err(error) = app.emit(STATUS_EVENT, &entry) {
+    if let Err(error) = app.emit(event_names::UPDATER_STATUS, &entry) {
         log::warn!("[updater] failed to emit updater status: {error}");
     }
 
@@ -473,15 +464,13 @@ async fn check_and_download_inner(
 
 #[tauri::command]
 #[specta::specta]
-pub fn winstt_updater_get_status_history(
-    state: State<'_, UpdaterRuntimeState>,
-) -> Vec<UpdaterStatusEntry> {
+pub fn updater_status_history(state: State<'_, UpdaterRuntimeState>) -> Vec<UpdaterStatusEntry> {
     lock_state(state.inner()).history.clone()
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn winstt_updater_clear_status_history(
+pub fn updater_clear_status_history(
     state: State<'_, UpdaterRuntimeState>,
 ) -> ClearUpdaterHistoryResult {
     lock_state(state.inner()).history.clear();
@@ -490,7 +479,7 @@ pub fn winstt_updater_clear_status_history(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn winstt_updater_check_and_download(
+pub async fn updater_check_and_download(
     app: AppHandle,
     webview: tauri::WebviewWindow,
     state: State<'_, UpdaterRuntimeState>,
@@ -542,7 +531,7 @@ pub async fn winstt_updater_check_and_download(
 
 #[tauri::command]
 #[specta::specta]
-pub fn winstt_updater_install(
+pub fn updater_install(
     app: AppHandle,
     webview: tauri::WebviewWindow,
     state: State<'_, UpdaterRuntimeState>,

@@ -14,6 +14,7 @@ import {
 } from "@/shared/lib/surface";
 import { ButtonGroup } from "@/shared/ui/button-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/Tooltip";
+import { useTranslations } from "use-intl";
 
 /**
  * A single rail tile descriptor. Pickers compute these from their own
@@ -223,6 +224,7 @@ function GroupRailTile({
 	onClick,
 	onToggleFavorite,
 }: GroupRailTileProps) {
+	const t = useTranslations("modelPicker");
 	const level = useSurface();
 	// Idle tile: its own hairline-ringed surface lifted one step above the rail
 	// substrate, brightening another step on hover.
@@ -289,7 +291,9 @@ function GroupRailTile({
 			{onToggleFavorite ? (
 				<BaseButton
 					aria-label={
-						isFavorited ? `Unfavorite ${item.label}` : `Favorite ${item.label}`
+						isFavorited
+							? t("unfavoriteItem", { name: item.label })
+							: t("favoriteItem", { name: item.label })
 					}
 					aria-pressed={isFavorited}
 					className={cn(

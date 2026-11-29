@@ -1,12 +1,6 @@
 import { Tooltip } from "@base-ui/react/tooltip";
 import { describe, expect, mock, test } from "bun:test";
-import {
-	act,
-	fireEvent,
-	render,
-	screen,
-	waitFor,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@test/render";
 import { LanguageMultiCombobox } from "./LanguageMultiCombobox";
 
 const options = [

@@ -1,25 +1,19 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import { IPC } from "@test/mocks/legacy-ipc";
+import { commandCalls, mockCommand } from "@test/native";
 import { useSoundPreview } from "./use-sound-preview";
 
 // happy-dom has no Web Audio API. We install a controllable fake AudioContext
-// and mock the generated Tauri command route used by `soundLibraryReadFile`.
+// and fake the generated `sound_library_read_file` command behind
+// `soundLibraryReadFile`.
 
-const originalApi = window.nativeBridge;
 const OriginalAudioContext = (globalThis as { AudioContext?: unknown })
 	.AudioContext;
+const READ_FILE = "sound_library_read_file";
 
-mock.module("@tauri-apps/api/core", () => ({
-	Channel: class {},
-	invoke: (cmd: string) => {
-		if (cmd === "sound_library_read_file") {
-			invokes.push(IPC.SOUND_LIBRARY_READ_FILE);
-			return Promise.resolve(readBytes);
-		}
-		return Promise.resolve(undefined);
-	},
-}));
+function readFileCalls(): number {
+	return commandCalls(READ_FILE).length;
+}
 
 interface FakeSource {
 	buffer: unknown;
@@ -37,7 +31,6 @@ let closeCalls = 0;
 let decodeShouldFail = false;
 let decodeCalls = 0;
 let readBytes: Uint8Array | null = null;
-const invokes: string[] = [];
 const createdContextOptions: AudioContextOptions[] = [];
 const sinkIdCalls: string[] = [];
 
@@ -90,29 +83,15 @@ function installStub(): void {
 	decodeShouldFail = false;
 	decodeCalls = 0;
 	readBytes = new Uint8Array([1, 2, 3]);
-	invokes.length = 0;
 	createdContextOptions.length = 0;
 	sinkIdCalls.length = 0;
 	(globalThis as { AudioContext?: unknown }).AudioContext = FakeAudioContext;
-	window.nativeBridge = {
-		...originalApi,
-		getPathForFile: () => "",
-		send: () => undefined,
-		on: () => () => undefined,
-		invoke: async (channel: string) => {
-			invokes.push(channel);
-			if (channel === IPC.SOUND_LIBRARY_READ_FILE) {
-				return readBytes;
-			}
-			return undefined;
-		},
-	};
+	mockCommand(READ_FILE, () => readBytes as never);
 }
 
 beforeEach(installStub);
 
 afterEach(() => {
-	window.nativeBridge = originalApi;
 	(globalThis as { AudioContext?: unknown }).AudioContext =
 		OriginalAudioContext;
 });
@@ -124,7 +103,7 @@ describe("useSoundPreview", () => {
 			await result.current.toggle("default", "");
 		});
 		expect(result.current.playingId).toBe("default");
-		expect(invokes).toContain(IPC.SOUND_LIBRARY_READ_FILE);
+		expect(readFileCalls()).toBeGreaterThan(0);
 		expect(createdSources).toHaveLength(1);
 	});
 
@@ -134,7 +113,7 @@ describe("useSoundPreview", () => {
 			await result.current.toggle("custom", "/sounds/a.wav");
 		});
 		expect(result.current.playingId).toBe("custom");
-		expect(invokes).toContain(IPC.SOUND_LIBRARY_READ_FILE);
+		expect(readFileCalls()).toBeGreaterThan(0);
 	});
 
 	test("toggle plays a bundled alternate via the builtin token branch", async () => {
@@ -143,7 +122,7 @@ describe("useSoundPreview", () => {
 			await result.current.toggle("builtin", "builtin:marimba_start.wav");
 		});
 		expect(result.current.playingId).toBe("builtin");
-		expect(invokes).toContain(IPC.SOUND_LIBRARY_READ_FILE);
+		expect(readFileCalls()).toBeGreaterThan(0);
 	});
 
 	test("toggling the same id again stops playback", async () => {
@@ -170,9 +149,7 @@ describe("useSoundPreview", () => {
 			await result.current.toggle("cached", ""); // play again from cache
 		});
 		expect(decodeCalls).toBe(1);
-		expect(
-			invokes.filter((c) => c === IPC.SOUND_LIBRARY_READ_FILE),
-		).toHaveLength(1);
+		expect(commandCalls(READ_FILE)).toHaveLength(1);
 	});
 
 	test("aborts when the byte fetch returns null", async () => {

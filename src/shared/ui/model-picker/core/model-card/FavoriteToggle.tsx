@@ -5,6 +5,7 @@ import { StarIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "@/shared/lib/cn";
 import { Tooltip } from "@/shared/ui/tooltip";
+import { useTranslations } from "use-intl";
 
 export interface FavoriteToggleProps {
 	/** Drives the filled/amber state + the aria-pressed value. */
@@ -26,6 +27,7 @@ export function FavoriteToggle({
 	label,
 	onToggle,
 }: FavoriteToggleProps) {
+	const t = useTranslations("modelPicker");
 	return (
 		<Tooltip
 			content={isFavorited ? "Remove from Favorites" : "Add to Favorites"}
@@ -34,8 +36,8 @@ export function FavoriteToggle({
 			<BaseButton
 				aria-label={
 					isFavorited
-						? `Remove ${label} from favorites`
-						: `Add ${label} to favorites`
+						? t("removeFromFavorites", { name: label })
+						: t("addToFavorites", { name: label })
 				}
 				aria-pressed={isFavorited}
 				className={cn(

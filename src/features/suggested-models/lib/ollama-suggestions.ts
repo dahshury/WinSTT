@@ -11,7 +11,7 @@
  *  - `fits(sizeBytes)` — the per-quant fit test (either-pool rule: VRAM budget
  *    OR RAM budget, per plan Part 3.3; Ollama does CPU/partial offload, so the
  *    Suggested filter must not hide what a big-RAM box runs fine — the
- *    VRAM-only rule stays with the warning chip's `assessOllamaFit`).
+ *    VRAM-only rule stays with the warning chip's `ollamaAssessFit`).
  *  - `score(input)` — the bang-for-buck proxy ranking (plan Part 3.4):
  *    accuracy ∝ log param count, speed ∝ how little of the pool the model
  *    occupies, folded through the same engine formula the STT ranking uses.

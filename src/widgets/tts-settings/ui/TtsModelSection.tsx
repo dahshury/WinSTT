@@ -1,5 +1,6 @@
 import { AiVoiceGeneratorIcon } from "@hugeicons/core-free-icons";
 import { SettingField, SettingSection } from "@/entities/setting";
+import { ShortcutHint } from "@/features/shortcut-reveal";
 import { cn } from "@/shared/lib/cn";
 import { Switcher } from "@/shared/ui/switcher";
 import { TtsModelSelector } from "@/features/tts-model-picker";
@@ -100,6 +101,9 @@ export function TtsModelSection() {
 			icon={AiVoiceGeneratorIcon}
 			onToggle={handleEnabledToggle}
 			title={t("title")}
+			titleAddon={
+				<ShortcutHint description={t("hotkeyLabel")} target="read_aloud" />
+			}
 			// The toggle shows the user's choice immediately but LOCKS while the
 			// voice model warms into / drains out of memory, wearing the shared
 			// corner spinner badge (same as the post-processing toggle) for the

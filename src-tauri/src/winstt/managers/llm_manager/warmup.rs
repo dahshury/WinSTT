@@ -2,6 +2,7 @@
 // + auto-start, stale-model eviction, per-model warmup, and status publishing.
 // Lives in a second `impl LlmManager` block so it shares the struct's private fields.
 
+use crate::winstt::event_names;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -15,14 +16,12 @@ use super::{
     OLLAMA_WARM_TRIGGER_ATTEMPTS, OLLAMA_WARM_TRIGGER_RETRY_DELAY, OLLAMA_WARMUP_INTERVAL,
     OLLAMA_WARMUP_TIMEOUT,
 };
-use crate::winstt::commands::ollama_pull::{
-    LlmWarmupModelStatus, LlmWarmupOutcome, LlmWarmupStatus,
-    clear_warmup_status as clear_last_warmup_status, set_warmup_status,
-};
-use crate::winstt::commands::settings::{
-    enabled_ollama_models, ollama_models_for_enabled_features,
-};
 use crate::winstt::llm::validate_loopback_ollama_endpoint;
+use crate::winstt::managers::ollama_manager::{
+    LlmWarmupModelStatus, LlmWarmupOutcome, LlmWarmupStatus,
+    clear_warmup_status as clear_last_warmup_status, enabled_ollama_models,
+    ollama_models_for_enabled_features, set_warmup_status,
+};
 use crate::winstt::model_watchdog;
 use crate::winstt::ollama_client::OllamaLoadResult;
 use crate::winstt::settings_store::read_settings_raw;
@@ -535,7 +534,7 @@ impl LlmManager {
 
     fn publish_unload_status(&self, endpoint: &str, in_progress: bool, models: &[String]) {
         let _ = self.app.emit(
-            "llm:unload-status",
+            event_names::LLM_UNLOAD_STATUS,
             LlmUnloadStatus {
                 endpoint: endpoint.to_string(),
                 in_progress,
@@ -798,7 +797,8 @@ impl LlmManager {
             .ollama_capabilities(endpoint, model)
             .await
             .unwrap_or_default();
-        let inputs = crate::winstt::commands::llm::dictation_prompt_prime_inputs(&settings);
+        let inputs =
+            crate::winstt::llm::settings_conversions::dictation_prompt_prime_inputs(&settings);
         let s1_mini = crate::winstt::llm::is_s1_mini_model(model);
         let mut body = if s1_mini {
             crate::winstt::llm::build_s1_mini_chat_body_with_keep_alive(model, "", keep_alive)
@@ -897,14 +897,15 @@ impl LlmManager {
 
     fn publish_warmup_status(&self, status: LlmWarmupStatus) {
         set_warmup_status(status.clone());
-        let _ = self.app.emit("llm:warmup-status", status);
+        let _ = self.app.emit(event_names::LLM_WARMUP_STATUS, status);
     }
 
     fn clear_warmup_status(&self) {
         clear_last_warmup_status();
-        let _ = self
-            .app
-            .emit("llm:warmup-status", Option::<LlmWarmupStatus>::None);
+        let _ = self.app.emit(
+            event_names::LLM_WARMUP_STATUS,
+            Option::<LlmWarmupStatus>::None,
+        );
     }
 }
 

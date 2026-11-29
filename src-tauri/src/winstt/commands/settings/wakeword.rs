@@ -2,6 +2,7 @@
 // WakeWordManager + AudioRecordingManager, startup-arm + rearm entry points,
 // recording-error emit.
 
+use crate::winstt::event_names;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -212,7 +213,6 @@ fn arm_wakeword_runtime(app: &AppHandle, settings: &WinsttSettings) {
     }
 
     wakeword.set_armed(true);
-    let _ = app.emit("stt:wakeword-detection-start", ());
     log::info!("[wakeword] detection started via live microphone stream");
 }
 
@@ -225,7 +225,6 @@ fn disarm_wakeword_runtime(app: &AppHandle) {
         audio.inner().stop_wakeword_listening_stream_if_idle();
     }
     if stopped {
-        let _ = app.emit("stt:wakeword-detection-end", ());
         log::info!("[wakeword] detection stopped");
     }
 }
@@ -239,7 +238,7 @@ fn emit_recording_error(app: &AppHandle, detail: &str) {
         "unknown"
     };
     let _ = app.emit(
-        crate::winstt::commands::events::names::RECORDING_ERROR,
+        event_names::RECORDING_ERROR,
         serde_json::json!({
             "error_type": error_type,
             "detail": detail,

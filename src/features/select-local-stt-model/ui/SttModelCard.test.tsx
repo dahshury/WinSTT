@@ -3,11 +3,7 @@ import { Combobox } from "@base-ui/react/combobox";
 import { Tooltip as TooltipProvider } from "@base-ui/react/tooltip";
 // Intl-wrapped render: the card's PrecisionGroup reads `useTranslations`
 // (the Suggested "needs more memory" tooltip), so the raw RTL render throws.
-import {
-	fireEvent,
-	render,
-	screen,
-} from "@/shared/ui/model-picker/test/render-with-intl";
+import { fireEvent, render, screen } from "@test/render";
 import type { ModelInfo } from "@/entities/model-catalog";
 import type { ModelStateEntry } from "@/shared/api/ipc-client";
 import type { PrecisionRoutedSttModel } from "../lib/streaming-precision-merge";

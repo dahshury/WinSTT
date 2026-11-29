@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { HistorySearchInput } from "./HistorySearchInput";
 
 function renderInput(onQueryChange = mock((_query: string) => undefined)) {

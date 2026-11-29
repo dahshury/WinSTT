@@ -1166,17 +1166,8 @@ pub(super) fn extract_f32(
     outputs: &ort::session::SessionOutputs<'_>,
     name: &str,
 ) -> Audio8Result<ArrayD<f32>> {
-    if let Ok((shape, data)) = outputs[name].try_extract_tensor::<f32>() {
-        let dims: Vec<usize> = shape.iter().map(|&d| d as usize).collect();
-        return ArrayD::from_shape_vec(IxDyn(&dims), data.to_vec())
-            .map_err(|e| Audio8Error::Inference(format!("shape {name}: {e}")));
-    }
-    let (shape, data) = outputs[name]
-        .try_extract_tensor::<f16>()
-        .map_err(|e| Audio8Error::Inference(format!("extract {name}: {e}")))?;
-    let dims: Vec<usize> = shape.iter().map(|&d| d as usize).collect();
-    ArrayD::from_shape_vec(IxDyn(&dims), data.iter().map(|v| v.to_f32()).collect())
-        .map_err(|e| Audio8Error::Inference(format!("shape {name}: {e}")))
+    crate::helpers::onnx::extract_f32(&outputs[name])
+        .map_err(|e| Audio8Error::Inference(format!("extract {name}: {e}")))
 }
 
 /// Last row of a `[.., last_dim]` output as f64, WITHOUT materializing the tensor.

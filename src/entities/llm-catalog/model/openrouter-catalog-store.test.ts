@@ -1,21 +1,19 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { mockCommand } from "@test/native";
 
 const fetchSpy = mock(async () => ({
 	models: [{ id: "model-x", name: "Model X" }],
 	reachable: true,
 }));
 
-// Spread the COMPLETE, behavior-faithful ipc-client fake, then override only
-// the export this suite controls. bun:test's `mock.module` is process-global
-// and never torn down, so a partial shim leaks an incomplete module into
-// every later test file. `ipcClientMock()` exposes every real export and
-// routes each through `window.nativeBridge` exactly as the real module, so the
-// leak is harmless regardless of file order.
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	fetchOpenRouterModels: fetchSpy,
-}));
+// `fetchOpenRouterModels` calls the generated `openrouter_refresh_models`
+// command; fake it (re-installed per test — the harness clears fakes).
+beforeEach(() => {
+	mockCommand(
+		"openrouter_refresh_models",
+		async () => (await fetchSpy()) as never,
+	);
+});
 
 const { useOpenRouterCatalogStore } = await import(
 	"./openrouter-catalog-store"
@@ -77,15 +75,19 @@ describe("useOpenRouterCatalogStore.scanModels", () => {
 		expect(state.error).toBe("rate-limited");
 	});
 
-	test("captures thrown errors from the fetcher", async () => {
+	test("a failing scan command settles as unreachable", async () => {
+		// The `fetchOpenRouterModels` wrapper absorbs a command failure into its
+		// unreachable fallback (and warns), so the store sees that result.
+		const warn = spyOn(console, "warn").mockImplementation(() => undefined);
 		fetchSpy.mockImplementationOnce(async () => {
 			throw new Error("offline");
 		});
 		await useOpenRouterCatalogStore.getState().scanModels();
+		warn.mockRestore();
 		const state = useOpenRouterCatalogStore.getState();
 		expect(state.isScanning).toBe(false);
 		expect(state.isReachable).toBe(false);
-		expect(state.error).toContain("offline");
+		expect(state.error).toBe("IPC unavailable");
 		expect(state.isLoaded).toBe(true);
 	});
 

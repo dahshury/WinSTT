@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { commands, type VoiceCatalogPayload } from "@/bindings";
+import type { VoiceCatalogPayload } from "@/bindings";
+import { ttsListVoices } from "@/shared/api/ipc-client";
 
 /** Apply a stale-voice fallback when the saved voice isn't in the catalog. */
 type ApplyVoiceFallback = (patch: { voice: string; lang: string }) => void;
@@ -66,8 +67,7 @@ export function useTtsVoiceCatalog(
 		// The native catalog command is synchronous and authoritative. Fetch once
 		// for this enabled/model lifecycle; an empty result keeps the last visible
 		// catalog instead of blanking the picker.
-		commands
-			.ttsListVoices(modelId)
+		ttsListVoices(modelId)
 			.then((result) => {
 				if (cancelled) {
 					return;

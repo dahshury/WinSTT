@@ -7,7 +7,7 @@ import {
 	waitFor,
 	type RenderResult,
 } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { commands } from "@/bindings";
 import { SurfaceProvider } from "@/shared/lib/surface";
 import { useOnboardingWizardStore } from "../model/wizard-store";
@@ -21,7 +21,7 @@ interface TauriInvocation {
 let invocations: TauriInvocation[] = [];
 let rendered: RenderResult | null = null;
 const originalOnboardingFinish = commands.onboardingFinish;
-const originalOpenWindow = commands.openWindow;
+const originalOpenWindow = commands.windowOpen;
 
 function resetWizardState(): void {
 	useOnboardingWizardStore.setState({
@@ -56,7 +56,7 @@ beforeEach(async () => {
 		invocations.push({ cmd: "onboarding_finish", args: { args } });
 		return { status: "ok", data: null };
 	}) satisfies typeof commands.onboardingFinish;
-	commands.openWindow = (async (
+	commands.windowOpen = (async (
 		name,
 		x,
 		y,
@@ -67,7 +67,7 @@ beforeEach(async () => {
 		pickerTarget,
 	) => {
 		invocations.push({
-			cmd: "open_window",
+			cmd: "window_open",
 			args: {
 				name,
 				x,
@@ -80,12 +80,12 @@ beforeEach(async () => {
 			},
 		});
 		return { status: "ok", data: null };
-	}) satisfies typeof commands.openWindow;
+	}) satisfies typeof commands.windowOpen;
 });
 
 afterEach(() => {
 	commands.onboardingFinish = originalOnboardingFinish;
-	commands.openWindow = originalOpenWindow;
+	commands.windowOpen = originalOpenWindow;
 	rendered?.unmount();
 	rendered = null;
 	resetWizardState();
@@ -104,7 +104,7 @@ describe("OnboardingWizard", () => {
 		);
 
 		await waitFor(() => {
-			expect(invocations.some((call) => call.cmd === "open_window")).toBe(true);
+			expect(invocations.some((call) => call.cmd === "window_open")).toBe(true);
 		});
 
 		const finishIndex = invocations.findIndex(
@@ -112,7 +112,7 @@ describe("OnboardingWizard", () => {
 		);
 		const openIndex = invocations.findIndex(
 			(call) =>
-				call.cmd === "open_window" &&
+				call.cmd === "window_open" &&
 				(call.args as { name?: string }).name === "settings",
 		);
 

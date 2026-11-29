@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { Tooltip as TooltipProvider } from "@base-ui/react/tooltip";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@test/render";
 import {
 	buildQuantTooltipContent,
 	resolveQuantDownloadState,

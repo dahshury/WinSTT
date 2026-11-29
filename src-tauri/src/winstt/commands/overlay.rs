@@ -19,6 +19,7 @@
 //   - floating-bottom                          → centered in work area, 60px gap
 //     above the taskbar.
 //
+use crate::winstt::event_names;
 use std::sync::{
     Condvar, Mutex, PoisonError,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -29,6 +30,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::winstt::commands::settings::read_settings;
 use crate::winstt::settings_schema::{OverlayMode, OverlayPosition, RecordingMode};
+use crate::winstt::sync_ext::MutexExt;
 
 /// Label of the WinSTT overlay webview (== Vite entry key == windows.rs spec label).
 const OVERLAY_LABEL: &str = "overlay";
@@ -360,14 +362,14 @@ fn ensure_overlay_is_panel(window: &tauri::WebviewWindow) {
 
 pub(crate) fn mark_overlay_page_loading() {
     let (lock, cvar) = &OVERLAY_PAGE_LOAD_STATE;
-    let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut state = lock.lock_recover();
     state.begin_navigation();
     cvar.notify_all();
 }
 
 pub(crate) fn mark_overlay_page_loaded() {
     let (lock, cvar) = &OVERLAY_PAGE_LOAD_STATE;
-    let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut state = lock.lock_recover();
     state.finish_navigation();
     cvar.notify_all();
 }
@@ -375,7 +377,7 @@ pub(crate) fn mark_overlay_page_loaded() {
 pub(crate) fn wait_for_overlay_page_loaded(timeout: Duration) -> bool {
     let started = Instant::now();
     let (lock, cvar) = &OVERLAY_PAGE_LOAD_STATE;
-    let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut state = lock.lock_recover();
     while !state.current_navigation_is_loaded() {
         let elapsed = started.elapsed();
         if elapsed >= timeout {
@@ -518,9 +520,7 @@ fn place_and_show_at(app: &AppHandle, height: f64, position: Option<(f64, f64)>,
     // pipeline reveals without touching the shared window-spec module.
     #[cfg(target_os = "macos")]
     ensure_overlay_is_panel(&window);
-    let _native_visibility = OVERLAY_NATIVE_VISIBILITY_LOCK
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let _native_visibility = OVERLAY_NATIVE_VISIBILITY_LOCK.lock_recover();
     // Mark a fresh show so any in-flight deferred-hide thread cancels itself.
     let generation = OVERLAY_SHOW_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     OVERLAY_DESIRED_VISIBLE.store(true, Ordering::SeqCst);
@@ -530,7 +530,7 @@ fn place_and_show_at(app: &AppHandle, height: f64, position: Option<(f64, f64)>,
     // window, and the next owner must not inherit that size.
     let _ = window.set_size(tauri::LogicalSize::new(OVERLAY_WIDTH, height));
     // Clear the native window region ONLY on a fresh show. `SetWindowRgn` clips
-    // RENDERING, not just hit-testing (see `set_overlay_hit_regions`), so wiping
+    // RENDERING, not just hit-testing (see `overlay_set_hit_regions`), so wiping
     // it to empty on a RE-show of an already-visible overlay blanks the live pill
     // until the renderer next reports a region — and the renderer dedupes
     // identical payloads, so an unchanged pill stays invisible until its content
@@ -569,9 +569,6 @@ fn place_and_show_at(app: &AppHandle, height: f64, position: Option<(f64, f64)>,
     // a fresh show can land below other always-on-top windows otherwise).
     #[cfg(target_os = "windows")]
     force_overlay_topmost(&window);
-    // Tell the renderer the overlay window is now on screen (parity with the legacy
-    // `overlay:show` event; the OverlayPage also self-clears on visibilitychange).
-    let _ = window.emit(crate::winstt::commands::events::names::OVERLAY_SHOW, reason);
     if already_painted {
         OVERLAY_PENDING_REVEAL_GENERATION.store(0, Ordering::SeqCst);
         let _ = set_overlay_window_opacity(&window, 1.0);
@@ -584,9 +581,7 @@ fn place_and_show_at(app: &AppHandle, height: f64, position: Option<(f64, f64)>,
     let win = window;
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(OVERLAY_REVEAL_FAILSAFE_MS));
-        let _native_visibility = OVERLAY_NATIVE_VISIBILITY_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let _native_visibility = OVERLAY_NATIVE_VISIBILITY_LOCK.lock_recover();
         reveal_overlay_if_current_locked(&win, generation);
     });
 }
@@ -818,14 +813,12 @@ fn apply_latest_overlay_hit_regions(window: &tauri::WebviewWindow) -> bool {
 /// the native window to only the currently painted pill/control rectangles.
 #[tauri::command]
 #[specta::specta]
-pub fn set_overlay_hit_regions(app: AppHandle, rects: Vec<OverlayHitRect>) -> Result<(), String> {
+pub fn overlay_set_hit_regions(app: AppHandle, rects: Vec<OverlayHitRect>) -> Result<(), String> {
     let Some(window) = app.get_webview_window(OVERLAY_LABEL) else {
         return Ok(());
     };
     remember_overlay_hit_regions(&rects);
-    let _native_visibility = OVERLAY_NATIVE_VISIBILITY_LOCK
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let _native_visibility = OVERLAY_NATIVE_VISIBILITY_LOCK.lock_recover();
     if !OVERLAY_HIT_REGIONS_ENABLED.load(Ordering::SeqCst) {
         // During the close grace window, keep the last painted region alive.
         // SetWindowRgn clips rendering, not just hit-testing, so clearing here
@@ -854,9 +847,7 @@ pub fn overlay_ack_hide_transition(app: AppHandle, generation: String) -> Result
     let Some(window) = app.get_webview_window(OVERLAY_LABEL) else {
         return Ok(());
     };
-    let _native_visibility = OVERLAY_NATIVE_VISIBILITY_LOCK
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let _native_visibility = OVERLAY_NATIVE_VISIBILITY_LOCK.lock_recover();
     if !overlay_hide_is_still_desired(generation) {
         return Ok(());
     }
@@ -975,9 +966,7 @@ fn hide_overlay_window(app: &AppHandle) {
 }
 
 fn hide_overlay_window_with_options(app: &AppHandle, force_renderer_grace: bool) {
-    let _native_visibility = OVERLAY_NATIVE_VISIBILITY_LOCK
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let _native_visibility = OVERLAY_NATIVE_VISIBILITY_LOCK.lock_recover();
     OVERLAY_DESIRED_VISIBLE.store(false, Ordering::SeqCst);
     OVERLAY_HIT_REGIONS_ENABLED.store(false, Ordering::SeqCst);
     OVERLAY_PENDING_REVEAL_GENERATION.store(0, Ordering::SeqCst);
@@ -995,18 +984,13 @@ fn hide_overlay_window_with_options(app: &AppHandle, force_renderer_grace: bool)
     // Snapshot the current generation; only hide if no newer show lands during the
     // grace window (the press→release→press race guard — the reference's `desired`).
     let generation = OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst);
-    let _ = window.emit(
-        crate::winstt::commands::events::names::OVERLAY_HIDE,
-        generation.to_string(),
-    );
+    let _ = window.emit(event_names::OVERLAY_HIDE, generation.to_string());
     let mode = read_settings(app).general.overlay_mode;
     let grace_ms = overlay_hide_grace_ms(mode, force_renderer_grace);
     let win = window;
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(grace_ms));
-        let _native_visibility = OVERLAY_NATIVE_VISIBILITY_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let _native_visibility = OVERLAY_NATIVE_VISIBILITY_LOCK.lock_recover();
         if overlay_hide_is_still_desired(generation) {
             apply_overlay_hide(&win);
         }
@@ -1081,7 +1065,7 @@ pub fn enter_preview_overlay(app: &AppHandle) {
 
 /// Tear down the preview pill: restore the passive geometry, then either hide
 /// the shared window or hand it back to the active TTS owner.
-/// Called by `confirm_paste` / `cancel_preview`.
+/// Called by `preview_confirm_paste` / `preview_cancel`.
 pub fn exit_preview_overlay(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(OVERLAY_LABEL) {
         let _ = window.set_size(tauri::LogicalSize::new(OVERLAY_WIDTH, OVERLAY_HEIGHT));

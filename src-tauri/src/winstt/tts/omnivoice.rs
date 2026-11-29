@@ -238,8 +238,10 @@ pub fn combine_text(ref_text: Option<&str>, text: &str) -> String {
             let prev_cjk = start
                 .checked_sub(1)
                 .and_then(|p| chars.get(p))
-                .is_some_and(|c| is_cjk(*c));
-            let next_cjk = chars.get(i).is_some_and(|c| is_cjk(*c));
+                .is_some_and(|c| crate::helpers::text::is_cjk_unified_ideograph(*c));
+            let next_cjk = chars
+                .get(i)
+                .is_some_and(|c| crate::helpers::text::is_cjk_unified_ideograph(*c));
             if !prev_cjk && !next_cjk {
                 out.extend(&chars[start..i]);
             }
@@ -249,10 +251,6 @@ pub fn combine_text(ref_text: Option<&str>, text: &str) -> String {
         }
     }
     out
-}
-
-fn is_cjk(c: char) -> bool {
-    ('\u{4E00}'..='\u{9FFF}').contains(&c)
 }
 
 /// Map a WinSTT language code onto the OmniVoice id, or the literal `None` sentinel.
@@ -346,14 +344,20 @@ fn estimate_duration(text: &str, reference: Option<&ReferencePrompt>) -> f64 {
     if clean.is_empty() {
         return 1.2;
     }
-    let has_cjk = clean.chars().any(is_cjk);
+    let has_cjk = clean
+        .chars()
+        .any(crate::helpers::text::is_cjk_unified_ideograph);
     let punct = clean
         .chars()
         .filter(|c| ",.!?;:，。！？；：".contains(*c))
         .count() as f64;
     let words = clean.split_whitespace().count() as f64;
     let mut secs = if has_cjk {
-        clean.chars().filter(|c| is_cjk(*c)).count() as f64 / 4.4
+        clean
+            .chars()
+            .filter(|c| crate::helpers::text::is_cjk_unified_ideograph(*c))
+            .count() as f64
+            / 4.4
     } else {
         words / 2.75
     };
@@ -1031,9 +1035,9 @@ impl OmniVoiceEngine {
 // ── ORT plumbing ────────────────────────────────────────────────────────────────
 
 fn tensor_i64(shape: Vec<usize>, data: Vec<i64>) -> OmniVoiceResult<SessionInputValue<'static>> {
-    let t = Tensor::from_array((shape, data.into_boxed_slice()))
-        .map_err(|e| OmniVoiceError::Inference(format!("i64 tensor: {e}")))?;
-    Ok(SessionInputValue::from(t))
+    crate::helpers::onnx::tensor_i64(shape, data)
+        .map(SessionInputValue::from)
+        .map_err(|e| OmniVoiceError::Inference(format!("i64 tensor: {e}")))
 }
 
 fn tensor_bool(shape: Vec<usize>, data: Vec<bool>) -> OmniVoiceResult<SessionInputValue<'static>> {

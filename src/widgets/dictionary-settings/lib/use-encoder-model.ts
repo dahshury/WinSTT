@@ -1,7 +1,18 @@
 import { useEffect, useState } from "react";
-import { commands, type EncoderDownloadStatus, type Result } from "@/bindings";
+import type { EncoderDownloadStatus } from "@/bindings";
+import {
+	encoderDictDownloadCancel,
+	encoderDictDownloadPause,
+	encoderDictDownloadResume,
+	encoderDictDownloadStart,
+	encoderDictPreload,
+	encoderDictRemove,
+	encoderDictStatus,
+	encoderDictUnload,
+} from "@/shared/api/ipc-client";
 import { hasNativeRuntime, ipcOnReady } from "@/shared/api/native-boundary";
 import { NATIVE_EVENTS as IPC } from "@/shared/api/native-events";
+import { errorText } from "@/shared/lib/errors";
 
 /**
  * State + controls for the on-device encoder dictionary model (the non-LLM fallback).
@@ -93,19 +104,6 @@ function applyStatus(payload: StatusPayload): EncoderModelSnapshot {
 	};
 }
 
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
-async function runEncoderCommand(
-	promise: Promise<Result<null, string>>,
-): Promise<void> {
-	const result = await promise;
-	if (result.status === "error") {
-		throw new Error(result.error);
-	}
-}
-
 export function useEncoderModel(): EncoderModel {
 	const [snapshot, setSnapshot] = useState<EncoderModelSnapshot>(() =>
 		hasNativeRuntime() ? INITIAL : BROWSER_FALLBACK,
@@ -115,14 +113,13 @@ export function useEncoderModel(): EncoderModel {
 		if (!hasNativeRuntime()) {
 			return;
 		}
-		void commands
-			.encoderDictStatus()
+		void encoderDictStatus()
 			.then((status) => {
 				const next = applyStatus(status);
 				setSnapshot({ ...next, error: surfacedError ?? next.error });
 			})
 			.catch((error) => {
-				const message = surfacedError ?? errorMessage(error);
+				const message = surfacedError ?? errorText(error);
 				console.error("[encoder-dict] status reconcile failed:", error);
 				setSnapshot((previous) => ({ ...previous, error: message }));
 			});
@@ -194,13 +191,13 @@ export function useEncoderModel(): EncoderModel {
 					),
 				]);
 				const revisionBeforeSnapshot = eventRevision;
-				const status = await commands.encoderDictStatus();
+				const status = await encoderDictStatus();
 				if (active && eventRevision === revisionBeforeSnapshot) {
 					setSnapshot(applyStatus(status));
 				}
 			} catch (error) {
 				if (active) {
-					const message = errorMessage(error);
+					const message = errorText(error);
 					console.error("[encoder-dict] lifecycle setup failed:", error);
 					setSnapshot((previous) => ({
 						...previous,
@@ -221,7 +218,7 @@ export function useEncoderModel(): EncoderModel {
 
 	const runAction = (
 		label: string,
-		command: () => Promise<Result<null, string>>,
+		command: () => Promise<null>,
 		optimistic?: EncoderModelSnapshot,
 	) => {
 		if (!hasNativeRuntime()) {
@@ -232,37 +229,35 @@ export function useEncoderModel(): EncoderModel {
 		} else {
 			setSnapshot((previous) => ({ ...previous, error: null }));
 		}
-		void runEncoderCommand(command()).catch((error) => {
-			const message = errorMessage(error);
+		void command().catch((error) => {
+			const message = errorText(error);
 			console.error(`[encoder-dict] ${label} failed:`, error);
 			reconcileFromBackend(message);
 		});
 	};
 
 	const start = () =>
-		runAction("download start", commands.encoderDictDownloadStart, {
+		runAction("download start", encoderDictDownloadStart, {
 			...snapshot,
 			state: "downloading",
 			error: null,
 		});
 	const pause = () =>
-		runAction("download pause", commands.encoderDictDownloadPause, {
+		runAction("download pause", encoderDictDownloadPause, {
 			...snapshot,
 			state: "paused",
 			error: null,
 		});
 	const resume = () =>
-		runAction("download resume", commands.encoderDictDownloadResume, {
+		runAction("download resume", encoderDictDownloadResume, {
 			...snapshot,
 			state: "downloading",
 			error: null,
 		});
-	const cancel = () =>
-		runAction("download cancel", commands.encoderDictDownloadCancel);
-	const preload = () => runAction("preload", commands.encoderDictPreload);
-	const unload = () => runAction("unload", commands.encoderDictUnload);
-	const remove = () =>
-		runAction("remove", commands.encoderDictRemove, BROWSER_FALLBACK);
+	const cancel = () => runAction("download cancel", encoderDictDownloadCancel);
+	const preload = () => runAction("preload", encoderDictPreload);
+	const unload = () => runAction("unload", encoderDictUnload);
+	const remove = () => runAction("remove", encoderDictRemove, BROWSER_FALLBACK);
 
 	return {
 		...snapshot,

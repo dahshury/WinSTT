@@ -21,7 +21,7 @@ use std::time::Instant;
 
 use crate::audio_toolkit::vad::{SileroVad, VAD_FRAME_SAMPLES, VoiceActivityDetector};
 
-use super::{Segment, TranscribeOptions, Transcriber, Transcription, WordResult};
+use super::{TranscribeOptions, Transcriber, Transcription, WordResult, segment_timing};
 
 const SR: usize = 16_000;
 const MAX_RETAINED_SILENCE: usize = SR * 200 / 1000;
@@ -834,29 +834,44 @@ pub fn vad_segment_align_words(
 ///
 /// Unlike the dictation long-form path, this never compacts silence. Each VAD
 /// chunk is decoded independently and engine-provided segment/word timestamps
-/// are shifted by the chunk's position in the source audio. Engines without
-/// timestamp output still yield one real-time segment per chunk.
+/// are shifted by the chunk's position in the source audio. Chunks stay packed
+/// to the engine cap (full decoder context, fewest encoder calls); an engine
+/// that returns no segment timing gets sentence-sized segments estimated on the
+/// chunk's VAD speech map instead (`segment_timing::estimate`), and `align`
+/// measures the chunks whose estimate is ambiguous.
 pub fn vad_segment_decode_transcription(
     engine: &mut dyn Transcriber,
     audio: &[f32],
     max_chunk_s: f32,
     vad: &mut SileroVad,
     opts: &TranscribeOptions,
+    align: &mut UnitAligner<'_>,
     request_id: &str,
 ) -> super::SttResult<Transcription> {
     let max_chunk = (max_chunk_s * SR as f32) as usize;
     if audio.len() <= max_chunk {
-        return engine
-            .transcribe(audio, opts)
-            .map(|result| ensure_timed_result(result, 0, audio.len()));
+        let result = engine.transcribe(audio, opts)?;
+        // The speech map is only needed to estimate timing the engine didn't provide.
+        let speech = if has_segments(&result) {
+            Vec::new()
+        } else {
+            find_segments(&speech_mask(vad, audio), VAD_FRAME_SAMPLES, audio.len())
+        };
+        return Ok(ensure_timed_result(
+            result,
+            0,
+            audio.len(),
+            &speech,
+            align_from(align, audio),
+        ));
     }
 
     let mask = speech_mask(vad, audio);
     let raw = find_segments(&mask, VAD_FRAME_SAMPLES, audio.len());
     if raw.is_empty() {
-        return engine
-            .transcribe(audio, opts)
-            .map(|result| ensure_timed_result(result, 0, audio.len()));
+        return engine.transcribe(audio, opts).map(|result| {
+            ensure_timed_result(result, 0, audio.len(), &raw, align_from(align, audio))
+        });
     }
 
     let pad = SR * 30 / 1000;
@@ -871,9 +886,9 @@ pub fn vad_segment_decode_transcription(
     );
     let merged = coalesce_short_chunks(merged, max_chunk, MIN_DECODE_CHUNK);
     if merged.is_empty() {
-        return engine
-            .transcribe(audio, opts)
-            .map(|result| ensure_timed_result(result, 0, audio.len()));
+        return engine.transcribe(audio, opts).map(|result| {
+            ensure_timed_result(result, 0, audio.len(), &raw, align_from(align, audio))
+        });
     }
 
     let mut text_parts = Vec::new();
@@ -893,7 +908,14 @@ pub fn vad_segment_decode_transcription(
             start * 1000 / SR,
             end * 1000 / SR,
         );
-        let result = ensure_timed_result(engine.transcribe(&audio[start..end], opts)?, start, end);
+        let chunk = &audio[start..end];
+        let result = ensure_timed_result(
+            engine.transcribe(chunk, opts)?,
+            start,
+            end,
+            &raw,
+            align_from(align, chunk),
+        );
         if !result.text.trim().is_empty() {
             text_parts.push(result.text.trim().to_string());
         }
@@ -908,31 +930,134 @@ pub fn vad_segment_decode_transcription(
     })
 }
 
+fn has_segments(result: &Transcription) -> bool {
+    result.segments.as_ref().is_some_and(|s| !s.is_empty())
+}
+
+/// Measures `(start, end)` seconds for each [`segment_timing::text_units`] unit of a chunk
+/// transcript, relative to the chunk audio, or `None` when it can't measure reliably (the file
+/// path wires this to `WordAligner::align_units`).
+pub type UnitAligner<'a> = dyn FnMut(&[f32], &str) -> Option<Vec<(f32, f32)>> + 'a;
+
+/// Aligner passes per chunk. Each pass resumes where the previous one's transcript stopped (Whisper
+/// tends to end at a long pause), so a chunk with several long pauses needs more than one.
+const MAX_ALIGN_PASSES: usize = 4;
+
+/// `align` over the part of `audio` from `from` seconds on, with the times shifted back to `audio`.
+fn align_from<'a>(
+    align: &'a mut UnitAligner<'_>,
+    audio: &'a [f32],
+) -> impl FnMut(f32, &str) -> Option<Vec<(f32, f32)>> + 'a {
+    move |from, text| {
+        let skip = ((from.max(0.0) * SR as f32) as usize).min(audio.len());
+        let rest = &audio[skip..];
+        if rest.len() < SR / 2 {
+            return None;
+        }
+        let shift = skip as f32 / SR as f32;
+        align(rest, text).map(|times| {
+            times
+                .into_iter()
+                .map(|(s, e)| (s + shift, e + shift))
+                .collect()
+        })
+    }
+}
+
+/// Shift a chunk's engine timings into the source timeline. When the engine returned no segments,
+/// estimate sentence segments from `speech` (VAD regions in source samples; regions outside the
+/// chunk are ignored); if that estimate is ambiguous, `measure(from, text)` the chunk's text instead
+/// — `from` seconds into the chunk, returning chunk-relative times for a leading run of `text`'s
+/// units — resuming after each partial measurement, and estimate only what stays unmeasured.
 fn ensure_timed_result(
     mut result: Transcription,
     source_start: usize,
     source_end: usize,
+    speech: &[(usize, usize)],
+    mut measure: impl FnMut(f32, &str) -> Option<Vec<(f32, f32)>>,
 ) -> Transcription {
     let offset = source_start as f32 / SR as f32;
     let chunk_end = source_end as f32 / SR as f32;
     let mut segments = result.segments.take().unwrap_or_default();
-    if segments.is_empty() {
-        segments.push(Segment {
-            speaker: None,
-            start: offset,
-            end: chunk_end,
-            text: result.text.clone(),
-        });
-    } else {
-        for segment in &mut segments {
-            segment.start += offset;
-            segment.end += offset;
-        }
-    }
     let mut words = result.words.take().unwrap_or_default();
     for word in &mut words {
         word.start += offset;
         word.end += offset;
+    }
+    if !segments.is_empty() {
+        for segment in &mut segments {
+            segment.start += offset;
+            segment.end += offset;
+        }
+        result.segments = Some(segments);
+        result.words = Some(words);
+        return result;
+    }
+
+    let speech: Vec<(f32, f32)> = speech
+        .iter()
+        .filter(|&&(s, e)| s < source_end && e > source_start)
+        .map(|&(s, e)| (s as f32 / SR as f32, e as f32 / SR as f32))
+        .collect();
+    let estimate = segment_timing::estimate(&result.text, &speech, offset, chunk_end);
+    let text = result.text.trim();
+    let units = segment_timing::text_units(text);
+    // The first speech at or after `t` seconds (chunk-relative): a pass resuming inside a pause
+    // would let the aligner smear the next word across that silence.
+    let resume_at = |t: f32| match speech.iter().find(|r| r.1 > t + offset) {
+        Some(r) if r.0 > t + offset => r.0 - offset,
+        _ => t,
+    };
+    let mut times: Vec<(f32, f32)> = Vec::new();
+    if !estimate.confident {
+        for _ in 0..MAX_ALIGN_PASSES {
+            let done = times.len();
+            if done == units.len() {
+                break;
+            }
+            let from = times.last().map_or(0.0, |t| resume_at(t.1));
+            match measure(from, &text[units[done].start..]) {
+                Some(more) if !more.is_empty() && more.len() <= units.len() - done => {
+                    times.extend(more);
+                }
+                _ => break,
+            }
+        }
+    }
+    if times.is_empty() {
+        segments = estimate.segments;
+    } else {
+        for t in &mut times {
+            *t = ((t.0 + offset).min(chunk_end), (t.1 + offset).min(chunk_end));
+        }
+        segment_timing::fit_to_speech(&mut times, &speech, offset, chunk_end);
+        let k = times.len();
+        segments = segment_timing::from_timed_units(text, &units[..k], &times);
+        if k == units.len() {
+            if words.is_empty() {
+                words = units
+                    .iter()
+                    .zip(&times)
+                    .map(|(unit, &(start, end))| WordResult {
+                        speaker: None,
+                        text: text[unit.clone()].to_string(),
+                        start,
+                        end,
+                    })
+                    .collect();
+            }
+        } else {
+            // The aligner gave up before the end: estimate the rest over the speech after it.
+            let measured_end = times[k - 1].1;
+            let rest_start = speech
+                .iter()
+                .find(|r| r.1 > measured_end)
+                .map_or(measured_end, |r| r.0.max(measured_end))
+                .min(chunk_end);
+            let rest = &text[units[k].start..];
+            segments
+                .extend(segment_timing::estimate(rest, &speech, rest_start, chunk_end).segments);
+        }
     }
     result.segments = Some(segments);
     result.words = Some(words);
@@ -941,6 +1066,7 @@ fn ensure_timed_result(
 
 #[cfg(test)]
 mod tests {
+    use super::super::Segment;
     use super::*;
 
     #[test]
@@ -1296,6 +1422,168 @@ mod tests {
     }
 
     #[test]
+    fn untimed_chunk_gets_sentence_segments_snapped_to_source_pauses() {
+        // Chunk 10–30 s of the source; speech 10–18 s and 21–30 s; a region before the chunk is
+        // ignored.
+        let result = ensure_timed_result(
+            Transcription {
+                text: "First sentence spoken here at length. Second sentence comes after it."
+                    .into(),
+                ..Default::default()
+            },
+            SR * 10,
+            SR * 30,
+            &[(0, SR * 5), (SR * 10, SR * 18), (SR * 21, SR * 30)],
+            |_, _| None,
+        );
+        let segments = result.segments.unwrap();
+
+        assert_eq!(segments.len(), 2);
+        assert_eq!(segments[0].start, 10.0);
+        assert_eq!(segments[0].end, 18.0);
+        assert_eq!(segments[1].start, 21.0);
+        assert_eq!(segments[1].end, 30.0);
+    }
+
+    #[test]
+    fn confident_estimate_never_runs_the_aligner() {
+        let result = ensure_timed_result(
+            Transcription {
+                text: "First sentence spoken here at length. Second sentence comes after it."
+                    .into(),
+                ..Default::default()
+            },
+            SR * 10,
+            SR * 30,
+            &[(SR * 10, SR * 18), (SR * 21, SR * 30)],
+            |_, _| panic!("an unambiguous estimate must not pay for alignment"),
+        );
+        assert_eq!(result.segments.unwrap().len(), 2);
+    }
+
+    #[test]
+    fn ambiguous_estimate_uses_measured_unit_times_in_source_time() {
+        // Continuous speech (no pause to snap to) → the aligner's unit times decide, shifted by
+        // the chunk's 10 s source offset; the engine gave no words, so the units become words.
+        let text = "Alpha beta gamma. Delta epsilon zeta.";
+        let result = ensure_timed_result(
+            Transcription {
+                text: text.into(),
+                ..Default::default()
+            },
+            SR * 10,
+            SR * 20,
+            &[(SR * 10, SR * 20)],
+            |from, t| {
+                assert_eq!((from, t), (0.0, text));
+                Some(vec![
+                    (0.0, 0.5),
+                    (0.6, 1.0),
+                    (1.1, 1.6),
+                    (6.0, 6.5),
+                    (6.6, 7.2),
+                    (7.3, 8.0),
+                ])
+            },
+        );
+        let segments = result.segments.unwrap();
+        let got: Vec<_> = segments
+            .iter()
+            .map(|s| (s.text.as_str(), s.start, s.end))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Alpha beta gamma.", 10.0, 11.6),
+                ("Delta epsilon zeta.", 16.0, 18.0)
+            ]
+        );
+        let words = result.words.unwrap();
+        assert_eq!(words.len(), 6);
+        assert_eq!((words[3].text.as_str(), words[3].start), ("Delta", 16.0));
+    }
+
+    #[test]
+    fn partial_alignment_resumes_after_the_measured_units() {
+        // The first pass stops after the first sentence; the second resumes from its end.
+        let text = "Alpha beta gamma. Delta epsilon zeta.";
+        let mut calls = Vec::new();
+        let result = ensure_timed_result(
+            Transcription {
+                text: text.into(),
+                ..Default::default()
+            },
+            SR * 10,
+            SR * 20,
+            &[(SR * 10, SR * 20)],
+            |from, t| {
+                calls.push((from, t.to_string()));
+                Some(if from == 0.0 {
+                    vec![(0.0, 0.5), (0.6, 1.0), (1.1, 1.6)]
+                } else {
+                    vec![(6.0, 6.5), (6.6, 7.2), (7.3, 8.0)]
+                })
+            },
+        );
+        assert_eq!(
+            calls,
+            [
+                (0.0, text.to_string()),
+                (1.6, "Delta epsilon zeta.".to_string())
+            ]
+        );
+        let got: Vec<_> = result
+            .segments
+            .unwrap()
+            .iter()
+            .map(|s| (s.text.clone(), s.start, s.end))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Alpha beta gamma.".to_string(), 10.0, 11.6),
+                ("Delta epsilon zeta.".to_string(), 16.0, 18.0)
+            ]
+        );
+        assert_eq!(result.words.unwrap().len(), 6);
+    }
+
+    #[test]
+    fn text_the_aligner_never_reaches_is_estimated_after_the_measured_part() {
+        // The only pause (11.75–12.25 s) is out of reach of the character-share boundary guess (~16 s),
+        // so the aligner runs; it measures the first sentence, then gives up.
+        let result = ensure_timed_result(
+            Transcription {
+                text: "Alpha beta gamma. Delta epsilon zeta.".into(),
+                ..Default::default()
+            },
+            SR * 10,
+            SR * 20,
+            &[(SR * 10, SR * 47 / 4), (SR * 49 / 4, SR * 20)],
+            |from, _| {
+                // The second pass resumes where speech does, not inside the pause.
+                assert!(from == 0.0 || from == 2.25, "resumed at {from}");
+                (from == 0.0).then(|| vec![(0.0, 0.5), (0.5, 1.0), (1.25, 1.75)])
+            },
+        );
+        let got: Vec<_> = result
+            .segments
+            .unwrap()
+            .iter()
+            .map(|s| (s.text.clone(), s.start, s.end))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Alpha beta gamma.".to_string(), 10.0, 11.75),
+                ("Delta epsilon zeta.".to_string(), 12.25, 20.0)
+            ]
+        );
+        // Words only when every unit was measured.
+        assert!(result.words.unwrap().is_empty());
+    }
+
+    #[test]
     fn decode_segments_offsets_engine_timings_into_original_timeline() {
         let result = ensure_timed_result(
             Transcription {
@@ -1315,6 +1603,8 @@ mod tests {
             },
             SR,
             SR * 3,
+            &[],
+            |_, _| None,
         );
 
         assert_eq!(result.segments.unwrap()[0].start, 1.25);
@@ -1330,6 +1620,8 @@ mod tests {
             },
             SR * 2,
             SR * 5,
+            &[],
+            |_, _| None,
         );
         let segments = result.segments.unwrap();
 

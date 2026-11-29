@@ -52,12 +52,17 @@ barrel; fix it by importing from the defining module.
 
 ## IPC & events conventions
 
-- **All frontend → backend calls use generated bindings.** Import `{ commands }`
-  from `@/bindings` (tauri-specta) and call `commands.theCommand(...)`.
-  The legacy string-channel funnel (`ipc-channels.ts`, `COMMAND_INVOKERS`,
-  `native-bridge-adapter.ts`) is gone; `src/shared/api/native-boundary.test.ts` fails if it comes
-  back. `native-events.ts` holds event names only; `native-boundary.ts` owns listen/invoke. Its
-  `window.nativeBridge` branches are test-only (the bun suite still models the old funnel).
+- **All frontend → backend calls use generated bindings, through `shared/api`.** Only
+  `src/shared/api/**` may import the value `{ commands }` from `@/bindings` (tauri-specta);
+  features, widgets, views and entities call the thin wrappers re-exported by
+  `@/shared/api/ipc-client` (add one to `src/shared/api/ipc/*.ts`, e.g. `ipc/app.ts`, when a
+  command has none). `import type` from `@/bindings` is fine anywhere. Wrappers unwrap a `Result`
+  with the ONE `unwrapResult` in `native-boundary.ts` — data on `ok`, otherwise the backend's
+  error value (usually a string) is thrown — so call sites use `try/catch` / `.catch`, never
+  `result.status`. `src/shared/api/native-boundary.test.ts` fails on a `commands` import outside
+  `shared/api`, and if the retired string-channel funnel (`ipc-channels.ts`, `COMMAND_INVOKERS`,
+  `native-bridge-adapter.ts`) comes back. `native-events.ts` holds event names only;
+  `native-boundary.ts` owns listen/invoke.
 - **A new Rust command needs only 2 edits:** (a) the `#[tauri::command] #[specta::specta]`
   fn, and (b) its entry in `collect_commands![]` (`commands_registry.rs`). A
   completeness guard test enforces (b); regenerate `bindings.ts` via the
@@ -71,16 +76,21 @@ barrel; fix it by importing from the defining module.
   `wakeword_model_status` over `get_wakeword_status`). The generated binding is the
   command's camelCase (`stt_list_models` → `commands.sttListModels`); a rename means
   editing the fn + registry + `bindings.ts` (hand-edit or regenerate) together.
-- **Event names are `namespace:kebab`, defined once as Rust consts.** Every
-  renderer-facing event name lives in the `names` module in
-  `src-tauri/src/winstt/commands/events.rs` (e.g. `WAKEWORD_DETECTED =
-  "wakeword:detected"`). Emit with `app.emit(names::THE_EVENT, payload)` and listen
-  on the SAME string via `NATIVE_EVENTS` in `src/shared/api/native-events.ts` —
-  never duplicate the literal. The `emit-coverage` test
-  (`src/shared/api/emit-coverage.test.ts`) fails if a renderer-side event has no
-  backend emitter, or a canonical backend event has no listener (the prefix-drift
-  bug class); add an allowlist entry with a reason for a deliberately
-  dead/internal edge.
+- **Event names are `namespace:kebab`, defined once as Rust consts.** Every event name lives in
+  the leaf module `src-tauri/src/winstt/event_names.rs` as `pub const NAME: &str = "ns:kebab"`,
+  with NAME = the value upper-snaked (`WAKEWORD_DETECTED = "wakeword:detected"`). Rust code does
+  `use crate::winstt::event_names;` and `app.emit(event_names::WAKEWORD_DETECTED, payload)` —
+  never a string literal, never a local alias const. Each event has ONE emitter helper when its
+  payload is non-trivial (e.g. `emit_tts_chunk`, `LlmManager::emit_pull_progress`). The renderer
+  listens via `NATIVE_EVENTS` in `src/shared/api/native-events.ts`, whose keys equal the Rust
+  const names. There is no `collect_events!` / typed-event export; the consts plus the
+  `emit-coverage` test (`src/shared/api/emit-coverage.test.ts`) are the contract. It fails if a
+  const is misnamed or unreferenced, a Rust file spells an event literal outside `event_names.rs`,
+  a `NATIVE_EVENTS` entry has no matching const, a const has no renderer channel (allowlist it
+  with a reason if it is Rust-internal / deliberately unconsumed), or renderer code listens on a
+  raw literal.
+- **Layering.** Domain modules (`winstt/{managers,stt,tts,llm,context}`) must not import
+  `crate::winstt::commands`; put shared logic in the domain module and let the command call it.
 
 ## Spending context
 

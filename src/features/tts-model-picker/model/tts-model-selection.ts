@@ -1,17 +1,16 @@
 import { DEFAULT_SETTINGS } from "@/entities/setting";
 import type { TtsModelInfo } from "@/entities/tts-catalog";
 import {
+	clampTtsSpeed,
 	SUPERTONIC_TTS_MODEL_ID,
-	ttsSpeedRange,
 } from "@/shared/config/tts-speed";
 
 // Supertonic ships a fixed style-voice set and its own speech-language axis, so
 // switching TO it must seed a valid voice/lang (and clamp the speed into its
 // narrower range) rather than carry over the previous model's voice. Mirrors the
-// `clampSupertonicSpeed` / defaults in `tts-settings/lib/voice-groups`.
+// defaults in `tts-settings/lib/voice-groups`.
 const SUPERTONIC_DEFAULT_VOICE = "M3";
 const SUPERTONIC_DEFAULT_LANG = "en";
-const SUPERTONIC_SPEED_RANGE = ttsSpeedRange(SUPERTONIC_TTS_MODEL_ID);
 
 /** Canonical first usable voice for each local engine. Keep this aligned with
  * the backend voice catalogs: it is used both when switching models and by the
@@ -64,16 +63,6 @@ export function defaultVoiceForTtsModel(
 	}
 }
 
-function clampSupertonicSpeed(speed: number): number {
-	if (!Number.isFinite(speed)) {
-		return DEFAULT_SETTINGS.tts.speed;
-	}
-	return Math.min(
-		SUPERTONIC_SPEED_RANGE.max,
-		Math.max(SUPERTONIC_SPEED_RANGE.min, speed),
-	);
-}
-
 export interface TtsModelSelectionPatch {
 	model: string;
 	voice?: string;
@@ -115,7 +104,7 @@ export function resolveTtsModelSelectionPatch(
 			model: nextModel,
 			...voicePatch,
 			lang: SUPERTONIC_DEFAULT_LANG,
-			speed: clampSupertonicSpeed(currentSpeed),
+			speed: clampTtsSpeed(SUPERTONIC_TTS_MODEL_ID, currentSpeed),
 			...quantPatch,
 		};
 	}

@@ -12,8 +12,8 @@ import {
 	type Updater,
 	useReactTable,
 } from "@tanstack/react-table";
-import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import * as React from "react";
+import { useTranslations } from "use-intl";
 import { toast } from "@/shared/ui/data-grid/primitives/toast";
 import { useDirection } from "@/shared/ui/data-grid/primitives/direction";
 
@@ -21,13 +21,15 @@ import { useAsRef } from "@/shared/ui/data-grid/model/use-as-ref";
 import { useIsomorphicLayoutEffect } from "@/shared/ui/data-grid/model/use-isomorphic-layout-effect";
 import { useLazyRef } from "@/shared/ui/data-grid/model/use-lazy-ref";
 import {
+	type RowLayout,
+	useRowLayout,
+} from "@/shared/ui/data-grid/model/use-row-layout";
+import {
+	EMPTY_CELL_VALUE,
 	getCellKey,
-	getEmptyCellValue,
-	getIsFileCellData,
 	getIsInPopover,
 	getRowHeightValue,
 	getScrollDirection,
-	matchSelectOption,
 	parseCellKey,
 	parseTsv,
 	scrollCellIntoView,
@@ -37,7 +39,6 @@ import type {
 	CellUpdate,
 	ContextMenuState,
 	Direction,
-	FileCellData,
 	NavigationDirection,
 	PasteDialogState,
 	RowHeightValue,
@@ -45,7 +46,6 @@ import type {
 } from "@/shared/ui/data-grid/types";
 
 const DEFAULT_ROW_HEIGHT = "short";
-const OVERSCAN = 6;
 const VIEWPORT_OFFSET = 1;
 const HORIZONTAL_PAGE_SIZE = 5;
 const MIN_COLUMN_SIZE = 60;
@@ -59,20 +59,6 @@ const AUTO_SCROLL_MAX_SPEED = 40;
 const AUTO_SCROLL_SELECTION_THROTTLE_MS = 32;
 const DATA_COMMIT_FAILSAFE_MS = 5000;
 const FOCUS_MOUNT_FAILSAFE_MS = 5000;
-
-const DOMAIN_REGEX = /^[\w.-]+\.[a-z]{2,}(\/\S*)?$/i;
-const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}.*)?$/;
-const TRUTHY_BOOLEANS = new Set(["true", "1", "yes", "checked"]);
-const VALID_BOOLEANS = new Set([
-	"true",
-	"false",
-	"1",
-	"0",
-	"yes",
-	"no",
-	"checked",
-	"unchecked",
-]);
 
 function restoreFocus(element: HTMLDivElement | null) {
 	if (element && document.activeElement !== element) {
@@ -149,24 +135,8 @@ interface UseDataGridProps<TData>
 	) => Partial<CellPosition> | Promise<Partial<CellPosition> | null> | null;
 	onRowsAdd?: (count: number) => void | Promise<void>;
 	onRowsDelete?: (rows: TData[], rowIndices: number[]) => void | Promise<void>;
-	onPaste?: (updates: CellUpdate[]) => void | Promise<void>;
-	onFilesUpload?: (params: {
-		files: File[];
-		rowIndex: number;
-		columnId: string;
-	}) => Promise<FileCellData[]>;
-	onFilesDelete?: (params: {
-		fileIds: string[];
-		rowIndex: number;
-		columnId: string;
-	}) => void | Promise<void>;
 	rowHeight?: RowHeightValue;
-	onRowHeightChange?: (rowHeight: RowHeightValue) => void;
-	overscan?: number;
 	dir?: Direction;
-	autoFocus?: boolean | Partial<CellPosition>;
-	enableSingleCellSelection?: boolean;
-	enableColumnSelection?: boolean;
 	enableSearch?: boolean;
 	enablePaste?: boolean;
 	readOnly?: boolean;
@@ -176,16 +146,15 @@ function useDataGrid<TData>({
 	data,
 	columns,
 	rowHeight: rowHeightProp = DEFAULT_ROW_HEIGHT,
-	overscan = OVERSCAN,
 	dir: dirProp,
 	initialState,
 	...props
 }: UseDataGridProps<TData>) {
+	const t = useTranslations("dataGrid");
 	const dir = useDirection(dirProp);
 	const dataGridRef = React.useRef<HTMLDivElement>(null);
 	const tableRef = React.useRef<ReturnType<typeof useReactTable<TData>>>(null);
-	const rowVirtualizerRef =
-		React.useRef<Virtualizer<HTMLDivElement, Element>>(null);
+	const rowVirtualizerRef = React.useRef<RowLayout>(null);
 	const headerRef = React.useRef<HTMLDivElement>(null);
 	const rowMapRef = React.useRef<Map<number, HTMLDivElement>>(
 		React.useState(() => new Map<number, HTMLDivElement>())[0],
@@ -577,31 +546,6 @@ function useDataGrid<TData>({
 		});
 	};
 
-	const selectColumn = (columnId: string) => {
-		const currentTable = tableRef.current;
-		const rows = currentTable?.getRowModel().rows ?? [];
-		const rowCount = rows.length ?? propsRef.current.data.length;
-
-		if (rowCount === 0) {
-			return;
-		}
-
-		const selectedCells = new Set<string>();
-
-		for (let rowIndex = 0; rowIndex < rowCount; rowIndex++) {
-			selectedCells.add(getCellKey(rowIndex, columnId));
-		}
-
-		store.setState("selectionState", {
-			selectedCells,
-			selectionRange: {
-				start: { rowIndex: 0, columnId },
-				end: { rowIndex: rowCount - 1, columnId },
-			},
-			isSelecting: false,
-		});
-	};
-
 	const selectRange = (
 		start: CellPosition,
 		end: CellPosition,
@@ -700,19 +644,7 @@ function useDataGrid<TData>({
 				}
 				const cell = cellMap.get(columnId);
 				if (cell) {
-					const value = cell.getValue();
-					const cellVariant = cell.column.columnDef?.meta?.cell?.variant;
-
-					let serializedValue = "";
-					if (cellVariant === "file" || cellVariant === "multi-select") {
-						serializedValue = value ? JSON.stringify(value) : "";
-					} else if (value instanceof Date) {
-						serializedValue = value.toISOString();
-					} else {
-						serializedValue = String(value ?? "");
-					}
-
-					cellData.set(cellKey, serializedValue);
+					cellData.set(cellKey, String(cell.getValue() ?? ""));
 				}
 			}
 		}
@@ -767,15 +699,9 @@ function useDataGrid<TData>({
 				store.setState("cutCells", new Set());
 			}
 
-			toast.success(
-				`${selectedCellsArray.length} cell${
-					selectedCellsArray.length === 1 ? "" : "s"
-				} copied`,
-			);
+			toast.success(t("cellsCopied", { count: selectedCellsArray.length }));
 		} catch (error) {
-			toast.error(
-				error instanceof Error ? error.message : "Failed to copy to clipboard",
-			);
+			toast.error(error instanceof Error ? error.message : t("copyFailed"));
 		}
 	};
 
@@ -796,15 +722,9 @@ function useDataGrid<TData>({
 
 			store.setState("cutCells", new Set(selectedCellsArray));
 
-			toast.success(
-				`${selectedCellsArray.length} cell${
-					selectedCellsArray.length === 1 ? "" : "s"
-				} cut`,
-			);
+			toast.success(t("cellsCut", { count: selectedCellsArray.length }));
 		} catch (error) {
-			toast.error(
-				error instanceof Error ? error.message : "Failed to cut to clipboard",
-			);
+			toast.error(error instanceof Error ? error.message : t("cutFailed"));
 		}
 	};
 
@@ -936,7 +856,6 @@ function useDataGrid<TData>({
 			}
 
 			const updates: CellUpdate[] = [];
-			const tableColumns = currentTable?.getAllColumns() ?? [];
 			let cellsUpdated = 0;
 			let endRowIndex = startRowIndex;
 			let endColIndex = startColIndex;
@@ -944,10 +863,6 @@ function useDataGrid<TData>({
 			const updatedTable = tableRef.current;
 			const updatedRows = updatedTable?.getPrePaginationRowModel().rows;
 			const currentRowCount = updatedRows?.length ?? 0;
-
-			let cellsSkipped = 0;
-
-			const columnMap = new Map(tableColumns.map((c) => [c.id, c]));
 
 			for (
 				let pasteRowIdx = 0;
@@ -979,191 +894,8 @@ function useDataGrid<TData>({
 						continue;
 					}
 
-					const pastedValue = pasteRow[pasteColIdx] ?? "";
-					const column = columnMap.get(targetColumnId);
-					const cellOpts = column?.columnDef?.meta?.cell;
-					const cellVariant = cellOpts?.variant;
-
-					let processedValue: unknown = pastedValue;
-					let shouldSkip = false;
-
-					switch (cellVariant) {
-						case "number": {
-							if (pastedValue) {
-								const num = Number.parseFloat(pastedValue);
-								if (Number.isNaN(num)) {
-									shouldSkip = true;
-								} else {
-									processedValue = num;
-								}
-							} else {
-								processedValue = null;
-							}
-							break;
-						}
-
-						case "checkbox": {
-							if (pastedValue) {
-								const lower = pastedValue.toLowerCase();
-								if (VALID_BOOLEANS.has(lower)) {
-									processedValue = TRUTHY_BOOLEANS.has(lower);
-								} else {
-									shouldSkip = true;
-								}
-							} else {
-								processedValue = false;
-							}
-							break;
-						}
-
-						case "date": {
-							if (pastedValue) {
-								const date = new Date(pastedValue);
-								if (Number.isNaN(date.getTime())) {
-									shouldSkip = true;
-								} else {
-									processedValue = date;
-								}
-							} else {
-								processedValue = null;
-							}
-							break;
-						}
-
-						case "select": {
-							const options = cellOpts?.options ?? [];
-							if (pastedValue) {
-								const matched = matchSelectOption(pastedValue, options);
-								if (matched) {
-									processedValue = matched;
-								} else {
-									shouldSkip = true;
-								}
-							} else {
-								processedValue = null;
-							}
-							break;
-						}
-
-						case "multi-select": {
-							const options = cellOpts?.options ?? [];
-							let values: string[] = [];
-							try {
-								const parsed = JSON.parse(pastedValue);
-								if (Array.isArray(parsed)) {
-									values = parsed.filter(
-										(v): v is string => typeof v === "string",
-									);
-								}
-							} catch {
-								values = pastedValue
-									? pastedValue.split(",").map((v) => v.trim())
-									: [];
-							}
-
-							const validated = values.flatMap((v) => {
-								const matched = matchSelectOption(v, options);
-								return matched ? [matched] : [];
-							});
-
-							if (values.length > 0 && validated.length === 0) {
-								shouldSkip = true;
-							} else {
-								processedValue = validated;
-							}
-							break;
-						}
-
-						case "file": {
-							if (pastedValue) {
-								try {
-									const parsed = JSON.parse(pastedValue);
-									if (Array.isArray(parsed)) {
-										const validFiles = parsed.filter(getIsFileCellData);
-										if (parsed.length > 0 && validFiles.length === 0) {
-											shouldSkip = true;
-										} else {
-											processedValue = validFiles;
-										}
-									} else {
-										shouldSkip = true;
-									}
-								} catch {
-									shouldSkip = true;
-								}
-							} else {
-								processedValue = [];
-							}
-							break;
-						}
-
-						case "url": {
-							if (pastedValue) {
-								const firstChar = pastedValue[0];
-								if (firstChar === "[" || firstChar === "{") {
-									shouldSkip = true;
-								} else if (URL.canParse(pastedValue)) {
-									processedValue = pastedValue;
-								} else if (DOMAIN_REGEX.test(pastedValue)) {
-									processedValue = pastedValue;
-								} else {
-									shouldSkip = true;
-								}
-							} else {
-								processedValue = "";
-							}
-							break;
-						}
-
-						default: {
-							if (!pastedValue) {
-								processedValue = "";
-								break;
-							}
-
-							if (ISO_DATE_REGEX.test(pastedValue)) {
-								const date = new Date(pastedValue);
-								if (!Number.isNaN(date.getTime())) {
-									processedValue = date.toLocaleDateString();
-									break;
-								}
-							}
-
-							const firstChar = pastedValue[0];
-							if (
-								firstChar === "[" ||
-								firstChar === "{" ||
-								firstChar === "t" ||
-								firstChar === "f"
-							) {
-								try {
-									const parsed = JSON.parse(pastedValue);
-
-									if (Array.isArray(parsed)) {
-										if (parsed.length > 0 && parsed.every(getIsFileCellData)) {
-											processedValue = parsed.map((f) => f.name).join(", ");
-										} else if (parsed.every((v) => typeof v === "string")) {
-											processedValue = (parsed as string[]).join(", ");
-										}
-									} else if (typeof parsed === "boolean") {
-										processedValue = parsed ? "Checked" : "Unchecked";
-									}
-								} catch {
-									const lower = pastedValue.toLowerCase();
-									if (lower === "true" || lower === "false") {
-										processedValue = lower === "true" ? "Checked" : "Unchecked";
-									}
-								}
-							}
-						}
-					}
-
-					if (shouldSkip) {
-						cellsSkipped++;
-						endRowIndex = Math.max(endRowIndex, targetRowIndex);
-						endColIndex = Math.max(endColIndex, targetColIndex);
-						continue;
-					}
+					// Every kept cell variant is text: the pasted string is the value.
+					const processedValue = pasteRow[pasteColIdx] ?? "";
 
 					updates.push({
 						rowIndex: targetRowIndex,
@@ -1178,24 +910,15 @@ function useDataGrid<TData>({
 			}
 
 			if (updates.length > 0) {
-				if (propsRef.current.onPaste) {
-					await propsRef.current.onPaste(updates);
-				}
-
 				const allUpdates = [...updates];
 
 				if (currentState.cutCells.size > 0) {
-					const columnById = new Map(tableColumns.map((c) => [c.id, c]));
-
 					for (const cellKey of currentState.cutCells) {
 						const { rowIndex, columnId } = parseCellKey(cellKey);
-						const column = columnById.get(columnId);
-						const cellVariant = column?.columnDef?.meta?.cell?.variant;
-						const emptyValue = getEmptyCellValue(cellVariant);
 						allUpdates.push({
 							rowIndex: pageStart + rowIndex,
 							columnId,
-							value: emptyValue,
+							value: EMPTY_CELL_VALUE,
 						});
 					}
 
@@ -1204,17 +927,7 @@ function useDataGrid<TData>({
 
 				applyDataUpdates(allUpdates, updatedRows);
 
-				if (cellsSkipped > 0) {
-					toast.success(
-						`${cellsUpdated} cell${
-							cellsUpdated === 1 ? "" : "s"
-						} pasted, ${cellsSkipped} skipped`,
-					);
-				} else {
-					toast.success(
-						`${cellsUpdated} cell${cellsUpdated === 1 ? "" : "s"} pasted`,
-					);
-				}
+				toast.success(t("cellsPasted", { count: cellsUpdated }));
 
 				const endColumnId = navigableColumnIds[endColIndex];
 				if (endColumnId) {
@@ -1238,12 +951,6 @@ function useDataGrid<TData>({
 				}
 
 				restoreFocus(dataGridRef.current);
-			} else if (cellsSkipped > 0) {
-				toast.error(
-					`${cellsSkipped} cell${
-						cellsSkipped === 1 ? "" : "s"
-					} skipped pasting for invalid data`,
-				);
 			}
 
 			if (currentState.pasteDialog.open) {
@@ -1254,11 +961,7 @@ function useDataGrid<TData>({
 				});
 			}
 		} catch (error) {
-			toast.error(
-				error instanceof Error
-					? error.message
-					: "Failed to paste. Please try again.",
-			);
+			toast.error(error instanceof Error ? error.message : t("pasteFailed"));
 		}
 	};
 
@@ -2064,12 +1767,9 @@ function useDataGrid<TData>({
 		event.preventDefault();
 
 		if (!(event.ctrlKey || event.metaKey || event.shiftKey)) {
-			const cellKey = getCellKey(rowIndex, columnId);
 			store.batch(() => {
 				store.setState("selectionState", {
-					selectedCells: propsRef.current.enableSingleCellSelection
-						? new Set([cellKey])
-						: new Set(),
+					selectedCells: new Set(),
 					selectionRange: {
 						start: { rowIndex, columnId },
 						end: { rowIndex, columnId },
@@ -2271,16 +1971,11 @@ function useDataGrid<TData>({
 		const newRowHeight =
 			typeof updater === "function" ? updater(currentState.rowHeight) : updater;
 		store.setState("rowHeight", newRowHeight);
-		propsRef.current.onRowHeightChange?.(newRowHeight);
 	};
 
-	const onColumnClick = (columnId: string) => {
-		if (!propsRef.current.enableColumnSelection) {
-			onSelectionClear();
-			return;
-		}
-
-		selectColumn(columnId);
+	// Column-header clicks only clear the selection (column selection is off).
+	const onColumnClick = (_columnId: string) => {
+		onSelectionClear();
 	};
 
 	const onPasteDialogOpenChange = (open: boolean) => {
@@ -2397,12 +2092,6 @@ function useDataGrid<TData>({
 		onCellsCut,
 		onCellsPaste,
 		onSelectionClear,
-		onFilesUpload: propsRef.current.onFilesUpload
-			? propsRef.current.onFilesUpload
-			: undefined,
-		onFilesDelete: propsRef.current.onFilesDelete
-			? propsRef.current.onFilesDelete
-			: undefined,
 		onContextMenuOpenChange,
 		onPasteDialogOpenChange,
 	}))();
@@ -2482,23 +2171,19 @@ function useDataGrid<TData>({
 		// eslint-disable-next-line react-doctor/exhaustive-deps -- memo deps read nested mutable table state (table.getState().columnPinning) the compiler cannot track; the explicit deps are required and must not be replaced by `table` (recreates every render).
 	}, [isFirefox, table.getState().columnPinning]);
 
-	const rowVirtualizer = useVirtualizer({
+	const {
+		layout: rowVirtualizer,
+		items: virtualItems,
+		totalSize: virtualTotalSize,
+	} = useRowLayout({
 		count: table.getRowModel().rows.length,
 		getScrollElement: () => dataGridRef.current,
-		estimateSize: () => rowHeightValue,
-		overscan,
-		...(isFirefox
-			? {}
-			: {
-					measureElement: (element: Element) =>
-						element.getBoundingClientRect().height,
-				}),
-		scrollPaddingStart:
+		rowHeight: rowHeightValue,
+		getScrollPaddingStart: () =>
 			(headerRef.current?.getBoundingClientRect().bottom ?? 0) -
 			(dataGridRef.current?.getBoundingClientRect().top ?? 0) +
 			VIEWPORT_OFFSET,
-		// Add extra row buffer to absorb virtual position drift after render measurements
-		scrollPaddingEnd:
+		getScrollPaddingEnd: () =>
 			(dataGridRef.current?.getBoundingClientRect().bottom ?? 0) -
 			(footerRef.current?.getBoundingClientRect().top ??
 				dataGridRef.current?.getBoundingClientRect().bottom ??
@@ -2778,16 +2463,9 @@ function useDataGrid<TData>({
 					value: unknown;
 				}> = [];
 
-				const currentTable = tableRef.current;
-				const tableColumns = currentTable?.getAllColumns() ?? [];
-				const columnById = new Map(tableColumns.map((c) => [c.id, c]));
-
 				for (const cellKey of cellsToClear) {
 					const { rowIndex, columnId } = parseCellKey(cellKey);
-					const column = columnById.get(columnId);
-					const cellVariant = column?.columnDef?.meta?.cell?.variant;
-					const emptyValue = getEmptyCellValue(cellVariant);
-					updates.push({ rowIndex, columnId, value: emptyValue });
+					updates.push({ rowIndex, columnId, value: EMPTY_CELL_VALUE });
 				}
 
 				onDataUpdate(updates);
@@ -3287,39 +2965,6 @@ function useDataGrid<TData>({
 		};
 	}, [propsRef, onSearchOpenChangeRef, store, onSelectionClearRef]);
 
-	const focusCellRef = useAsRef(focusCell);
-	const navigableColumnIdsRef = useAsRef(navigableColumnIds);
-	React.useEffect(() => {
-		const currentState = store.getState();
-		const autoFocus = propsRef.current.autoFocus;
-		const currentNavigableColumnIds = navigableColumnIdsRef.current;
-
-		if (
-			autoFocus &&
-			data.length > 0 &&
-			columns.length > 0 &&
-			!currentState.focusedCell &&
-			currentNavigableColumnIds.length > 0
-		) {
-			const rafId = requestAnimationFrame(() => {
-				if (typeof autoFocus === "object") {
-					const { rowIndex, columnId } = autoFocus;
-					if (columnId) {
-						focusCellRef.current(rowIndex ?? 0, columnId);
-					}
-					return;
-				}
-
-				const firstColumnId = currentNavigableColumnIds[0];
-				if (firstColumnId) {
-					focusCellRef.current(0, firstColumnId);
-				}
-			});
-			return () => cancelAnimationFrame(rafId);
-		}
-		return undefined;
-	}, [store, propsRef, data, columns, navigableColumnIdsRef, focusCellRef]);
-
 	// Restore focus to container when virtualized cells are unmounted
 	React.useEffect(() => {
 		const container = dataGridRef.current;
@@ -3740,29 +3385,6 @@ function useDataGrid<TData>({
 		};
 	}, [store, dragDepsRef]);
 
-	useIsomorphicLayoutEffect(() => {
-		const rafId = requestAnimationFrame(() => {
-			rowVirtualizer.measure();
-		});
-		return () => cancelAnimationFrame(rafId);
-	}, [
-		rowHeight,
-		table.getState().columnFilters,
-		table.getState().columnOrder,
-		table.getState().columnPinning,
-		table.getState().columnSizing,
-		table.getState().columnVisibility,
-		table.getState().expanded,
-		table.getState().globalFilter,
-		table.getState().grouping,
-		table.getState().rowSelection,
-		table.getState().sorting,
-	]);
-
-	const virtualTotalSize = rowVirtualizer.getTotalSize();
-	const virtualItems = rowVirtualizer.getVirtualItems();
-	const measureElement = rowVirtualizer.measureElement;
-
 	return {
 		dataGridRef,
 		headerRef,
@@ -3773,7 +3395,6 @@ function useDataGrid<TData>({
 		tableMeta,
 		virtualTotalSize,
 		virtualItems,
-		measureElement,
 		columns,
 		columnSizeVars,
 		searchState,

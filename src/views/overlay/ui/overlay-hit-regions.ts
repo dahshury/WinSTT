@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { commands, type SttRecordingSnapshot } from "@/bindings";
+import type { SttRecordingSnapshot } from "@/bindings";
+import { sttRecordingSnapshot } from "@/shared/api/ipc/app";
 import { useTranscriptionStore } from "@/entities/transcription";
 import { useVisualizerStore } from "@/features/audio-visualizer";
 import { useLlmProcessingStore } from "@/features/llm-processing";
@@ -92,7 +93,7 @@ async function reconcileOverlayRecordingState(
 		return;
 	}
 	try {
-		const snapshot = await commands.sttRecordingSnapshot();
+		const snapshot = await sttRecordingSnapshot();
 		// Some browser/test bridge shims acknowledge unknown commands with
 		// `undefined`; a real generated Tauri invocation always returns the DTO.
 		if (snapshot && observedEpoch === overlayLifecycleEpoch) {

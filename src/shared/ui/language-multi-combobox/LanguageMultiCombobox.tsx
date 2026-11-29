@@ -18,6 +18,7 @@ import {
 } from "@/shared/ui/select";
 import { Tooltip } from "@/shared/ui/tooltip";
 import "@/shared/ui/searchable-select/searchable-select.css";
+import { useTranslations } from "use-intl";
 
 const COLLAPSED_SELECTION_THRESHOLD = 3;
 
@@ -111,6 +112,7 @@ export function MultiCombobox<T extends string>({
 	removeLabel,
 	value,
 }: MultiComboboxProps<T>) {
+	const tCommon = useTranslations("common");
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
 	const selected = new Set(value);
@@ -172,7 +174,7 @@ export function MultiCombobox<T extends string>({
 				placeholder={placeholder}
 			/>
 			<Combobox.Trigger
-				aria-label="Open popup"
+				aria-label={tCommon("openPopup")}
 				className={cn(
 					"absolute top-1/2 right-1.5 flex size-5 shrink-0 -translate-y-1/2 items-center justify-center rounded-xs border-none bg-transparent p-0 text-foreground-dim",
 					disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer",

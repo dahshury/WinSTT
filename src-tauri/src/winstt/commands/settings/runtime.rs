@@ -1,28 +1,17 @@
 // On-save runtime side-effects (model reload/warm, tts/llm warm, history retention,
-// audio device/release, autostart) + warm/reload async helpers + enabled_ollama_models
-// + timeout mapping.
+// audio device/release, autostart) + warm/reload async helpers + timeout mapping.
 
+use crate::winstt::event_names;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
 
-use crate::winstt::settings_schema::{
-    LlmProvider, ModelUnloadTimeout as WinsttModelUnloadTimeout, RecordingMode, TtsSource,
-    WinsttSettings,
+use crate::winstt::managers::ollama_manager::{
+    enabled_ollama_models, ollama_models_for_enabled_features,
 };
-
-pub(crate) fn core_timeout_from_winstt(
-    timeout: WinsttModelUnloadTimeout,
-) -> crate::settings::ModelUnloadTimeout {
-    match timeout {
-        WinsttModelUnloadTimeout::Immediately => crate::settings::ModelUnloadTimeout::Immediately,
-        WinsttModelUnloadTimeout::Never => crate::settings::ModelUnloadTimeout::Never,
-        WinsttModelUnloadTimeout::Min2 => crate::settings::ModelUnloadTimeout::Min2,
-        WinsttModelUnloadTimeout::Min5 => crate::settings::ModelUnloadTimeout::Min5,
-        WinsttModelUnloadTimeout::Min10 => crate::settings::ModelUnloadTimeout::Min10,
-        WinsttModelUnloadTimeout::Min15 => crate::settings::ModelUnloadTimeout::Min15,
-        WinsttModelUnloadTimeout::Hour1 => crate::settings::ModelUnloadTimeout::Hour1,
-    }
-}
+use crate::winstt::settings_schema::{
+    ModelUnloadTimeout as WinsttModelUnloadTimeout, RecordingMode, TtsSource, WinsttSettings,
+};
+use crate::winstt::settings_store::core_timeout_from_winstt;
 
 pub(crate) fn should_keep_stt_model_warm(timeout: WinsttModelUnloadTimeout) -> bool {
     timeout != WinsttModelUnloadTimeout::Immediately
@@ -273,12 +262,12 @@ fn unload_local_tts_async(app: &AppHandle) {
             return;
         }
         let _ = app.emit(
-            "tts:unload-status",
+            event_names::TTS_UNLOAD_STATUS,
             serde_json::json!({ "inProgress": true }),
         );
         mgr.unload_active_local_model_for_cleanup("tts disabled");
         let _ = app.emit(
-            "tts:unload-status",
+            event_names::TTS_UNLOAD_STATUS,
             serde_json::json!({ "inProgress": false }),
         );
         // Self-heal: a re-enable that landed between the re-check above and the
@@ -547,46 +536,6 @@ pub(super) fn apply_autostart_setting(
         return;
     }
     crate::autostart::sync_launch_at_login(app, next.general.auto_start, "[settings]");
-}
-
-/// Ollama models backing an ENABLED post-processing feature (dictation/transforms,
-/// Ollama provider, non-empty model), deduped. Unlike [`enabled_ollama_models`]
-/// this IGNORES the unload-timeout: it answers "which models is a live feature
-/// using right now", which the VRAM-eviction diff in [`apply_llm_runtime_settings`]
-/// needs even under the "never unload" policy (the timeout governs an enabled
-/// model's idle lifetime, not whether a disabled feature frees its model).
-pub(crate) fn ollama_models_for_enabled_features(settings: &WinsttSettings) -> Vec<String> {
-    fn push_feature(out: &mut Vec<String>, enabled: bool, provider: LlmProvider, model: &str) {
-        let model = model.trim();
-        if !enabled || provider != LlmProvider::Ollama || model.is_empty() {
-            return;
-        }
-        if !out.iter().any(|existing| existing == model) {
-            out.push(model.to_string());
-        }
-    }
-
-    let mut out = Vec::new();
-    push_feature(
-        &mut out,
-        settings.llm.dictation.enabled,
-        settings.llm.dictation.base.provider,
-        &settings.llm.dictation.base.model,
-    );
-    push_feature(
-        &mut out,
-        settings.llm.transforms.enabled,
-        settings.llm.transforms.base.provider,
-        &settings.llm.transforms.base.model,
-    );
-    out
-}
-
-pub(crate) fn enabled_ollama_models(settings: &WinsttSettings) -> Vec<String> {
-    if !should_keep_stt_model_warm(settings.global.model_unload_timeout) {
-        return Vec::new();
-    }
-    ollama_models_for_enabled_features(settings)
 }
 
 fn llm_warm_inputs_changed(previous: &WinsttSettings, next: &WinsttSettings) -> bool {

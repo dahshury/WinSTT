@@ -41,7 +41,7 @@ export function DataGridColumnsPanel<TData>({
 	return (
 		<div className="p-1 pt-0" dir={dir}>
 			<Command>
-				<CommandInput data-nav-initial-focus placeholder="Search columns..." />
+				<CommandInput data-nav-initial-focus placeholder={t("searchColumns")} />
 				<CommandList>
 					<CommandEmpty>{t("noColumnsFound")}</CommandEmpty>
 					<CommandGroup>

@@ -326,8 +326,8 @@ pub fn recover_stt_selection_at_startup(app: &AppHandle) -> SttSelectionRecovery
                 persist_selection(app, DEFAULT_STT_MODEL_ID, "auto");
             }
             // Hold the app model-free and route startup into the wizard instead of the main window.
-            crate::winstt::commands::onboarding::set_model_setup_required(true);
-            crate::winstt::commands::onboarding::set_onboarding_active(true);
+            crate::winstt::onboarding_state::set_model_setup_required(true);
+            crate::winstt::onboarding_state::set_onboarding_active(true);
             crate::winstt::observability::IssueBuilder::new(
                 "stt",
                 "model_setup_required",
@@ -384,7 +384,7 @@ fn persist_selection(app: &AppHandle, model_id: &str, quantization: &str) {
             if let Ok(snapshot) = serde_json::to_value(&settings) {
                 use tauri::Emitter;
                 let _ = app.emit(
-                    crate::winstt::commands::settings::SETTINGS_CHANGED_EVENT,
+                    crate::winstt::event_names::SETTINGS_CHANGED,
                     serde_json::json!({ "settings": snapshot }),
                 );
             }

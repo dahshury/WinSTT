@@ -19,11 +19,11 @@ use serde::{Serialize, de::DeserializeOwned};
 use tauri::AppHandle;
 use tauri_plugin_store::{Store, StoreExt};
 
-use crate::winstt::commands::secret_storage::{try_decrypt_secret, try_encrypt_secret};
+use crate::winstt::secret_storage::{try_decrypt_secret, try_encrypt_secret};
 use crate::winstt::settings_schema::{
     AudioSettings, DictionaryEntry, GeneralSettings, GlobalSettings, HotkeySettings,
-    IntegrationsSettings, LlmSettings, ModelSettings, QualitySettings, RecordingMode, SnippetEntry,
-    TtsSettings, WinsttSettings,
+    IntegrationsSettings, LiveTranscriptionDisplay, LlmSettings, ModelSettings, ModelUnloadTimeout,
+    QualitySettings, RecordingMode, SnippetEntry, TtsSettings, WinsttSettings,
 };
 use crate::winstt::sync_ext::MutexExt;
 
@@ -723,7 +723,7 @@ pub(crate) fn try_seal_secrets(settings: &mut WinsttSettings) -> Result<(), Stri
 }
 
 fn seal_unless_sealed(value: &str) -> Result<String, String> {
-    if crate::winstt::commands::secret_storage::is_encrypted(value) {
+    if crate::winstt::secret_storage::is_encrypted(value) {
         return Ok(value.to_string());
     }
     try_encrypt_secret(value)
@@ -761,7 +761,7 @@ fn mask_secret_for_renderer(value: &mut String) {
     // read path is tolerant of secrets it could not open — see
     // `open_secrets_tolerant`). Its last 4 chars are not the key's last 4, so
     // emit the bare sentinel rather than a hint the UI would render as truth.
-    let hint = if crate::winstt::commands::secret_storage::is_encrypted(value) {
+    let hint = if crate::winstt::secret_storage::is_encrypted(value) {
         None
     } else {
         secret_last4_hint(value)
@@ -984,11 +984,66 @@ pub fn seed_defaults(app: &AppHandle) {
     });
 }
 
+/// `isRealtimeEnabled({ showRecordingOverlay, liveTranscriptionDisplay, wordByWordPasting })`
+/// ported from shared/lib/realtime-enabled.ts. The pill path ("in-pill"/"both") gates on
+/// the overlay being shown; in-app/both always render. Word-by-word paste also needs the
+/// realtime worker even when the visual preview is off.
+///
+/// Focus-AGNOSTIC capability gate: does ANY realtime surface exist for these settings? Used
+/// by config-time callers (restart-key diffing, tests). The realtime worker uses
+/// [`effective_realtime_with_focus`] instead, which additionally skips the model when the
+/// only surface is the in-app panel and no WinSTT window is focused to show it.
+pub fn effective_realtime(settings: &WinsttSettings) -> bool {
+    // `app_focused = true` ⇒ the in-app panel counts as a renderable surface, preserving the
+    // original focus-agnostic semantics for capability checks.
+    effective_realtime_with_focus(settings, true)
+}
+
+/// Focus-AWARE realtime gate used by the recording worker. The in-app live-transcription
+/// panel renders INSIDE the main WinSTT window, so it's only visible when one of our windows
+/// holds OS focus; when unfocused, running the realtime model purely to feed that invisible
+/// panel is wasted work. The pill overlay is a SEPARATE always-on-top window that stays
+/// visible regardless of focus, and word-by-word pasting types the text (no visible surface
+/// needed) — both keep running while unfocused.
+///   - none:    never (no surface renders).
+///   - in-app:  only when a WinSTT window is focused (the panel is otherwise invisible).
+///   - in-pill: only when the overlay is shown (focus-agnostic — the pill floats on top).
+///   - both:    overlay shown (pill visible) OR a window focused (in-app visible).
+pub fn effective_realtime_with_focus(settings: &WinsttSettings, app_focused: bool) -> bool {
+    if word_by_word_pasting_effective(settings) {
+        return true;
+    }
+
+    let overlay = settings.general.show_recording_overlay;
+    match settings.general.live_transcription_display {
+        LiveTranscriptionDisplay::None => false,
+        LiveTranscriptionDisplay::InApp => app_focused,
+        LiveTranscriptionDisplay::InPill => overlay,
+        LiveTranscriptionDisplay::Both => overlay || app_focused,
+    }
+}
+
+/// Map the persisted WinSTT unload-timeout onto the backend core enum the model
+/// managers consume.
+pub(crate) fn core_timeout_from_winstt(
+    timeout: ModelUnloadTimeout,
+) -> crate::settings::ModelUnloadTimeout {
+    match timeout {
+        ModelUnloadTimeout::Immediately => crate::settings::ModelUnloadTimeout::Immediately,
+        ModelUnloadTimeout::Never => crate::settings::ModelUnloadTimeout::Never,
+        ModelUnloadTimeout::Min2 => crate::settings::ModelUnloadTimeout::Min2,
+        ModelUnloadTimeout::Min5 => crate::settings::ModelUnloadTimeout::Min5,
+        ModelUnloadTimeout::Min10 => crate::settings::ModelUnloadTimeout::Min10,
+        ModelUnloadTimeout::Min15 => crate::settings::ModelUnloadTimeout::Min15,
+        ModelUnloadTimeout::Hour1 => crate::settings::ModelUnloadTimeout::Hour1,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[cfg(target_os = "windows")]
-    use crate::winstt::commands::secret_storage::is_encrypted;
+    use crate::winstt::secret_storage::is_encrypted;
 
     #[test]
     fn parse_settings_value_defaults_missing_fields() {

@@ -322,7 +322,6 @@ export default defineConfig(({ command }) => {
 				"tailwind-merge",
 				"clsx",
 				"class-variance-authority",
-				"double-metaphone",
 				"@hugeicons/react",
 				"@base-ui/react",
 				"@base-ui/react/*",

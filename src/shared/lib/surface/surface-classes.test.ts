@@ -10,7 +10,6 @@ import {
 	surfaceDraggingShadow,
 	surfaceHighlightedBg,
 	surfaceHoverBg,
-	surfacePopupOpenBg,
 	surfaceSelectedBg,
 	surfaceShadow,
 } from "./surface-classes";
@@ -48,11 +47,6 @@ const ACCESSORS: ReadonlyArray<{
 		name: "surfaceSelectedBg",
 		fn: surfaceSelectedBg,
 		cls: (n) => `data-[selected]:bg-surface-${n}`,
-	},
-	{
-		name: "surfacePopupOpenBg",
-		fn: surfacePopupOpenBg,
-		cls: (n) => `data-[popup-open]:bg-surface-${n}`,
 	},
 	{
 		name: "surfaceDraggingBg",

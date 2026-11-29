@@ -15,6 +15,7 @@ import {
 import { useOpenRouterTtsCatalogStore } from "@/entities/openrouter-catalog";
 import { CloudTtsControls } from "./CloudTtsControls";
 import { OpenRouterTtsControls } from "./OpenRouterTtsControls";
+import { useTranslations } from "use-intl";
 
 // Independent UI/favorites namespace so the cloud-TTS picker's filter/sort and
 // starred models stay separate from the LLM and cloud-STT OpenRouter pickers.
@@ -69,6 +70,7 @@ export function UnifiedCloudTtsControls({
 	previewVoiceId,
 	t,
 }: UnifiedCloudTtsControlsProps) {
+	const tTts = useTranslations("tts");
 	const cloud = useSettingsStore((s) => s.settings.tts.cloud);
 	const update = useSettingsStore((s) => s.updateTtsSettings);
 	const openrouterModels = useOpenRouterTtsCatalogStore((s) => s.models);
@@ -177,10 +179,7 @@ export function UnifiedCloudTtsControls({
 
 	return (
 		<>
-			<SettingField
-				label={t("model")}
-				tooltip="Cloud voice model — searchable and filterable, the same picker the post-processing tab uses. Pick an ElevenLabs or OpenRouter model; the voice options below follow your choice."
-			>
+			<SettingField label={t("model")} tooltip={tTts("cloudModelTooltip")}>
 				<OpenRouterModelSelector
 					favoriteModelsStorageKey={CLOUD_TTS_FAVORITE_MODELS_STORAGE_KEY}
 					favoriteProvidersStorageKey={CLOUD_TTS_FAVORITE_PROVIDERS_STORAGE_KEY}

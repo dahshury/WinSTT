@@ -5,9 +5,9 @@ import {
 } from "@hugeicons/core-free-icons";
 import { type ReactNode, useReducer } from "react";
 import { useTranslations } from "use-intl";
-import { commands } from "@/bindings";
 import { SettingSection, useSettingsStore } from "@/entities/setting";
 import {
+	appQuit,
 	removeApplicationData,
 	removeDownloadedModels,
 } from "@/shared/api/ipc-client";
@@ -154,7 +154,7 @@ export function ResetSection(): ReactNode {
 			// removal failed while their data is destroyed on their next normal
 			// close. Per-model Ollama failures are recorded backend-side as an
 			// operational issue instead.
-			await commands.quitApp();
+			await appQuit();
 		} catch (err) {
 			dispatch({
 				type: "cleanupErrorChanged",

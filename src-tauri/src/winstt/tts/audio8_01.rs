@@ -436,30 +436,6 @@ fn npy_shape(header: &str) -> Option<Vec<usize>> {
 
 // ── prompt builder (upstream `prompt.py`) ───────────────────────────────────────
 
-/// Upstream `_CJK_RANGES`. Used only to decide whether a line break BETWEEN two CJK
-/// characters is a real separator (it is not — CJK does not space its words, so a wrapped
-/// line must be rejoined with nothing rather than with a space).
-const CJK_RANGES: &[(char, char)] = &[
-    ('\u{1100}', '\u{11ff}'),
-    ('\u{2e80}', '\u{2fdf}'),
-    ('\u{3000}', '\u{303f}'),
-    ('\u{3040}', '\u{30ff}'),
-    ('\u{3100}', '\u{31ff}'),
-    ('\u{3400}', '\u{4dbf}'),
-    ('\u{4e00}', '\u{9fff}'),
-    ('\u{a960}', '\u{a97f}'),
-    ('\u{ac00}', '\u{d7a3}'),
-    ('\u{d7b0}', '\u{d7ff}'),
-    ('\u{f900}', '\u{faff}'),
-    ('\u{fe30}', '\u{fe4f}'),
-    ('\u{ff01}', '\u{ff9f}'),
-    ('\u{20000}', '\u{2fa1f}'),
-];
-
-fn is_cjk(ch: char) -> bool {
-    CJK_RANGES.iter().any(|&(lo, hi)| ch >= lo && ch <= hi)
-}
-
 /// Python's `str.isspace()`, which — unlike Rust's `char::is_whitespace` — also counts the
 /// four ASCII information separators.
 fn py_is_space(ch: char) -> bool {
@@ -537,8 +513,11 @@ fn clean_text(text: &str) -> String {
         }
         let joins_cjk = kept[start..index].iter().copied().any(is_line_break)
             && start > 0
-            && is_cjk(kept[start - 1])
-            && kept.get(index).copied().is_some_and(is_cjk);
+            && crate::helpers::text::is_audio8_cjk_char(kept[start - 1])
+            && kept
+                .get(index)
+                .copied()
+                .is_some_and(crate::helpers::text::is_audio8_cjk_char);
         if !joins_cjk {
             out.push(' ');
         }

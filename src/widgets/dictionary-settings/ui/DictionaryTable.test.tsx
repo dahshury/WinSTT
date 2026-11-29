@@ -6,7 +6,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import type { DictionaryEntry } from "@/shared/config/settings-schema";
 import { DictionaryTable } from "./DictionaryTable";
 

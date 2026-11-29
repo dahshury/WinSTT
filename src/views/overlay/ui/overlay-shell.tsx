@@ -1,8 +1,10 @@
 import { Button as BaseButton } from "@base-ui/react/button";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
-import { commands } from "@/bindings";
-import { sttAbortOperation } from "@/shared/api/ipc-client";
+import {
+	sttAbortOperation,
+	sttSkipPostProcessing,
+} from "@/shared/api/ipc-client";
 import { CHIP_SHADOW, GLASS_SURFACE } from "./overlay-shell.shared";
 
 function cancelTranscription(): void {
@@ -10,9 +12,10 @@ function cancelTranscription(): void {
 }
 
 function CancelButton({ size = 16 }: { size?: number }) {
+	const tHotkey = useTranslations("hotkey");
 	return (
 		<BaseButton
-			aria-label="Cancel transcription"
+			aria-label={tHotkey("shortcutCancel")}
 			className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-full text-overlay-foreground/70 transition-colors hover:text-overlay-foreground focus:outline-none focus-visible:ring-1 focus-visible:ring-overlay-foreground/40 ${GLASS_SURFACE} ${CHIP_SHADOW}`}
 			onClick={cancelTranscription}
 			style={{ width: size, height: size, boxSizing: "border-box" }}
@@ -52,7 +55,7 @@ function SkipPostProcessingButton() {
 			return;
 		}
 		setRequested(true);
-		void commands.sttSkipPostProcessing(true).then(
+		void sttSkipPostProcessing(true).then(
 			(accepted) => {
 				if (!accepted) {
 					setRequested(false);
@@ -64,11 +67,13 @@ function SkipPostProcessingButton() {
 
 	return (
 		<BaseButton
+			// eslint-disable-next-line i18next/no-literal-string -- label is translated; "Alt+S" is the literal hotkey
 			aria-label={`${label} (Alt+S)`}
 			className="inline-flex h-6 items-center gap-1.5 rounded-md border border-overlay-foreground/15 bg-overlay-foreground/[0.07] px-2 font-medium text-[10px] text-overlay-foreground/75 transition-colors hover:border-overlay-foreground/25 hover:bg-overlay-foreground/[0.12] hover:text-overlay-foreground focus:outline-none focus-visible:ring-1 focus-visible:ring-overlay-foreground/40 disabled:cursor-wait disabled:opacity-55"
 			data-overlay-skip-post-processing="true"
 			disabled={requested}
 			onClick={skipPostProcessing}
+			// eslint-disable-next-line i18next/no-literal-string -- label is translated; "Alt+S" is the literal hotkey
 			title={`${label} — Alt+S`}
 			type="button"
 		>

@@ -36,6 +36,7 @@ mod cache_delete;
 pub(crate) mod http_meta;
 mod progress;
 
+use crate::winstt::event_names;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -44,16 +45,15 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 
 use crate::winstt::catalog;
-use crate::winstt::commands::model_lifecycle::{
-    self, LifecycleProgress, SttModelLifecyclePhase as LifecyclePhase,
-};
 use crate::winstt::downloads::{
     PauseCancelFlags, TransferControl, TransferControlState, TransferOutcome, TransferRequest,
     transfer_url,
+};
+use crate::winstt::model_lifecycle::{
+    self, LifecycleProgress, SttModelLifecyclePhase as LifecyclePhase,
 };
 use crate::winstt::stt::Quantization;
 use crate::winstt::stt::cache_probe::{self, CacheState, ProbeModel};
@@ -176,19 +176,7 @@ fn parse_sha256_etag(etag: &str) -> Option<[u8; 32]> {
 }
 
 fn sha256_file_matches(path: &Path, expected: [u8; 32]) -> std::io::Result<bool> {
-    use std::io::Read;
-
-    let mut file = std::fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 1024 * 1024];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(hasher.finalize().as_slice() == expected)
+    Ok(crate::helpers::hash::sha256_file(path)? == expected)
 }
 
 async fn verify_hf_integrity(path: PathBuf, etag: &str) -> Result<Option<u64>, String> {
@@ -289,8 +277,6 @@ pub struct DownloadManager {
     app: AppHandle,
     /// In-flight downloads keyed by `model@quant`.
     inflight: Mutex<BTreeMap<String, Arc<DownloadHandle>>>,
-    /// Legacy single-slot whole-model download cancel flag (the no-quantization path).
-    legacy_cancel: AtomicBool,
     /// Short-TTL memo of the raw HF cache scan (audit #7): the picker fires `stt_list_models_with_state`
     /// repeatedly, and each call otherwise re-walks the whole HF cache. Holds the catalog-wide probe
     /// result + when it was taken; invalidated by `emit_cache_changed` (a download landed) so a fresh
@@ -310,7 +296,6 @@ impl DownloadManager {
         Self {
             app: app.clone(),
             inflight: Mutex::new(BTreeMap::new()),
-            legacy_cancel: AtomicBool::new(false),
             scan_memo: Mutex::new(None),
             job_tx: OnceLock::new(),
         }
@@ -325,7 +310,7 @@ impl DownloadManager {
     /// `stt:model-download-start`. `quantization=None` → the legacy whole-model swap-download path.
     fn emit_start(&self, model: &str, quantization: Option<&str>) {
         let _ = self.app.emit(
-            "stt:model-download-start",
+            event_names::STT_MODEL_DOWNLOAD_START,
             json!({ "model": model, "quantization": quantization }),
         );
     }
@@ -347,7 +332,7 @@ impl DownloadManager {
             0.0
         };
         let _ = self.app.emit(
-            "stt:model-download-progress",
+            event_names::STT_MODEL_DOWNLOAD_PROGRESS,
             json!({
                 "model": model,
                 "quantization": quantization,
@@ -364,7 +349,7 @@ impl DownloadManager {
     /// the model-state store refetches — both are how the renderer settles the final badge).
     fn emit_complete(&self, model: &str, quantization: Option<&str>, cancelled: bool) {
         let _ = self.app.emit(
-            "stt:model-download-complete",
+            event_names::STT_MODEL_DOWNLOAD_COMPLETE,
             json!({ "model": model, "quantization": quantization, "cancelled": cancelled }),
         );
         self.emit_cache_changed(model);
@@ -377,7 +362,7 @@ impl DownloadManager {
     /// `stt:model-download-start`, which the renderer treats as the inverse signal.
     fn emit_paused(&self, model: &str, quantization: Option<&str>) {
         let _ = self.app.emit(
-            "stt:model-download-paused",
+            event_names::STT_MODEL_DOWNLOAD_PAUSED,
             json!({ "model": model, "quantization": quantization }),
         );
     }
@@ -387,9 +372,10 @@ impl DownloadManager {
     /// and reflects the just-changed on-disk state instead of a stale snapshot.
     pub fn emit_cache_changed(&self, model: &str) {
         self.invalidate_scan_memo();
-        let _ = self
-            .app
-            .emit("stt:model-cache-changed", json!({ "modelId": model }));
+        let _ = self.app.emit(
+            event_names::STT_MODEL_CACHE_CHANGED,
+            json!({ "modelId": model }),
+        );
     }
 
     /// Drop the memoized HF cache scan so the next probe re-walks the cache.
@@ -700,15 +686,6 @@ impl DownloadManager {
         } else {
             false
         }
-    }
-
-    /// The legacy whole-model swap-download cancel (`STT_CANCEL_DOWNLOAD`, no quantization).
-    pub fn cancel_download(&self) {
-        self.legacy_cancel.store(true, Ordering::Release);
-    }
-
-    pub fn take_legacy_cancel(&self) -> bool {
-        self.legacy_cancel.swap(false, Ordering::AcqRel)
     }
 
     // ── Delete (per-quant + whole-model) ──

@@ -19,42 +19,25 @@
  * correct); they guard against regression when someone "optimizes" the
  * router by mutating the response or shortcuts errorMessage to `err.message`.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { mockCommand } from "@test/native";
 import fc from "fast-check";
-import * as realBindings from "@/bindings";
 import { useCredentialStatusStore } from "@/entities/cloud-stt-credential";
 import type {
 	CloudSttErrorCode,
 	IntegrationCloudProvider,
 } from "@/shared/api/models";
+import {
+	applyVerifyResponse,
+	errorMessage,
+	invokeVerify,
+	missingKeyResponse,
+} from "./verify-credential";
 
-// `invokeVerify` now calls the generated `commands.verifyCredential` binding
-// directly; mock it to return the tauri-specta `Result` (`{ status:"ok", data }`).
-const mockVerify = mock(async (_provider: string, _apiKey: string) => ({
-	status: "ok" as const,
-	data: { ok: true } as { ok: boolean; code?: string; message?: string },
-}));
-
-// Spread the REAL bindings and override only `verifyCredential` — a bare
-// `{ commands: { verifyCredential } }` would clobber every other `commands.*`
-// for any test that runs later in the same worker (bun `mock.module` is global).
-mock.module("@/bindings", () => ({
-	...realBindings,
-	commands: {
-		...realBindings.commands,
-		verifyCredential: (provider: string, apiKey: string) =>
-			mockVerify(provider, apiKey),
-	},
-}));
-
-mock.module("@/shared/api/ipc-client", () => ipcClientMock());
-
-const { applyVerifyResponse, errorMessage, invokeVerify, missingKeyResponse } =
-	await import("./verify-credential");
-
+// `invokeVerify` calls the generated `commands.cloudVerifyCredential` binding; the
+// shared native harness fakes its `cloud_verify_credential` backend command.
 beforeEach(() => {
-	mockVerify.mockReset();
+	mockCommand("cloud_verify_credential", () => ({ ok: true }));
 	useCredentialStatusStore.setState({
 		byProvider: {
 			elevenlabs: { status: "idle" },
@@ -272,7 +255,7 @@ describe("invokeVerify — error-classification property", () => {
 					fc.constant(undefined),
 				),
 				async (provider, key, errVal) => {
-					mockVerify.mockImplementationOnce(() => Promise.reject(errVal));
+					mockCommand("cloud_verify_credential", () => Promise.reject(errVal));
 					const r = await invokeVerify(provider, key);
 					return r.ok === false && r.code === "network";
 				},
@@ -290,10 +273,7 @@ describe("invokeVerify — error-classification property", () => {
 				errorCodeArb,
 				async (provider, key, ok, code) => {
 					const expected = { ok, code: code as CloudSttErrorCode };
-					mockVerify.mockImplementationOnce(async () => ({
-						status: "ok" as const,
-						data: expected,
-					}));
+					mockCommand("cloud_verify_credential", () => expected);
 					const r = await invokeVerify(provider, key);
 					return r.ok === expected.ok && r.code === expected.code;
 				},

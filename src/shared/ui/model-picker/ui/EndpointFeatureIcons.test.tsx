@@ -1,13 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { Tooltip as TooltipProvider } from "@base-ui/react/tooltip";
-import { asInvalid } from "@test/lib/cast";
 import { render } from "@testing-library/react";
-import type { OpenRouterEndpoint, OpenRouterModel } from "@/shared/api/models";
+import type { OpenRouterEndpoint } from "@/shared/api/models";
 import * as helpers from "../lib/endpoint-feature-icons";
-import {
-	EndpointFeatureIcons,
-	ModelFeatureIcons,
-} from "./EndpointFeatureIcons";
+import { EndpointFeatureIcons } from "./EndpointFeatureIcons";
 
 function makeEndpoint(opts?: Partial<OpenRouterEndpoint>): OpenRouterEndpoint {
 	return {
@@ -19,28 +15,10 @@ function makeEndpoint(opts?: Partial<OpenRouterEndpoint>): OpenRouterEndpoint {
 	} as unknown as OpenRouterEndpoint;
 }
 
-function makeModel(opts?: Partial<OpenRouterModel>): OpenRouterModel {
-	return {
-		id: "anthropic/claude-3.7-sonnet",
-		name: "Claude 3.7 Sonnet",
-		supported_parameters: [],
-		variant: null,
-		...opts,
-	} as unknown as OpenRouterModel;
-}
-
 function renderIt(endpoint: OpenRouterEndpoint) {
 	return render(
 		<TooltipProvider.Provider>
 			<EndpointFeatureIcons endpoint={endpoint} />
-		</TooltipProvider.Provider>,
-	);
-}
-
-function renderModel(model: OpenRouterModel) {
-	return render(
-		<TooltipProvider.Provider>
-			<ModelFeatureIcons flat model={model} />
 		</TooltipProvider.Provider>,
 	);
 }
@@ -302,23 +280,5 @@ describe("EndpointFeatureIcons", () => {
 		// Quantization absent — only feature icons. Maxes 4 by default.
 		const innerChips = container.querySelectorAll("[role]");
 		expect(innerChips.length).toBeLessThanOrEqual(8); // tooltip wrappers + chips
-	});
-});
-
-describe("ModelFeatureIcons", () => {
-	test("renders model-level capability badges when endpoints are absent", () => {
-		const { container } = renderModel(
-			makeModel({
-				endpoints: asInvalid<never>(undefined),
-				supported_parameters: ["structured_outputs"],
-				variant: "thinking",
-			}),
-		);
-		expect(
-			container.querySelector('[data-feature-key="reasoning"]'),
-		).not.toBeNull();
-		expect(
-			container.querySelector('[data-feature-key="structured_outputs"]'),
-		).not.toBeNull();
 	});
 });

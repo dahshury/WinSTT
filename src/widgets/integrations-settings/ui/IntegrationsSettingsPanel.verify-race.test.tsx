@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
 	act,
 	cleanup,
@@ -6,8 +6,8 @@ import {
 	render,
 	waitFor,
 } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
-import * as realBindings from "@/bindings";
+import { IntlProvider } from "@test/render";
+import { mockCommand } from "@test/native";
 import { useSettingsStore } from "@/entities/setting";
 
 // The sentinel the backend substitutes for a sealed secret when it hands
@@ -16,34 +16,25 @@ import { useSettingsStore } from "@/entities/setting";
 // the `:<last4>` hint suffix the mask may now carry.
 const SECRET_PRESENT_SENTINEL = "__WINSTT_SECRET_PRESENT__";
 
-type VerifyResult = {
-	status: "ok";
-	data: { code?: string; message?: string; ok: boolean };
-};
+type VerifyData = { code?: string; message?: string; ok: boolean };
 
 // A deferred verify probe: the component gets a Promise that stays pending
 // until the test calls `resolveVerify()`, so we can deterministically mask the
 // stored key WHILE the probe is in flight — exactly the save/broadcast race
-// that used to strand the pill on "verifying".
+// that used to strand the pill on "verifying". Installed per test on the real
+// `cloud_verify_credential` command (harness fakes reset after every test).
 let resolveVerify: (() => void) | null = null;
-const mockVerify = mock(
-	(_provider: string, _apiKey: string) =>
-		new Promise<VerifyResult>((res) => {
-			resolveVerify = () => res({ status: "ok", data: { ok: true } });
-		}),
-);
+let mockVerify: ReturnType<typeof mockVerifyCredential>;
 
-// Spread the real bindings and override only `verifyCredential` (bun's
-// `mock.module` is global — clobbering `commands` wholesale would break other
-// suites in the same worker).
-mock.module("@/bindings", () => ({
-	...realBindings,
-	commands: {
-		...realBindings.commands,
-		verifyCredential: (provider: string, apiKey: string) =>
-			mockVerify(provider, apiKey),
-	},
-}));
+function mockVerifyCredential() {
+	return mockCommand(
+		"cloud_verify_credential",
+		() =>
+			new Promise<VerifyData>((res) => {
+				resolveVerify = () => res({ ok: true });
+			}),
+	);
+}
 
 const { IntegrationsSettingsPanel } = await import(
 	"./IntegrationsSettingsPanel"
@@ -73,7 +64,7 @@ function pillText(card: HTMLElement): string {
 
 beforeEach(() => {
 	resolveVerify = null;
-	mockVerify.mockClear();
+	mockVerify = mockVerifyCredential();
 	useSettingsStore.setState({ settings: { ...initial } });
 	// Probe verdicts live in a MODULE-level store so they survive Base UI
 	// unmounting the tab panel — which also means they survive into the next

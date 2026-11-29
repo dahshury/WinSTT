@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
 	act,
 	type RenderHookResult,
@@ -9,42 +9,16 @@ import {
 	_resetInputDevicesCacheForTests,
 	useInputDevices,
 } from "./use-input-devices";
-import { IPC } from "@test/mocks/legacy-ipc";
+import { emitNativeEvent, mockCommand } from "@test/native";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
 
-// ── Transport seam #2: the globally-mocked `@tauri-apps/api/core` ──────────────
-//
-// `useInputDevices` fetches via `audioGetDevices()`, which the live ipc-client
-// routes through the typed `commands.getAudioDevices()` (@/bindings). The
-// bindings bottom out in `@tauri-apps/api/core` `invoke(cmd, args)` — NOT in
-// `window.__TAURI_INTERNALS__` directly. `src/shared/api/ipc-client.test.ts`
-// (which runs FIRST in the suite) installs a PROCESS-GLOBAL
-// `mock.module("@tauri-apps/api/core")` whose `invoke` resolves whatever its
-// private `tauriInvokeImpl` returns — left at `() => undefined` once that file
-// finishes. Since `mock.module` never tears down and this file runs SECOND,
-// that leaked core mock makes every `commands.*` call resolve `undefined`,
-// so instrumenting `window.__TAURI_INTERNALS__` alone is invisible here.
-//
-// `mock.module` is "last registration wins", so re-register our own faithful
-// core mock that serves the queued device payload for `get_audio_devices` and
-// delegates everything else to `undefined` — byte-for-byte the same observable
-// behaviour the leaked ipc-client.test.ts mock gives later files, just with the
-// one command this suite needs wired through. This makes the suite correct under
-// BOTH the leaked core mock (full suite) and the real core (run alone). The
-// nativeBridge seam below still covers the leaked-ipc-client-FAKE transport.
+// `useInputDevices` fetches via `audioGetDevices()` / `audioRefreshDevices()`,
+// which call the generated `commands.audioListInputDevices()` /
+// `commands.audioRefreshInputDevices()`. Both are faked here and served from one
+// queue; every fetch is counted into one recorder so the assertions read the
+// same whichever of the two the hook used.
 let invokeQueue: unknown[] = [];
-let invokeCalls: string[] = [];
-
-mock.module("@tauri-apps/api/core", () => ({
-	invoke: (cmd: string) => {
-		if (cmd === "refresh_audio_devices" || cmd === "get_audio_devices") {
-			invokeCalls.push("refresh_audio_devices");
-			return Promise.resolve(nextDevicePayload());
-		}
-		return Promise.resolve(undefined);
-	},
-	// `bindings.ts` imports `Channel` too; an unused stub keeps the binding satisfied.
-	Channel: class {},
-}));
+let fetchCount = 0;
 
 // Track every rendered hook so afterEach can UNMOUNT it. The hook installs a
 // `navigator.mediaDevices` listener and a 200 ms devicechange debounce
@@ -96,109 +70,22 @@ function installFakeMediaDevices(): {
 	return { mediaDevices: fake, addedListeners: added };
 }
 
-// `audioRefreshDevices()` reaches the hook through the native bridge route. The
-// legacy `get_audio_devices` seams are still wired below because this suite can
-// run after other global IPC mocks that exercise the old typed command path.
-//
-// `audioGetDevices()` reaches the hook via one of THREE transports depending on
-// which process-global `mock.module` registrations have leaked in by the time
-// this file runs (bun shares one happy-dom + module registry across files):
-//   1. Run ALONE — real ipc-client + real `@tauri-apps/api/core` →
-//      `window.__TAURI_INTERNALS__.invoke("get_audio_devices")`.
-//   2. Full suite — the leaked `@tauri-apps/api/core` mock from
-//      `ipc-client.test.ts` shadows transport 1 (the bindings call its `invoke`,
-//      not `__TAURI_INTERNALS__`); handled by our OWN core mock above.
-//   3. A leaked `@/shared/api/ipc-client` FAITHFUL FAKE → `audioGetDevices`
-//      routes through `window.nativeBridge.invoke("audio:get-devices")`.
-// We serve the SAME queued device payload from all three and count each into one
-// shared `invokeCalls` recorder (every seam pushes the canonical `GET_DEVICES_CMD`
-// tag so the assertions read identically regardless of file order).
-const GET_DEVICES_CMD = "refresh_audio_devices";
-const LEGACY_GET_DEVICES_CMD = "get_audio_devices";
-const GET_DEVICES_CHANNEL = "audio:get-devices"; // IPC.AUDIO_GET_DEVICES
-const REFRESH_DEVICES_CHANNEL = "audio:refresh-devices"; // IPC.AUDIO_REFRESH_DEVICES
-
-type NativeBridgeListener = (...args: unknown[]) => void;
-type TauriInvokeFn = (
-	cmd: string,
-	args?: unknown,
-	options?: unknown,
-) => Promise<unknown>;
-
-interface TauriInternals {
-	__TAURI_INTERNALS__: { invoke: TauriInvokeFn };
-}
-
-// The preload's per-test `afterEach` REPLACES the whole `window.__TAURI_INTERNALS__`
-// object with a fresh one each tick, so a module-level captured reference goes
-// stale after the first test (writes to the stale object are invisible to
-// `@tauri-apps/api/core`, which reads `window.__TAURI_INTERNALS__` live). Always
-// read the LIVE object — and re-stamp our instrumentation in every `beforeEach`
-// onto whatever object is current — so the transport-1 seam is honoured on every
-// test, not just the first.
-function tauriInternals(): TauriInternals["__TAURI_INTERNALS__"] {
-	return (window as unknown as TauriInternals).__TAURI_INTERNALS__;
-}
-
-let nativeBridgeListeners = new Map<string, NativeBridgeListener[]>();
-
-function nextDevicePayload(): unknown {
-	// `commands.getAudioDevices()` is infallible (returns the raw array, not a
-	// specta Result) and the leaked fake's `audioGetDevices` falls back to `[]`
-	// via `invokeOrDefault`, so resolve the queued payload directly on both seams.
+function nextDevicePayload(): never {
+	// `commands.audioListInputDevices()` is infallible (returns the raw array, not a
+	// specta Result), so resolve the queued payload directly.
 	const value = invokeQueue.shift();
-	return value ?? [];
+	return (value ?? []) as never;
 }
 
-function installFakeBridge(): void {
+function installDeviceCommandFakes(): void {
 	invokeQueue = [];
-	invokeCalls = [];
-	nativeBridgeListeners = new Map<string, NativeBridgeListener[]>();
-	// Real-module seam: the typed command bypasses nativeBridge and hits Tauri
-	// internals. Re-stamp onto the LIVE object each beforeEach (the preload swaps
-	// the object out between tests).
-	tauriInternals().invoke = async (cmd: string) => {
-		if (cmd === GET_DEVICES_CMD || cmd === LEGACY_GET_DEVICES_CMD) {
-			invokeCalls.push(GET_DEVICES_CMD);
-			return nextDevicePayload();
-		}
-		invokeCalls.push(cmd);
-		return undefined;
+	fetchCount = 0;
+	const serve = () => {
+		fetchCount += 1;
+		return nextDevicePayload();
 	};
-	// Leaked-fake seam: the faithful fake routes `audioGetDevices` through
-	// nativeBridge.invoke on the `audio:get-devices` channel.
-	window.nativeBridge = {
-		...window.nativeBridge,
-		invoke: (async (channel: string) => {
-			if (
-				channel === REFRESH_DEVICES_CHANNEL ||
-				channel === GET_DEVICES_CHANNEL
-			) {
-				invokeCalls.push(GET_DEVICES_CMD);
-				return nextDevicePayload();
-			}
-			return undefined;
-		}) as typeof window.nativeBridge.invoke,
-		on: (channel, cb) => {
-			const list = nativeBridgeListeners.get(channel) ?? [];
-			list.push(cb);
-			nativeBridgeListeners.set(channel, list);
-			return () => {
-				nativeBridgeListeners.set(
-					channel,
-					(nativeBridgeListeners.get(channel) ?? []).filter(
-						(listener) => listener !== cb,
-					),
-				);
-			};
-		},
-	};
-}
-
-function fireNativeBridgeEvent(channel: string, ...args: unknown[]): void {
-	for (const cb of nativeBridgeListeners.get(channel) ?? []) {
-		cb(...args);
-	}
+	mockCommand("audio_list_input_devices", serve);
+	mockCommand("audio_refresh_input_devices", serve);
 }
 
 function queueDevices(
@@ -209,7 +96,7 @@ function queueDevices(
 
 beforeEach(() => {
 	_resetInputDevicesCacheForTests();
-	installFakeBridge();
+	installDeviceCommandFakes();
 });
 
 afterEach(async () => {
@@ -223,9 +110,7 @@ afterEach(async () => {
 	}
 	// Let any in-flight refresh() promise + the (now-cancelled) debounce
 	// settle before restoring globals, so nothing resolves post-restore. The
-	// preload's own afterEach re-installs fresh default `__TAURI_INTERNALS__` +
-	// `nativeBridge` objects after this, so we don't manually restore those two
-	// (a captured reference would be stale — the preload swaps the objects out).
+	// preload's own afterEach re-installs the native harness after this.
 	await act(async () => {
 		await new Promise((r) => setTimeout(r, 0));
 	});
@@ -269,7 +154,7 @@ describe("useInputDevices", () => {
 		await waitFor(() => expect(result.current.devices.length).toBe(2));
 		expect(result.current.devices[1]?.name).toBe("Newly Plugged USB");
 		// Two invocations: one on mount, one on devicechange.
-		expect(invokeCalls.filter((c) => c === GET_DEVICES_CMD).length).toBe(2);
+		expect(fetchCount).toBe(2);
 	});
 
 	test("updates when the backend broadcasts a changed input-device list", async () => {
@@ -279,7 +164,7 @@ describe("useInputDevices", () => {
 		await waitFor(() => expect(result.current.devices.length).toBe(1));
 
 		act(() => {
-			fireNativeBridgeEvent(IPC.AUDIO_DEVICES_CHANGED, {
+			emitNativeEvent(NATIVE_EVENTS.AUDIO_DEVICES_CHANGED, {
 				devices: [
 					{ index: 0, name: "Built-in Mic", isDefault: true },
 					{ index: 4, name: "Bluetooth Headset Mic", isDefault: false },
@@ -312,9 +197,7 @@ describe("useInputDevices", () => {
 		const { result } = renderTrackedHook();
 		await waitFor(() => expect(result.current.devices.length).toBe(1));
 
-		const callsBeforeBurst = invokeCalls.filter(
-			(c) => c === GET_DEVICES_CMD,
-		).length;
+		const callsBeforeBurst = fetchCount;
 
 		// Queue the result for the (single) coalesced refetch.
 		queueDevices([
@@ -330,9 +213,7 @@ describe("useInputDevices", () => {
 
 		await waitFor(() => expect(result.current.devices.length).toBe(2));
 
-		const callsAfterBurst = invokeCalls.filter(
-			(c) => c === GET_DEVICES_CMD,
-		).length;
+		const callsAfterBurst = fetchCount;
 		// Exactly ONE additional call despite six events.
 		expect(callsAfterBurst - callsBeforeBurst).toBe(1);
 	});

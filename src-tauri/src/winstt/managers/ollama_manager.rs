@@ -23,16 +23,98 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
+use specta::Type;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 use crate::winstt::cancel_registry::CancelRegistry;
-use crate::winstt::commands::ollama_library::{
-    OllamaLibraryCatalogResult, OllamaLibraryHit, OllamaLibrarySearchResult,
-    OllamaLibraryTagsResult,
-};
-use crate::winstt::commands::ollama_pull::LlmWarmupStatus;
+use crate::winstt::settings_schema::{LlmProvider, ModelUnloadTimeout, WinsttSettings};
 use crate::winstt::sync_ext::MutexExt;
+
+// ── Ollama library payload types (mirror spec/openapi.yaml) ────────────────────────────────────
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OllamaLibraryHit {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pulls: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OllamaLibraryCatalogResult {
+    pub hits: Vec<OllamaLibraryHit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OllamaLibraryTag {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quantization: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parameter_size: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_latest: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OllamaLibraryTagsResult {
+    pub model: String,
+    pub tags: Vec<OllamaLibraryTag>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+// ── Warmup status payload (`llm:warmup-status`, mirrors frontend LlmWarmupStatus) ─
+
+#[derive(Clone, Debug, Serialize, Deserialize, Type, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum LlmWarmupOutcome {
+    Ok,
+    ModelNotFound,
+    LoadFailed,
+    Unreachable,
+    Skipped,
+    Loading,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmWarmupModelStatus {
+    pub model: String,
+    pub outcome: LlmWarmupOutcome,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_body: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmWarmupStatus {
+    pub endpoint: String,
+    pub in_progress: bool,
+    pub models: Vec<LlmWarmupModelStatus>,
+    pub ollama_installed: bool,
+    pub reachable: bool,
+    pub timestamp: f64,
+}
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const CACHE_TTL: Duration = Duration::from_secs(5 * 60);
@@ -59,7 +141,6 @@ pub struct OllamaManager {
     http: reqwest::Client,
     /// One shared concurrency slot pool across catalog/search/tags scrapes.
     fetch_gate: Semaphore,
-    search_cache: Mutex<HashMap<String, CacheEntry<OllamaLibrarySearchResult>>>,
     tags_cache: Mutex<HashMap<String, CacheEntry<OllamaLibraryTagsResult>>>,
     /// Per-slug model-homepage scrape (description / capabilities / pulls / updated)
     /// for typed tags that aren't in the recommended catalog.
@@ -85,7 +166,6 @@ impl OllamaManager {
         Self {
             http,
             fetch_gate: Semaphore::new(MAX_CONCURRENT_FETCHES),
-            search_cache: Mutex::new(HashMap::new()),
             tags_cache: Mutex::new(HashMap::new()),
             hit_cache: Mutex::new(HashMap::new()),
             catalog_cache: Mutex::new(None),
@@ -105,28 +185,6 @@ impl OllamaManager {
     }
 
     // ── Scrape caches ────────────────────────────────────────────────────────────
-
-    pub(crate) fn cache_get_search(&self, key: &str) -> Option<OllamaLibrarySearchResult> {
-        let mut map = self.search_cache.lock_recover();
-        match map.get(key) {
-            Some(e) if e.expires_at > Instant::now() => Some(e.value.clone()),
-            Some(_) => {
-                map.remove(key);
-                None
-            }
-            None => None,
-        }
-    }
-
-    pub(crate) fn cache_set_search(&self, key: String, value: OllamaLibrarySearchResult) {
-        self.search_cache.lock_recover().insert(
-            key,
-            CacheEntry {
-                value,
-                expires_at: Instant::now() + CACHE_TTL,
-            },
-        );
-    }
 
     pub(crate) fn cache_get_tags(&self, key: &str) -> Option<OllamaLibraryTagsResult> {
         let mut map = self.tags_cache.lock_recover();
@@ -249,4 +307,56 @@ pub fn global() -> Arc<OllamaManager> {
     GLOBAL
         .get_or_init(|| Arc::new(OllamaManager::new()))
         .clone()
+}
+
+/// Publish the latest warmup snapshot. Delegates to the process-global manager so
+/// `llm_manager::warmup` keeps its context-free signature.
+pub fn set_warmup_status(status: LlmWarmupStatus) {
+    global().set_warmup_status(status);
+}
+
+/// Clear the warmup snapshot (renderer treats `null` as "no info, hide the banner").
+pub fn clear_warmup_status() {
+    global().clear_warmup_status();
+}
+
+/// Ollama models backing an ENABLED post-processing feature (dictation/transforms,
+/// Ollama provider, non-empty model), deduped. Unlike [`enabled_ollama_models`]
+/// this IGNORES the unload-timeout: it answers "which models is a live feature
+/// using right now", which the VRAM-eviction diff in `apply_llm_runtime_settings`
+/// needs even under the "never unload" policy (the timeout governs an enabled
+/// model's idle lifetime, not whether a disabled feature frees its model).
+pub(crate) fn ollama_models_for_enabled_features(settings: &WinsttSettings) -> Vec<String> {
+    fn push_feature(out: &mut Vec<String>, enabled: bool, provider: LlmProvider, model: &str) {
+        let model = model.trim();
+        if !enabled || provider != LlmProvider::Ollama || model.is_empty() {
+            return;
+        }
+        if !out.iter().any(|existing| existing == model) {
+            out.push(model.to_string());
+        }
+    }
+
+    let mut out = Vec::new();
+    push_feature(
+        &mut out,
+        settings.llm.dictation.enabled,
+        settings.llm.dictation.base.provider,
+        &settings.llm.dictation.base.model,
+    );
+    push_feature(
+        &mut out,
+        settings.llm.transforms.enabled,
+        settings.llm.transforms.base.provider,
+        &settings.llm.transforms.base.model,
+    );
+    out
+}
+
+pub(crate) fn enabled_ollama_models(settings: &WinsttSettings) -> Vec<String> {
+    // "Unload immediately" means nothing stays warm between uses.
+    if settings.global.model_unload_timeout == ModelUnloadTimeout::Immediately {
+        return Vec::new();
+    }
+    ollama_models_for_enabled_features(settings)
 }

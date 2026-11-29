@@ -5,6 +5,7 @@ import { cn } from "@/shared/lib/cn";
 import { springs } from "@/shared/lib/springs";
 import { surfaceBg, useSurface } from "@/shared/lib/surface";
 import type { OnboardingStepId } from "../model/wizard-store";
+import { useTranslations } from "use-intl";
 
 type StepStatus = "complete" | "current" | "upcoming";
 
@@ -48,13 +49,14 @@ export function StepIndicator({
 	current,
 	onSelect,
 }: StepIndicatorProps) {
+	const t = useTranslations("onboarding");
 	const substrate = useSurface();
 	const groupBox = surfaceBg(Math.min(substrate + 1, 8));
 	const upcomingBox = surfaceBg(Math.min(substrate + 2, 8));
 	const currentIdx = steps.findIndex((s) => s.id === current);
 	return (
 		<ol
-			aria-label="Setup progress"
+			aria-label={t("setupProgress")}
 			className={cn(
 				"flex shrink-0 items-center gap-1 rounded-md p-1 font-mono text-xs-tight uppercase tracking-[0.14em] ring-1 ring-divider",
 				groupBox,
@@ -124,6 +126,7 @@ function StepBox({
 	status,
 	upcomingBox,
 }: StepBoxProps) {
+	const t = useTranslations("onboarding");
 	const box = (
 		<m.span
 			aria-hidden
@@ -165,7 +168,7 @@ function StepBox({
 	}
 	return (
 		<m.button
-			aria-label={`Go back to ${label}`}
+			aria-label={t("goBackToStep", { step: label })}
 			className="flex cursor-pointer items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface-1"
 			onClick={onSelect}
 			type="button"

@@ -9,17 +9,39 @@
 /// WinSTT's full nested settings tree (9 tabs) as a specta-typed struct.
 pub mod settings_schema;
 
+/// Canonical backend event names (`namespace:kebab` consts) — a leaf module so
+/// every layer emits through it without importing the command layer.
+pub mod event_names;
+pub mod gpu;
+
 /// Pure per-app LLM profile matching and effective-settings projection.
 pub mod app_profiles;
 
+/// Revisioned STT model acquisition + activation lifecycle registry.
+pub mod model_lifecycle;
+/// First-run wizard gate flags (onboarding active / model setup required).
+pub mod onboarding_state;
+/// Secret-at-rest seal/open (`enc:v1:` envelope) for the three secret settings
+/// (`llm.openrouterApiKey` + the two `integrations.*.apiKey`):
+/// `settings_patch` seals on write, `read_settings` opens on read so every
+/// internal consumer (LLM / cloud-STT / verify) and the renderer see plaintext.
+pub mod secret_storage;
 /// CORE settings persistence service: on-disk store I/O + secret seal/open/mask +
 /// cross-field normalization + seed/migrate. Both the `commands` route layer and the
 /// `managers` service layer depend DOWNWARD on this for settings reads (it never
 /// reaches back up into commands/managers).
 pub mod settings_store;
+/// Settings-tree validation + per-field salvage (pure logic).
+pub mod settings_validation;
+/// `SttEvents` — the typed `stt:*` lifecycle/level event emitters.
+pub mod stt_events;
 
 /// Full 65-model STT catalog + quant/EP auto-policy (pure data + string logic).
 pub mod catalog;
+/// The RICH editorial catalog (embedded catalog_data.json → CatalogModelInfo + ModelStateEntry
+/// + ModelsWithState) the detached picker renders. Pure data; no commands. Consumed by commands::stt::stt_list_models
+///   and commands::runtime::stt_list_models_with_state.
+pub mod catalog_data;
 
 /// Shared in-flight request cancel registry (cloud STT / LLM / TTS).
 pub mod cancel_registry;
@@ -31,6 +53,8 @@ pub mod context_terms;
 /// Cleanup service: FS deletion, HF-cache scan, OS cleanup-script staging, and the
 /// model-uninstall settings patch behind the `remove_*` cleanup commands.
 pub mod cleanup;
+/// Windows microphone privacy consent-store probe + Settings deep link.
+pub mod microphone_privacy;
 
 /// Shared `std::sync::Mutex` poison-recovery idiom (`MutexExt::lock_recover`).
 pub mod sync_ext;

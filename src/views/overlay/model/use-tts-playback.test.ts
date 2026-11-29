@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { invocationLog } from "@test/native";
 import type { MutableRefObject } from "react";
 import type { TtsChunkPayload } from "@/shared/api/ipc-client";
 import type { SentenceSpan, TtsPlaybackQueue } from "../lib/playback-queue";
@@ -42,43 +43,6 @@ interface StubQueue {
 	stop: () => void;
 }
 const asQueue = (q: StubQueue) => q as unknown as TtsPlaybackQueue;
-
-interface TauriInvokeCall {
-	args: Record<string, unknown> | undefined;
-	cmd: string;
-}
-
-interface TauriInternals {
-	invoke: (
-		cmd: string,
-		args?: Record<string, unknown>,
-		options?: unknown,
-	) => Promise<unknown>;
-}
-
-function installTauriInvokeRecorder(): {
-	calls: TauriInvokeCall[];
-	restore: () => void;
-} {
-	const internals = (
-		window as unknown as { __TAURI_INTERNALS__?: TauriInternals }
-	).__TAURI_INTERNALS__;
-	if (!internals) {
-		throw new Error("expected test Tauri internals to be installed");
-	}
-	const calls: TauriInvokeCall[] = [];
-	const originalInvoke = internals.invoke;
-	internals.invoke = (cmd, args) => {
-		calls.push({ cmd, args });
-		return Promise.resolve(undefined);
-	};
-	return {
-		calls,
-		restore: () => {
-			internals.invoke = originalInvoke;
-		},
-	};
-}
 
 function makeStubQueue(currentRequestId: string | null = "r"): {
 	queue: TtsPlaybackQueue;
@@ -273,7 +237,6 @@ describe("TTS Media Session bridge", () => {
 	});
 
 	test("media pause/resume actions notify the backend commands", () => {
-		const { calls, restore } = installTauriInvokeRecorder();
 		const handlers = new Map<
 			MediaSessionAction,
 			MediaSessionActionHandler | null
@@ -289,53 +252,39 @@ describe("TTS Media Session bridge", () => {
 			},
 		} as MediaSession;
 
-		try {
-			const cleanup = installTtsMediaSessionHandlers(session);
-			handlers.get("pause")?.({ action: "pause" });
-			handlers.get("play")?.({ action: "play" });
-			expect(calls).toEqual([
-				{
-					cmd: "tts_pause_playback",
-					args: { reason: "media-session" },
-				},
-				{
-					cmd: "tts_resume_playback",
-					args: { reason: "media-session" },
-				},
-			]);
+		const cleanup = installTtsMediaSessionHandlers(session);
+		handlers.get("pause")?.({ action: "pause" });
+		handlers.get("play")?.({ action: "play" });
+		expect(invocationLog()).toEqual([
+			{
+				cmd: "tts_pause_playback",
+				args: { reason: "media-session" },
+			},
+			{
+				cmd: "tts_resume_playback",
+				args: { reason: "media-session" },
+			},
+		]);
 
-			cleanup();
-			expect(handlers.get("pause")).toBeNull();
-			expect(handlers.get("play")).toBeNull();
-			expect(session.playbackState).toBe("none");
-		} finally {
-			restore();
-		}
+		cleanup();
+		expect(handlers.get("pause")).toBeNull();
+		expect(handlers.get("play")).toBeNull();
+		expect(session.playbackState).toBe("none");
 	});
 });
 
 describe("stopTts", () => {
-	let calls: TauriInvokeCall[] = [];
-	let restoreTauriInvoke: (() => void) | null = null;
-
-	beforeEach(() => {
-		const recorder = installTauriInvokeRecorder();
-		calls = recorder.calls;
-		restoreTauriInvoke = recorder.restore;
-	});
-
-	afterEach(() => {
-		restoreTauriInvoke?.();
-		restoreTauriInvoke = null;
-	});
-
 	test("forwards the request id to the typed TTS cancel command", () => {
 		stopTts("r");
-		expect(calls).toEqual([{ cmd: "tts_cancel", args: { requestId: "r" } }]);
+		expect(invocationLog()).toEqual([
+			{ cmd: "tts_cancel", args: { requestId: "r" } },
+		]);
 	});
 
 	test("cancels every active request when called without an id", () => {
 		stopTts();
-		expect(calls).toEqual([{ cmd: "tts_cancel", args: { requestId: null } }]);
+		expect(invocationLog()).toEqual([
+			{ cmd: "tts_cancel", args: { requestId: null } },
+		]);
 	});
 });

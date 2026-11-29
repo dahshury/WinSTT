@@ -6,7 +6,7 @@ function formatDownloadBytes(bytes: number | null | undefined): string | null {
 	return formatBytes(bytes, { minUnit: "B", mbDecimals: 1 });
 }
 
-function formatDuration(seconds: number | null | undefined): string | null {
+function formatEtaSeconds(seconds: number | null | undefined): string | null {
 	if (seconds == null || !Number.isFinite(seconds) || seconds < 0) {
 		return null;
 	}
@@ -35,7 +35,7 @@ export function wakewordDownloadStatsLabel(
 		minUnit: "B",
 		mbDecimals: 1,
 	});
-	const eta = formatDuration(status.etaSeconds);
+	const eta = formatEtaSeconds(status.etaSeconds);
 	const byteLabel =
 		downloaded && total
 			? `${downloaded} / ${total}`

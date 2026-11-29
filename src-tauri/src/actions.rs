@@ -2,14 +2,15 @@ use crate::TranscriptionCoordinator;
 use crate::tray::{TrayIconState, change_tray_icon};
 use crate::utils;
 use log::debug;
-use once_cell::sync::Lazy;
 use std::collections::HashMap;
+use std::sync::LazyLock;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use tauri::Manager;
 
 use crate::managers::audio::AudioRecordingManager;
+use crate::winstt::sync_ext::MutexExt;
 
 mod app_profile;
 mod misc_actions;
@@ -47,7 +48,7 @@ pub(super) struct RecordingErrorEvent {
 /// re-paste hotkey (`RepasteAction`). Deliberately ONE slot (the shortcut's
 /// contract is "paste the thing you just dictated"), not the full history store.
 /// Set at the same point dictation auto-pastes the final text (`TranscribeAction::stop`).
-static LAST_TRANSCRIPTION: Lazy<Mutex<String>> = Lazy::new(|| Mutex::new(String::new()));
+static LAST_TRANSCRIPTION: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
 
 /// Remember `text` as the most recent transcription. Whitespace-only / empty input
 /// is ignored so a "no audio detected" pass can't blank the slot — the user still
@@ -121,7 +122,7 @@ pub trait ShortcutAction: Send + Sync {
     fn stop(&self, app: &AppHandle, binding_id: &str, shortcut_str: &str);
 }
 
-pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::new(|| {
+pub static ACTION_MAP: LazyLock<HashMap<String, Arc<dyn ShortcutAction>>> = LazyLock::new(|| {
     let mut map = HashMap::new();
     map.insert(
         "transcribe".to_string(),
@@ -167,7 +168,7 @@ pub fn start_dictation_from_wakeword(app: &AppHandle) {
 }
 
 fn schedule_wakeword_followup_timeout(app: &AppHandle) {
-    let settings = crate::winstt::commands::settings::read_settings_raw(app);
+    let settings = crate::winstt::settings_store::read_settings_raw(app);
     let raw_seconds = settings.general.wake_word_timeout;
     let seconds = if raw_seconds.is_finite() {
         raw_seconds
@@ -220,7 +221,7 @@ fn wait_for_active_recording_generation(
 ) -> Option<u64> {
     let started = Instant::now();
     let (epoch, wake) = signal;
-    let mut observed_epoch = *lock_recover(epoch);
+    let mut observed_epoch = *epoch.lock_recover();
 
     loop {
         if let Some(generation) = active_generation() {
@@ -235,7 +236,7 @@ fn wait_for_active_recording_generation(
         // Never hold the signal mutex while consulting recorder state: recorder startup takes
         // its state lock before pulsing this signal. Comparing epochs after the predicate check
         // preserves the wake without inverting that lock order.
-        let guard = lock_recover(epoch);
+        let guard = epoch.lock_recover();
         if *guard != observed_epoch {
             observed_epoch = *guard;
             drop(guard);
@@ -245,12 +246,6 @@ fn wait_for_active_recording_generation(
         observed_epoch = *guard;
         drop(guard);
     }
-}
-
-fn lock_recover<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn wait_timeout_recover<'a, T>(
@@ -266,13 +261,14 @@ fn wait_timeout_recover<'a, T>(
 
 #[cfg(test)]
 mod tests {
-    use super::{RecordingTransitionSignal, lock_recover, wait_for_active_recording_generation};
+    use super::{RecordingTransitionSignal, wait_for_active_recording_generation};
+    use crate::winstt::sync_ext::MutexExt;
     use std::sync::{Arc, Condvar, Mutex, mpsc};
     use std::time::Duration;
 
     fn pulse(signal: &RecordingTransitionSignal) {
         let (epoch, wake) = signal;
-        let mut epoch = lock_recover(epoch);
+        let mut epoch = epoch.lock_recover();
         *epoch = epoch.wrapping_add(1);
         drop(epoch);
         wake.notify_all();
@@ -293,7 +289,7 @@ mod tests {
                 &waiter_signal,
                 Duration::from_secs(2),
                 || {
-                    let generation = *lock_recover(&waiter_generation);
+                    let generation = *waiter_generation.lock_recover();
                     if !checked {
                         checked = true;
                         checked_tx.send(()).unwrap();
@@ -305,7 +301,7 @@ mod tests {
         });
 
         checked_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        *lock_recover(&generation) = Some(17);
+        *generation.lock_recover() = Some(17);
         pulse(&signal);
 
         assert_eq!(
@@ -331,7 +327,7 @@ mod tests {
                 &waiter_signal,
                 Duration::from_secs(2),
                 || {
-                    let generation = *lock_recover(&waiter_generation);
+                    let generation = *waiter_generation.lock_recover();
                     if first_check {
                         first_check = false;
                         checked_tx.send(()).unwrap();
@@ -344,7 +340,7 @@ mod tests {
         });
 
         checked_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        *lock_recover(&generation) = Some(23);
+        *generation.lock_recover() = Some(23);
         pulse(&signal);
         continue_tx.send(()).unwrap();
 
@@ -372,7 +368,7 @@ mod tests {
                 || {
                     checks += 1;
                     checked_tx.send(checks).unwrap();
-                    let (generation, is_recording) = *lock_recover(&waiter_state);
+                    let (generation, is_recording) = *waiter_state.lock_recover();
                     is_recording.then_some(generation)
                 },
             );
@@ -384,7 +380,7 @@ mod tests {
         checked_rx.recv_timeout(Duration::from_secs(1)).unwrap();
         assert!(done_rx.recv_timeout(Duration::from_millis(50)).is_err());
 
-        *lock_recover(&state) = (31, true);
+        *state.lock_recover() = (31, true);
         pulse(&signal);
         checked_rx.recv_timeout(Duration::from_secs(1)).unwrap();
         assert_eq!(

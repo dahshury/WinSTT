@@ -56,6 +56,8 @@ export interface FeatureRowProps {
 	 *  off-state dim, which leaves them usable. */
 	disabled?: boolean;
 	disabledTooltip?: ReactNode;
+	/** Inline content after the feature name (e.g. its shortcut hint). */
+	labelAddon?: ReactNode;
 	onAssign: (configurationId: string) => void;
 	/** Opens the profile editor (the renamed Playground). */
 	onCreateProfile: () => void;
@@ -71,6 +73,7 @@ export function FeatureRow({
 	configurations,
 	disabled = false,
 	disabledTooltip,
+	labelAddon,
 	onAssign,
 	onCreateProfile,
 	onToggle,
@@ -152,8 +155,13 @@ export function FeatureRow({
 						<HugeiconsIcon icon={FEATURE_ICONS[assignment.feature]} size={13} />
 					</span>
 					<div className="flex min-w-0 flex-col gap-0.5">
-						<span className="truncate font-medium text-body text-foreground leading-tight">
-							{featureLabel}
+						<span className="flex min-w-0 items-center gap-2">
+							<span className="truncate font-medium text-body text-foreground leading-tight">
+								{featureLabel}
+							</span>
+							{labelAddon ? (
+								<span className="inline-flex shrink-0">{labelAddon}</span>
+							) : null}
 						</span>
 						<span className="truncate text-body-sm text-foreground-muted leading-snug">
 							{t(FEATURE_CAPTION_KEY[assignment.feature])}

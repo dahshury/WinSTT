@@ -3,11 +3,7 @@ import { Combobox } from "@base-ui/react/combobox";
 import { Tooltip as TooltipProvider } from "@base-ui/react/tooltip";
 // The card now consumes `useTranslations` (the Suggested "needs more memory"
 // tooltip), so the raw RTL render would throw — same move as SttModelCard.
-import {
-	fireEvent,
-	render,
-	screen,
-} from "@/shared/ui/model-picker/test/render-with-intl";
+import { fireEvent, render, screen } from "@test/render";
 import type { TtsModelInfo, TtsModelState } from "@/entities/tts-catalog";
 import { type QuantDownloadSnapshot, TtsModelCard } from "./TtsModelCard";
 

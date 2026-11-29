@@ -3,8 +3,8 @@
 // When `general.preview_before_pasting` is on, `TranscribeAction::stop` holds
 // the finalized text back from the auto-paste and shows the editable preview
 // pill (the overlay made interactive + grown — see `winstt::commands::overlay`).
-// The renderer then drives Send → `confirm_paste` (restore the captured target
-// window to the foreground, paste, tear down) or dismiss → `cancel_preview`
+// The renderer then drives Send → `preview_confirm_paste` (restore the captured target
+// window to the foreground, paste, tear down) or dismiss → `preview_cancel`
 // (tear down, no paste).
 //
 // Focus model: the editable preview textarea takes keyboard focus, so the target
@@ -411,7 +411,7 @@ impl Drop for ThreadInputAttach {
 /// deferred.
 #[tauri::command]
 #[specta::specta]
-pub async fn confirm_paste(app: AppHandle, text: String) -> Result<(), String> {
+pub async fn preview_confirm_paste(app: AppHandle, text: String) -> Result<(), String> {
     let preview = match app
         .try_state::<PreviewState>()
         .and_then(|state| state.take())
@@ -444,7 +444,7 @@ pub async fn confirm_paste(app: AppHandle, text: String) -> Result<(), String> {
             && let Err(e) = crate::clipboard::paste(text_to_paste, app_for_paste.clone())
         {
             log::error!("[preview] confirm paste failed: {e}");
-            crate::winstt::commands::events::emit_paste_error(&app_for_paste);
+            crate::clipboard::emit_paste_error(&app_for_paste);
         }
         // Tear down AFTER the paste so the geometry/focus changes can't race the
         // Ctrl+V into the just-restored target window.
@@ -459,7 +459,7 @@ pub async fn confirm_paste(app: AppHandle, text: String) -> Result<(), String> {
 /// recording). Tears down the preview overlay and drops the captured target.
 #[tauri::command]
 #[specta::specta]
-pub async fn cancel_preview(app: AppHandle) -> Result<(), String> {
+pub async fn preview_cancel(app: AppHandle) -> Result<(), String> {
     if let Some(state) = app.try_state::<PreviewState>() {
         state.clear();
     }

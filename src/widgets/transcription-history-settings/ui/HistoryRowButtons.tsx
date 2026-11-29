@@ -15,6 +15,7 @@ import { COPY_FEEDBACK_MS, copyToClipboard } from "@/shared/lib/clipboard";
 import { cn } from "@/shared/lib/cn";
 import { Spinner } from "@/shared/ui/spinner";
 import { Tooltip } from "@/shared/ui/tooltip";
+import { useTranslations } from "use-intl";
 
 export function PlayButton({
 	loading,
@@ -137,10 +138,11 @@ export function DeleteButton({
 	entryId: string;
 	onDelete: (id: string) => void;
 }) {
+	const tHistory = useTranslations("history");
 	return (
 		<Tooltip content="Delete entry">
 			<BaseButton
-				aria-label="Delete entry"
+				aria-label={tHistory("deleteEntry")}
 				className="inline-flex size-7 items-center justify-center text-foreground-muted transition-[color,background-color,transform] hover:bg-error/15 hover:text-error active:scale-95"
 				onClick={() => {
 					onDelete(entryId);

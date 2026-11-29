@@ -6,6 +6,7 @@ import { InfoTooltip } from "@/shared/ui/info-tooltip";
 import { PendingBadge } from "@/shared/ui/pending";
 import { Tooltip } from "@/shared/ui/tooltip";
 import { Toggle } from "@/shared/ui/toggle";
+import { useTranslations } from "use-intl";
 
 export interface SettingSubsectionProps {
 	/** When true the subsection is mid-transition (e.g. the model is warming into
@@ -55,6 +56,7 @@ export function SettingSubsection({
 	busy = false,
 	contentDisabled = false,
 }: SettingSubsectionProps) {
+	const tCommon = useTranslations("common");
 	const hasToggle = onToggle !== undefined;
 	// Body is inert when the toggle is off OR while a transition is in flight
 	// (`busy`) — the user enabled it, but the controls shouldn't be touched until
@@ -65,7 +67,7 @@ export function SettingSubsection({
 	const toggle = hasToggle ? (
 		<PendingBadge pending={busy}>
 			<Toggle
-				aria-label={`Toggle ${title}`}
+				aria-label={tCommon("toggleNamed", { title })}
 				checked={toggled ?? false}
 				disabled={toggleDisabled || busy}
 				onCheckedChange={onToggle}

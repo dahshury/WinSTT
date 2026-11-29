@@ -152,7 +152,7 @@ pub(crate) fn activate_runtime_after_onboarding(app_handle: &AppHandle) {
 }
 
 pub(crate) fn deactivate_runtime_for_onboarding(app_handle: &AppHandle) {
-    crate::winstt::commands::onboarding::set_onboarding_active(true);
+    crate::winstt::onboarding_state::set_onboarding_active(true);
     crate::shortcut::disarm_all_shortcuts(app_handle);
     crate::winstt::commands::settings::disarm_wakeword_runtime_for_onboarding(app_handle);
 
@@ -208,7 +208,7 @@ pub(crate) fn warm_models_after_onboarding(app_handle: &AppHandle) {
 pub(crate) fn schedule_winstt_background_warmups(app_handle: &AppHandle) {
     use crate::winstt::managers::LlmManager;
 
-    let settings = crate::winstt::commands::settings::read_settings_raw(app_handle);
+    let settings = crate::winstt::settings_store::read_settings_raw(app_handle);
     if crate::winstt::commands::settings::should_warm_tts(&settings) {
         crate::winstt::commands::settings::warm_tts_async(app_handle);
     }
@@ -216,7 +216,7 @@ pub(crate) fn schedule_winstt_background_warmups(app_handle: &AppHandle) {
     // start the idle watcher (idempotent; no-ops while nothing is loaded) so the
     // dictionary model unloads on the same schedule as STT/TTS/LLM.
     crate::winstt::encoder_dict::update_idle_unload_timeout(
-        crate::winstt::commands::settings::core_timeout_from_winstt(
+        crate::winstt::settings_store::core_timeout_from_winstt(
             settings.global.model_unload_timeout,
         ),
     );

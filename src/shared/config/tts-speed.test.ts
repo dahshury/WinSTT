@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
 	clampTtsSpeed,
+	DEFAULT_TTS_SPEED,
 	nextTtsSpeedPreset,
 	ttsSpeedPresets,
 	ttsSpeedRange,
@@ -55,5 +56,16 @@ describe("clampTtsSpeed", () => {
 	it("leaves other engines' speeds within 0.5–2.0 untouched", () => {
 		expect(clampTtsSpeed("kokoro-82m", 1.5)).toBe(1.5);
 		expect(clampTtsSpeed("kokoro-82m", 2)).toBe(2);
+	});
+
+	it("falls back to the default speed for non-finite input", () => {
+		expect(clampTtsSpeed("supertonic-3", Number.NaN)).toBe(DEFAULT_TTS_SPEED);
+		expect(clampTtsSpeed("kokoro-82m", Number.NaN)).toBe(DEFAULT_TTS_SPEED);
+		expect(clampTtsSpeed("kokoro-82m", Number.POSITIVE_INFINITY)).toBe(
+			DEFAULT_TTS_SPEED,
+		);
+		expect(clampTtsSpeed(undefined, Number.NEGATIVE_INFINITY)).toBe(
+			DEFAULT_TTS_SPEED,
+		);
 	});
 });

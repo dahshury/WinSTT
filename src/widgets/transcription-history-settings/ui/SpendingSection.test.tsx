@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach } from "bun:test";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import type { CostAnalytics } from "../lib/cost-analytics";
 import { SpendingSection } from "./SpendingSection";
 

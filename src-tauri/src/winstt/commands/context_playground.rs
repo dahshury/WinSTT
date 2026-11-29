@@ -8,7 +8,7 @@
 // The renderer (`views/context-playground`) calls the generated commands directly:
 //   `context_playground_set_live`  ({ enabled })
 //   `context_playground_arm_deep`
-//   `close_window` (handled by windows.rs)
+//   `window_close` (handled by windows.rs)
 //   `context-playground:report` event (push)
 //
 // Capture model (matches the reference `decideTick` state machine exactly):
@@ -33,14 +33,15 @@
 // `context-playground` Cargo feature is enabled. A mismatched renderer flag can
 // therefore never turn the raw UIA snapshot surface on in shipped builds.
 
+use crate::winstt::event_names;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use once_cell::sync::Lazy;
 use serde::Serialize;
 use specta::Type;
-use tauri::{AppHandle, Emitter, Manager, State};
+use std::sync::LazyLock;
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::winstt::context::{
     ContextMode, ContextReader, WindowContextSnapshot, apply_deny_list, format_context_for_prompt,
@@ -50,7 +51,6 @@ use crate::winstt::managers::ContextManager;
 
 use super::settings::read_settings;
 
-const EVT_REPORT: &str = "context-playground:report";
 const POLL_INTERVAL_MS: u64 = 750;
 /// The native helper's hard axHtml cap (mirrors AX_HTML_CAP surfaced to the UI).
 const AX_HTML_CAP: u64 = 60_000;
@@ -69,10 +69,10 @@ static CAPTURING: AtomicBool = AtomicBool::new(false);
 static LOOP_GEN: AtomicU64 = AtomicU64::new(0);
 /// Callback-backed wake for state changes that should interrupt a parked loop.
 /// The generation makes notifications latch across the check-to-wait race.
-static LOOP_WAKE: Lazy<LoopWake> = Lazy::new(LoopWake::default);
+static LOOP_WAKE: LazyLock<LoopWake> = LazyLock::new(LoopWake::default);
 /// Last "waiting" reason pushed (dedupe the 750ms heartbeat). Reset after a real
 /// report so the next wait re-pushes. Mirrors `lastWaitReason`.
-static LAST_WAIT: Lazy<Mutex<Option<&'static str>>> = Lazy::new(|| Mutex::new(None));
+static LAST_WAIT: LazyLock<Mutex<Option<&'static str>>> = LazyLock::new(|| Mutex::new(None));
 
 #[derive(Default)]
 struct LoopWake {
@@ -228,12 +228,6 @@ fn to_view(s: &WindowContextSnapshot) -> ContextSnapshotView {
     }
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
-
 fn char_count(opt: Option<&str>) -> u64 {
     opt.map_or(0, |s| s.chars().count() as u64)
 }
@@ -322,7 +316,7 @@ fn build_report(
     ContextDebugReport {
         asr_prompt_tail: asr_tail,
         asr_prompt_tail_raw: raw_tail.trim().to_string(),
-        captured_at: now_ms(),
+        captured_at: crate::helpers::time::now_ms(),
         contentless,
         context_awareness_enabled,
         deep,
@@ -338,37 +332,6 @@ fn build_report(
         ocr_used,
         prompt_fragment,
         raw_snapshot: to_view(raw),
-    }
-}
-
-fn disabled_report() -> ContextDebugReport {
-    ContextDebugReport {
-        asr_prompt_tail: String::new(),
-        asr_prompt_tail_raw: String::new(),
-        captured_at: now_ms(),
-        contentless: true,
-        context_awareness_enabled: false,
-        deep: false,
-        denied: true,
-        denied_reason: Some(CONTEXT_PLAYGROUND_DISABLED_REASON.to_string()),
-        duration_ms: 0,
-        filtered_snapshot: ContextSnapshotView::default(),
-        has_caret: false,
-        is_ide: false,
-        is_terminal: false,
-        metrics: ContextMetrics {
-            ax_html_cap: AX_HTML_CAP,
-            ax_html_chars: 0,
-            deny_list_size: 0,
-            focused_text_chars: 0,
-            prompt_fragment_chars: 0,
-            text_after_chars: 0,
-            text_before_chars: 0,
-        },
-        modes: None,
-        ocr_used: false,
-        prompt_fragment: String::new(),
-        raw_snapshot: ContextSnapshotView::default(),
     }
 }
 
@@ -394,7 +357,7 @@ pub(crate) fn notify_context_playground_focus_changed() {
 }
 
 fn push(app: &AppHandle, payload: ContextPlaygroundPush) {
-    let _ = app.emit(EVT_REPORT, payload);
+    let _ = app.emit(event_names::CONTEXT_PLAYGROUND_REPORT, payload);
 }
 
 fn push_report(app: &AppHandle, report: ContextDebugReport) {
@@ -404,7 +367,7 @@ fn push_report(app: &AppHandle, report: ContextDebugReport) {
     push(
         app,
         ContextPlaygroundPush::Report {
-            at: now_ms(),
+            at: crate::helpers::time::now_ms(),
             report,
         },
     );
@@ -420,7 +383,7 @@ fn push_waiting(app: &AppHandle, reason: &'static str) {
     push(
         app,
         ContextPlaygroundPush::Waiting {
-            at: now_ms(),
+            at: crate::helpers::time::now_ms(),
             reason: reason.to_string(),
         },
     );
@@ -451,29 +414,6 @@ fn snapshot_has_content(snapshot: &WindowContextSnapshot) -> bool {
             .ax_html
             .as_deref()
             .is_some_and(|s| !s.trim().is_empty())
-}
-
-/// Capture one mode against a specific top-level HWND. Used by non-interrupting
-/// harness runs where the target browser window is occluded or not foreground.
-fn capture_mode_hwnd(
-    context: &ContextManager,
-    mode: ContextMode,
-    label: &str,
-    hwnd: u64,
-) -> ContextModeResult {
-    let start = std::time::Instant::now();
-    let snapshot = context.read_hwnd(mode, hwnd);
-    let duration_ms = start.elapsed().as_millis() as u64;
-    ContextModeResult {
-        duration_ms,
-        mode: label.to_string(),
-        ok: snapshot_has_content(&snapshot),
-        snapshot: to_view(&snapshot),
-    }
-}
-
-fn parse_hwnd_arg(hwnd: &str) -> Option<u64> {
-    hwnd.trim().parse::<u64>().ok().filter(|value| *value > 0)
 }
 
 /// Run a live (tree-only) or deep (all-four-modes) capture and push the report.
@@ -656,108 +596,12 @@ pub fn context_playground_arm_deep(app: AppHandle) {
     start_polling(app);
 }
 
-/// One-shot capture (kept for parity with `debug_read_context`'s mode probe; the
-/// live loop is the primary path). Returns the full report so a caller can read
-/// it synchronously without subscribing to the push channel.
-#[tauri::command]
-#[specta::specta]
-pub fn context_playground_capture(
-    app: AppHandle,
-    context: State<'_, Arc<ContextManager>>,
-    deep: bool,
-) -> ContextDebugReport {
-    if !CONTEXT_PLAYGROUND_BUILD_ENABLED {
-        let _ = (app, context, deep);
-        warn_disabled("context_playground_capture");
-        return disabled_report();
-    }
-    let settings = read_settings(&app);
-    let deny_list = settings.general.context_deny_list.clone();
-    let context_awareness_enabled = settings.general.context_awareness;
-    let reader: &ContextManager = context.inner().as_ref();
-    let start = std::time::Instant::now();
-    let raw = ContextReader::read(reader, ContextMode::Tree);
-    let modes = if deep {
-        Some(vec![
-            capture_mode(reader, ContextMode::Tree, "tree"),
-            capture_mode(reader, ContextMode::Split, "split"),
-            capture_mode(reader, ContextMode::Focused, "default"),
-            capture_mode(reader, ContextMode::Selection, "selection"),
-        ])
-    } else {
-        None
-    };
-    let duration_ms = start.elapsed().as_millis() as u64;
-    build_report(
-        &raw,
-        deep,
-        context_awareness_enabled,
-        &deny_list,
-        duration_ms,
-        modes,
-    )
-}
-
-/// One-shot capture against a specific top-level HWND. This lets the context
-/// harness target a Chrome window without bringing it to the OS foreground.
-#[tauri::command]
-#[specta::specta]
-pub fn context_playground_capture_hwnd(
-    app: AppHandle,
-    context: State<'_, Arc<ContextManager>>,
-    hwnd: String,
-    deep: bool,
-) -> ContextDebugReport {
-    if !CONTEXT_PLAYGROUND_BUILD_ENABLED {
-        let _ = (app, context, hwnd, deep);
-        warn_disabled("context_playground_capture_hwnd");
-        return disabled_report();
-    }
-    let Some(hwnd) = parse_hwnd_arg(&hwnd) else {
-        let _ = (app, context, deep);
-        return disabled_report();
-    };
-    let settings = read_settings(&app);
-    let deny_list = settings.general.context_deny_list.clone();
-    let context_awareness_enabled = settings.general.context_awareness;
-    let reader: &ContextManager = context.inner().as_ref();
-    let start = std::time::Instant::now();
-    let raw = reader.read_hwnd(ContextMode::Tree, hwnd);
-    let modes = if deep {
-        Some(vec![
-            capture_mode_hwnd(reader, ContextMode::Tree, "tree", hwnd),
-            capture_mode_hwnd(reader, ContextMode::Split, "split", hwnd),
-            capture_mode_hwnd(reader, ContextMode::Focused, "default", hwnd),
-            capture_mode_hwnd(reader, ContextMode::Selection, "selection", hwnd),
-        ])
-    } else {
-        None
-    };
-    let duration_ms = start.elapsed().as_millis() as u64;
-    build_report(
-        &raw,
-        deep,
-        context_awareness_enabled,
-        &deny_list,
-        duration_ms,
-        modes,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn snap() -> WindowContextSnapshot {
         WindowContextSnapshot::default()
-    }
-
-    #[test]
-    fn parse_hwnd_arg_accepts_decimal_strings_only() {
-        assert_eq!(parse_hwnd_arg("264342"), Some(264342));
-        assert_eq!(parse_hwnd_arg(" 264342 "), Some(264342));
-        assert_eq!(parse_hwnd_arg("0"), None);
-        assert_eq!(parse_hwnd_arg("not-a-hwnd"), None);
     }
 
     #[test]

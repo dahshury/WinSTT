@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import {
 	matchesSearchQuery,
 	useSettingsSearchKeywords,

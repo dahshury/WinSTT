@@ -7,6 +7,7 @@ use super::{
     LoadedEngine, LoadingGuard, ModelStateEvent, SttWarmupOutcome, TranscriptionManager,
     WarmingGuard, is_degenerate_decode_error,
 };
+use crate::winstt::event_names;
 use crate::winstt::stt::BackendRoute;
 use anyhow::Result;
 use log::{debug, error, info, warn};
@@ -61,7 +62,7 @@ impl TranscriptionManager {
         self.idle_watcher_signal.notify();
 
         let _ = self.app_handle.emit(
-            crate::winstt::commands::events::names::MODEL_STATE_CHANGED,
+            event_names::MODEL_STATE_CHANGED,
             ModelStateEvent {
                 event_type: "unloaded".to_string(),
                 model_id: None,
@@ -222,7 +223,7 @@ impl TranscriptionManager {
         // Best-effort display name (catalog → display, else the raw id).
         let model_name = self.backend.display_name_for(&model_id);
         let _ = self.app_handle.emit(
-            crate::winstt::commands::events::names::MODEL_STATE_CHANGED,
+            event_names::MODEL_STATE_CHANGED,
             ModelStateEvent {
                 event_type: "loading_completed".to_string(),
                 model_id: Some(model_id),
@@ -566,7 +567,7 @@ impl TranscriptionManager {
 
         let emit_failed = |msg: &str, model_name: &str| {
             let _ = self.app_handle.emit(
-                crate::winstt::commands::events::names::MODEL_STATE_CHANGED,
+                event_names::MODEL_STATE_CHANGED,
                 ModelStateEvent {
                     event_type: "loading_failed".to_string(),
                     model_id: Some(model_id.to_string()),
@@ -588,7 +589,7 @@ impl TranscriptionManager {
         // emit loading_started (parity with the legacy path's event surface) — BEFORE the resolve,
         // matching the original ordering so the picker chip shows "Switching…" immediately.
         let _ = self.app_handle.emit(
-            crate::winstt::commands::events::names::MODEL_STATE_CHANGED,
+            event_names::MODEL_STATE_CHANGED,
             ModelStateEvent {
                 event_type: "loading_started".to_string(),
                 model_id: Some(model_id.to_string()),
@@ -667,7 +668,7 @@ impl TranscriptionManager {
         self.touch_activity();
 
         let _ = self.app_handle.emit(
-            crate::winstt::commands::events::names::MODEL_STATE_CHANGED,
+            event_names::MODEL_STATE_CHANGED,
             ModelStateEvent {
                 event_type: "loading_completed".to_string(),
                 model_id: Some(model_id.to_string()),

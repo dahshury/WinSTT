@@ -21,6 +21,7 @@ import {
 } from "./card-constants";
 import { FavoriteToggle } from "./FavoriteToggle";
 import { useModelPickerShortcut } from "../model-picker-shortcuts";
+import { useTranslations } from "use-intl";
 
 export interface ModelCardProps {
 	/** Right-aligned action slot (e.g. expand chevron / "+N variants"). */
@@ -226,6 +227,7 @@ function RightCluster({
 	trailing,
 	unavailable,
 }: RightClusterProps) {
+	const t = useTranslations("modelPicker");
 	return (
 		<div
 			className={cn("flex shrink-0 items-start", compact ? "gap-2" : "gap-3")}
@@ -239,7 +241,7 @@ function RightCluster({
 			<div className="flex items-center gap-0.5">
 				{shortcutLabel ? (
 					<kbd
-						aria-label={`Keyboard shortcut ${shortcutLabel}`}
+						aria-label={t("keyboardShortcutAria", { shortcut: shortcutLabel })}
 						className="me-1 inline-flex h-4 min-w-0 select-none items-center justify-center rounded-sm border border-divider bg-foreground/[0.045] px-1.5 font-mono font-medium text-[9px] text-foreground-dim tabular-nums leading-none"
 					>
 						{shortcutLabel}
@@ -296,6 +298,7 @@ export function ModelCard({
 	trailing,
 	shelf,
 }: ModelCardProps) {
+	const t = useTranslations("modelPicker");
 	const shortcutLabel = useModelPickerShortcut(dataModelId);
 	// A `div` card becomes body-clickable (rather than just exposing actions)
 	// when given a handler and not unavailable — `combobox-item` rows select via
@@ -387,7 +390,7 @@ export function ModelCard({
 		return (
 			<div className={cardClass} data-model-id={dataModelId}>
 				<button
-					aria-label={`Select ${name}`}
+					aria-label={t("selectModelAria", { name })}
 					className="absolute inset-0 rounded-lg border-0 bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/70"
 					onClick={onBodyClick}
 					type="button"

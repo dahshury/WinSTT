@@ -82,6 +82,7 @@ import type {
 	OllamaModelSelectorProps,
 	PausedPullState,
 } from "./ollama-selector-types";
+import { useTranslations } from "use-intl";
 
 const DEFAULT_PLACEHOLDER = "Select a model";
 const OLLAMA_SELECTOR_UI_STORAGE_KEY = "winstt:model-picker:ollama-ui";
@@ -381,6 +382,7 @@ function OllamaModelPickerSurface({
 	state,
 	triggerNode,
 }: OllamaModelPickerSurfaceProps) {
+	const t = useTranslations("modelPicker");
 	return (
 		<ModelPicker<OllamaModel, OllamaModel | null>
 			disabled={state.availability === "disabled"}
@@ -422,7 +424,7 @@ function OllamaModelPickerSurface({
 			popupHeightClass={popupHeightClass}
 			popupRef={setPopupNode}
 			popupWidthClass={popupWidthClass}
-			searchPlaceholder="Search models or enter an Ollama tag"
+			searchPlaceholder={t("searchOllamaPlaceholder")}
 			selectedItemKey={selectedItemKey}
 			sidebarSlot={sidebarSlot}
 			trigger={triggerNode}

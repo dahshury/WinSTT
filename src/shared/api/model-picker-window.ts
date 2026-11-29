@@ -61,7 +61,7 @@ export function openModelPickerAtRect(
 	// Suppress existing cards and pending hover delays before native placement.
 	setModelPickerWindowOpen(true);
 	void commands
-		.openWindow(
+		.windowOpen(
 			"model-picker",
 			payload.x,
 			payload.y,
@@ -99,5 +99,5 @@ export function openLlmModelPickerAtRect(
 
 export function closeModelPicker(): void {
 	setModelPickerWindowOpen(false);
-	void commands.closeWindow("model-picker");
+	void commands.windowClose("model-picker");
 }

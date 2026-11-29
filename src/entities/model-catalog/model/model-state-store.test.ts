@@ -1,51 +1,36 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { asInvalid } from "@test/lib/cast";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import {
+	emitNativeEvent,
+	mockCommand,
+	nativeListenerCount,
+} from "@test/native";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
 import type {
 	ModelStateEntry,
 	SttModelLifecycleSnapshot,
 	SystemInfoEntry,
 } from "@/shared/api/ipc-client";
 
-// Per-test overrides so different cases can flip what fetchModelsWithState
-// resolves with and capture the callbacks wired by onModelCacheChanged /
-// onSttModelLifecycle. Bun's `mock.module` installs a PROCESS-GLOBAL cache,
-// so the implementations defined here are also visible to other tests that
-// import `@/shared/api/ipc-client` — keep the surface in sync with catalog-store.test.ts.
+// Per-test overrides so different cases can flip what `fetchModelsWithState`
+// resolves with. The real wrapper calls the generated
+// `stt_list_models_with_state` command; the fake is re-installed per test
+// (the harness clears fakes). Cache / lifecycle pushes are emitted as the real
+// `stt:model-cache-changed` / `stt:model-lifecycle` events.
 const ipcOverrides: {
 	payload: { states: ModelStateEntry[]; system_info: SystemInfoEntry } | null;
-	cacheCb: ((id: string) => void) | null;
-	lifecycleCb: ((snapshot: SttModelLifecycleSnapshot) => void) | null;
 } = {
 	payload: null,
-	cacheCb: null,
-	lifecycleCb: null,
 };
 
 const fetchSpy = mock(async () => ipcOverrides.payload);
 
-// Spread the COMPLETE, behavior-faithful ipc-client fake, then override only
-// the exports this suite controls. bun:test's `mock.module` is process-global
-// and never torn down, so a partial shim leaks an incomplete module into
-// every later test file. `ipcClientMock()` exposes every real export and
-// routes each through `window.nativeBridge` exactly as the real module, so the
-// leak is harmless regardless of file order.
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	fetchModelsWithState: fetchSpy,
-	onModelCacheChanged: (cb: (id: string) => void) => {
-		ipcOverrides.cacheCb = cb;
-		return () => {
-			ipcOverrides.cacheCb = null;
-		};
-	},
-	onSttModelLifecycle: (cb: (snapshot: SttModelLifecycleSnapshot) => void) => {
-		ipcOverrides.lifecycleCb = cb;
-		return () => {
-			ipcOverrides.lifecycleCb = null;
-		};
-	},
-}));
+beforeEach(() => {
+	mockCommand(
+		"stt_list_models_with_state",
+		async () => (await fetchSpy()) as never,
+	);
+});
 
 const {
 	useModelStateStore,
@@ -232,19 +217,18 @@ describe("useModelStateStore.refresh", () => {
 describe("initModelStateStore", () => {
 	test("subscribes to cache + lifecycle pushes and triggers refresh on callback", async () => {
 		resetStore();
-		ipcOverrides.cacheCb = null;
-		ipcOverrides.lifecycleCb = null;
 		const unsub = initModelStateStore();
-		expect(ipcOverrides.cacheCb).not.toBeNull();
-		expect(ipcOverrides.lifecycleCb).not.toBeNull();
+		expect(nativeListenerCount(NATIVE_EVENTS.STT_MODEL_CACHE_CHANGED)).toBe(1);
+		expect(nativeListenerCount(NATIVE_EVENTS.STT_MODEL_LIFECYCLE)).toBe(1);
 
 		// Cache-changed push should trigger a fresh refresh().
 		ipcOverrides.payload = {
 			states: [makeEntry("from-cache")],
 			system_info: SYSTEM_INFO,
 		};
-		const cacheCb = ipcOverrides.cacheCb as ((id: string) => void) | null;
-		cacheCb?.("from-cache");
+		emitNativeEvent(NATIVE_EVENTS.STT_MODEL_CACHE_CHANGED, {
+			modelId: "from-cache",
+		});
 		// Wait a microtask so the in-flight refresh() promise resolves.
 		await new Promise((r) => setTimeout(r, 0));
 		expect(
@@ -256,16 +240,16 @@ describe("initModelStateStore", () => {
 			states: [makeEntry("from-swap")],
 			system_info: SYSTEM_INFO,
 		};
-		const lifecycleCb = ipcOverrides.lifecycleCb as
-			| ((snapshot: SttModelLifecycleSnapshot) => void)
-			| null;
-		lifecycleCb?.({ phase: "active" } as SttModelLifecycleSnapshot);
+		emitNativeEvent(NATIVE_EVENTS.STT_MODEL_LIFECYCLE, {
+			phase: "active",
+		} as SttModelLifecycleSnapshot);
 		await new Promise((r) => setTimeout(r, 0));
 		expect(useModelStateStore.getState().statesById["from-swap"]).toBeDefined();
 
 		// Unsubscribing tears both callbacks down.
 		unsub();
-		expect(ipcOverrides.cacheCb).toBeNull();
-		expect(ipcOverrides.lifecycleCb).toBeNull();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(nativeListenerCount(NATIVE_EVENTS.STT_MODEL_CACHE_CHANGED)).toBe(0);
+		expect(nativeListenerCount(NATIVE_EVENTS.STT_MODEL_LIFECYCLE)).toBe(0);
 	});
 });

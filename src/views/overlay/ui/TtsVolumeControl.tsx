@@ -6,6 +6,7 @@ import {
 	useTtsPlaybackStore,
 } from "../model/tts-playback-store";
 import { CHIP_SHADOW, GLASS_SURFACE } from "./overlay-shell.shared";
+import { useTranslations } from "use-intl";
 
 /**
  * Speaker glyph for the volume toggle. Shows sound waves when audible and a
@@ -50,6 +51,7 @@ function VolumeGlyph({ muted, size }: { muted: boolean; size: number }) {
  * store helpers.
  */
 export function TtsVolumeControl() {
+	const t = useTranslations("tts");
 	const volume = useTtsPlaybackStore((s) => s.volume);
 	const muted = useTtsPlaybackStore((s) => s.muted);
 	const effectiveVolume = muted ? 0 : volume;
@@ -68,7 +70,7 @@ export function TtsVolumeControl() {
 	return (
 		<div className="group/volume pointer-events-auto flex items-center">
 			<BaseButton
-				aria-label={displayMuted ? "Unmute" : "Mute"}
+				aria-label={displayMuted ? t("overlayUnmute") : t("overlayMute")}
 				className={`relative flex size-[18px] shrink-0 items-center justify-center rounded-full text-overlay-foreground/75 transition-colors hover:text-overlay-foreground focus:outline-none focus-visible:ring-1 focus-visible:ring-overlay-foreground/40 ${GLASS_SURFACE} ${CHIP_SHADOW}`}
 				onClick={toggleTtsMuted}
 				style={{ boxSizing: "border-box" }}
@@ -79,7 +81,7 @@ export function TtsVolumeControl() {
 			<div className="h-5 w-0 overflow-hidden opacity-0 transition-[width,opacity] duration-200 ease-out group-focus-within/volume:w-14 group-focus-within/volume:opacity-100 group-hover/volume:w-14 group-hover/volume:opacity-100">
 				<div className="h-full pl-2">
 					<BaseSlider.Root
-						aria-label="Volume"
+						aria-label={t("overlayVolume")}
 						className="group/vol relative flex h-full touch-none select-none items-center"
 						max={1}
 						min={0}

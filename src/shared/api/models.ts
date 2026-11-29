@@ -303,10 +303,9 @@ export interface OpenRouterTtsScanResult {
 }
 
 // ── Cloud STT ────────────────────────────────────────────────────────────────
-// `verifyCloudSttCredential` returns `CloudSttVerifyPayload` ({ ok, code,
-// message }) in bindings, but it types `code` as a bare `string | null` — it
-// does NOT expose the closed `CloudSttProvider` / `CloudSttErrorCode` literal
-// unions the renderer relies on (exhaustive `Record<CloudSttProvider, …>`,
+// Bindings type cloud-STT error codes as a bare `string | null` — they do NOT
+// expose the closed `CloudSttProvider` / `CloudSttErrorCode` literal unions the
+// renderer relies on (exhaustive `Record<CloudSttProvider, …>`,
 // `code === "network"` routing). The Rust `CloudSttErrorCode` enum
 // (winstt/cloud_stt.rs) carries internal-only variants (`audio_too_large`,
 // `aborted`, `timeout`) the renderer never receives, so deriving it would widen
@@ -330,15 +329,15 @@ export type CloudSttErrorCode =
 export type IntegrationCloudProvider = Exclude<CloudSttProvider, "openrouter">;
 
 // ── STT IPC parameter/method/status vocabularies ─────────────────────────────
-// These mirror the dictation IPC surface (winstt_get_parameter / _set_parameter
-// / winstt_call_method) and the server-status broadcast. They have no
+// These mirror the dictation IPC surface (stt_get_parameter / _set_parameter
+// / stt_call_method) and the server-status broadcast. They have no
 // specta-emitted Rust source, so they are hand-mirrored here (kept in lockstep
 // with `schema.zod.ts`'s `AllowedParameter` / `AllowedMethod` / `ServerStatus`).
 
 /** STT server lifecycle status, broadcast on the `stt:server-status` channel. */
 export type ServerStatus = "idle" | "starting" | "running" | "error";
 
-/** Parameters accepted by `winstt_get_parameter` / `winstt_set_parameter`. */
+/** Parameters accepted by `stt_get_parameter` / `stt_set_parameter`. */
 export type AllowedParameter =
 	| "model"
 	| "language"
@@ -350,7 +349,7 @@ export type AllowedParameter =
 	| "last_transcription_bytes"
 	| "last_transcription_bytes_b64"
 	| "speech_end_silence_start"
-	| "is_recording"
+	| "audio_is_recording"
 	| "use_wake_words"
 	| "silence_timing"
 	| "silence_endpoint_enabled"
@@ -371,7 +370,7 @@ export type AllowedParameter =
 	| "lazy_stream_close"
 	| "lazy_close_timeout_seconds";
 
-/** Methods callable via `winstt_call_method`. */
+/** Methods callable via `stt_call_method`. */
 export type AllowedMethod =
 	| "set_microphone"
 	| "abort"

@@ -16,13 +16,17 @@ import {
 	type ReactNode,
 } from "react";
 import { useTranslations } from "use-intl";
-import { commands } from "@/bindings";
-import { diagOpenLogsFolder, diagSaveBundle } from "@/shared/api/ipc-client";
+import {
+	diagOpenLogsFolder,
+	diagSaveBundle,
+	diagSetLogStreaming,
+} from "@/shared/api/ipc-client";
 import { onTyped } from "@/shared/api/native-boundary";
 import { NATIVE_EVENTS } from "@/shared/api/native-events";
 import { COPY_FEEDBACK_MS, copyToClipboard } from "@/shared/lib/clipboard";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
+import { errorText } from "@/shared/lib/errors";
 
 const MAX_LINES = 1000;
 const FLUSH_DELAY_MS = 250;
@@ -70,10 +74,6 @@ const LEVEL_CLASS: Record<string, string> = {
 	trace: "text-foreground-muted",
 	warn: "text-warning",
 };
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
 
 function formatLogTime(timestampMs: number): string {
 	const date = new Date(timestampMs);
@@ -192,7 +192,7 @@ export function LiveDebugLogViewer(): ReactNode {
 			}
 			if (backendEnabledRef.current) {
 				backendEnabledRef.current = false;
-				void commands.diagSetLogStreaming(false);
+				void diagSetLogStreaming(false).catch(() => undefined);
 			}
 		};
 	}, [scheduleFlush]);
@@ -205,27 +205,26 @@ export function LiveDebugLogViewer(): ReactNode {
 
 	const setBackendStreaming = async (enabled: boolean): Promise<boolean> => {
 		try {
-			const result = await commands.diagSetLogStreaming(enabled);
+			const streaming = await diagSetLogStreaming(enabled);
 			if (!mountedRef.current) {
-				if (enabled && result.status === "ok" && result.data) {
-					void commands.diagSetLogStreaming(false);
+				if (enabled && streaming) {
+					void diagSetLogStreaming(false).catch(() => undefined);
 				}
 				return false;
 			}
-			if (result.status === "error") {
-				setStream({ status: "error", message: result.error });
-				return false;
-			}
-			backendEnabledRef.current = result.data;
-			if (result.data) {
+			backendEnabledRef.current = streaming;
+			if (streaming) {
 				scheduleFlush();
 			}
-			return result.data === enabled;
-		} catch {
+			return streaming === enabled;
+		} catch (error) {
 			if (mountedRef.current) {
+				// A string is the backend's own error; anything else is a
+				// transport failure.
 				setStream({
 					status: "error",
-					message: t("liveLogsConnectionError"),
+					message:
+						typeof error === "string" ? error : t("liveLogsConnectionError"),
 				});
 			}
 			return false;
@@ -311,7 +310,7 @@ export function LiveDebugLogViewer(): ReactNode {
 			})
 			.catch((error: unknown) => {
 				if (mountedRef.current) {
-					setFileActionError(errorMessage(error));
+					setFileActionError(errorText(error));
 				}
 			})
 			.finally(() => {

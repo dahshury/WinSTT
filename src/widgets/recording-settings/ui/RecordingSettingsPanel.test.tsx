@@ -1,14 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mock } from "bun:test";
 import {
 	act,
 	fireEvent,
 	render,
 	screen,
 	type RenderResult,
+	waitFor,
 } from "@testing-library/react";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import { emitNativeEvent, mockCommand } from "@test/native";
+import { IntlProvider } from "@test/render";
+import { useModeTransitionStore } from "@/features/recording-mode-transition";
+import { DEFAULT_SETTINGS, useSettingsStore } from "@/entities/setting";
 import type { WakewordModelStatusPayload } from "@/shared/api/ipc-client";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
+import { RecordingSettingsPanel } from "./RecordingSettingsPanel";
 
 let wakewordStatus: WakewordModelStatusPayload = {
 	available: false,
@@ -26,53 +31,46 @@ const settingsSaveCalls: Array<{
 		recordingSound?: boolean;
 	};
 }> = [];
-let wakewordStatusListener:
-	| ((payload: WakewordModelStatusPayload) => void)
-	| null = null;
 
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	wakewordModelStatus: () => Promise.resolve(wakewordStatus),
-	wakewordStartModelDownload: () => {
+// The panel reaches the backend through the real wakeword commands and the
+// acknowledged `settings_patch` save; status pushes arrive as the
+// `wakeword:model-status` event.
+function installCommandFakes(): void {
+	mockCommand("wakeword_model_status", () => wakewordStatus as never);
+	mockCommand("wakeword_start_model_download", () => {
 		wakewordDownloadCalls.start += 1;
-		return Promise.resolve(wakewordStatus);
-	},
-	wakewordPauseModelDownload: () => {
+		return wakewordStatus as never;
+	});
+	mockCommand("wakeword_pause_model_download", () => {
 		wakewordDownloadCalls.pause += 1;
-		return Promise.resolve(wakewordStatus);
-	},
-	wakewordResumeModelDownload: () => {
+		return wakewordStatus as never;
+	});
+	mockCommand("wakeword_resume_model_download", () => {
 		wakewordDownloadCalls.resume += 1;
-		return Promise.resolve(wakewordStatus);
-	},
-	wakewordCancelModelDownload: () => {
+		return wakewordStatus as never;
+	});
+	mockCommand("wakeword_cancel_model_download", () => {
 		wakewordDownloadCalls.cancel += 1;
-		return Promise.resolve(wakewordStatus);
-	},
-	settingsSave: (settings: (typeof settingsSaveCalls)[number]) => {
-		settingsSaveCalls.push(settings);
-		return Promise.resolve();
-	},
-	onWakewordModelStatus: (
-		cb: (payload: WakewordModelStatusPayload) => void,
-	) => {
-		wakewordStatusListener = cb;
-		return () => {
-			if (wakewordStatusListener === cb) {
-				wakewordStatusListener = null;
-			}
-		};
-	},
-}));
-
-const { IntlProvider } = await import("@/app/providers/IntlProvider");
-const { useModeTransitionStore } = await import(
-	"@/features/recording-mode-transition"
-);
-const { DEFAULT_SETTINGS, useSettingsStore } = await import(
-	"@/entities/setting"
-);
-const { RecordingSettingsPanel } = await import("./RecordingSettingsPanel");
+		return wakewordStatus as never;
+	});
+	mockCommand(
+		"settings_snapshot",
+		() => ({ revision: 0, settings: DEFAULT_SETTINGS }) as never,
+	);
+	mockCommand("settings_patch", (request) => {
+		settingsSaveCalls.push(
+			request.settings as unknown as (typeof settingsSaveCalls)[number],
+		);
+		return {
+			applied: true,
+			changedSections: ["general"],
+			snapshot: {
+				revision: request.baseRevision + 1,
+				settings: DEFAULT_SETTINGS,
+			},
+		} as never;
+	});
+}
 
 let rendered: RenderResult | null = null;
 
@@ -133,7 +131,7 @@ function seedListenMode(recordingSound: boolean): void {
 
 function setWakewordStatus(next: WakewordModelStatusPayload): void {
 	wakewordStatus = next;
-	wakewordStatusListener?.(next);
+	emitNativeEvent(NATIVE_EVENTS.WAKEWORD_MODEL_STATUS, next);
 }
 
 async function flushWakewordStatus(): Promise<void> {
@@ -161,6 +159,7 @@ const IDLE_MODE_TRANSITION = {
 } as const;
 
 beforeEach(() => {
+	installCommandFakes();
 	setWakewordStatus({ available: false, downloading: false });
 	wakewordDownloadCalls = { cancel: 0, pause: 0, resume: 0, start: 0 };
 	settingsSaveCalls.length = 0;
@@ -224,7 +223,9 @@ describe("RecordingSettingsPanel", () => {
 		expect(useSettingsStore.getState().settings.general.recordingMode).toBe(
 			"ptt",
 		);
-		expect(settingsSaveCalls.at(-1)?.general?.recordingMode).toBe("ptt");
+		await waitFor(() => {
+			expect(settingsSaveCalls.at(-1)?.general?.recordingMode).toBe("ptt");
+		});
 		expect(settingsSaveCalls.at(-1)?.general?.recordingSound).toBe(true);
 	});
 
@@ -254,6 +255,9 @@ describe("RecordingSettingsPanel", () => {
 		expect(useSettingsStore.getState().settings.general.recordingMode).toBe(
 			"listen",
 		);
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
 		expect(settingsSaveCalls.length).toBe(savesBefore);
 		expect(
 			screen

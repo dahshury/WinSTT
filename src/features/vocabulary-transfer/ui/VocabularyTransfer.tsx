@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
-import { commands } from "@/bindings";
+import { settingsExportVocabulary } from "@/shared/api/ipc-client";
 import { useSettingsStore } from "@/entities/setting";
 import { generateId } from "@/shared/lib/generate-id";
 import { Button } from "@/shared/ui/button";
@@ -76,14 +76,11 @@ export function VocabularyTransfer({ kind }: { kind: VocabularyKind }) {
 		setStatus(undefined);
 		setError(false);
 		try {
-			const result = await commands.settingsExportVocabulary(
+			const result = await settingsExportVocabulary(
 				kind,
 				JSON.stringify(useSettingsStore.getState().settings[kind]),
 			);
-			if (
-				result.status === "error" ||
-				!(result.data.ok || result.data.cancelled)
-			) {
+			if (!(result.ok || result.cancelled)) {
 				throw new Error("export");
 			}
 		} catch {

@@ -1,6 +1,10 @@
 export { useDiarizationToggleStore } from "./model/diarization-toggle-store";
 export { DEFAULT_SETTINGS } from "./model/setting";
 export {
+	type ShortcutBindingId,
+	shortcutBindingValue,
+} from "./model/shortcut-bindings";
+export {
 	type SettingsHydrationStatus,
 	type SettingsWarning,
 	useSettingsHydrationStore,

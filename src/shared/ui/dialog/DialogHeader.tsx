@@ -5,6 +5,7 @@ import { cn } from "@/shared/lib/cn";
 import { surfaceBg, useSurface } from "@/shared/lib/surface";
 import { IconButton } from "@/shared/ui/icon-button";
 import { DialogDescription, DialogTitle } from "./Dialog";
+import { useTranslations } from "use-intl";
 
 export interface DialogHeaderProps {
 	className?: string;
@@ -40,6 +41,7 @@ export function DialogHeader({
 	title,
 	trailing,
 }: DialogHeaderProps) {
+	const t = useTranslations("common");
 	// The tile lifts one rung off the popup plate, the same +1 step every other
 	// nested control in the app takes.
 	const tile = surfaceBg(Math.min(useSurface() + 1, 8));
@@ -90,7 +92,7 @@ export function DialogHeader({
 			) : null}
 			{onClose ? (
 				<IconButton
-					aria-label={closeLabel ?? "Close"}
+					aria-label={closeLabel ?? t("close")}
 					className="shrink-0"
 					icon={<HugeiconsIcon icon={Cancel01Icon} size={14} />}
 					onClick={onClose}

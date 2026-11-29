@@ -17,6 +17,7 @@
 //                      streaming, list/detect/delete/pull).
 //   - `openrouter`   — the self-contained OpenRouter provider.
 
+use crate::winstt::event_names;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -26,13 +27,13 @@ use tauri::{AppHandle, Emitter};
 use tokio_util::sync::CancellationToken;
 
 use crate::winstt::cancel_registry::CancelRegistry;
-use crate::winstt::commands::settings::core_timeout_from_winstt;
 use crate::winstt::llm::{self, ollama_keep_alive_from_core_timeout};
 use crate::winstt::model_swap::ModelSwapCoordinator;
 use crate::winstt::ollama_client::OllamaClient;
 pub use crate::winstt::ollama_client::{
     OllamaCapabilities, OllamaModelDetails, OllamaModelInfo, PullOutcome,
 };
+use crate::winstt::settings_store::core_timeout_from_winstt;
 use crate::winstt::settings_store::read_settings_raw;
 
 mod ollama_chat;
@@ -87,7 +88,7 @@ struct EmitReasoningSink {
 impl llm::ReasoningSink for EmitReasoningSink {
     fn on_delta(&self, delta: &str) {
         let _ = self.app.emit(
-            "llm:reasoning-delta",
+            event_names::LLM_REASONING_DELTA,
             serde_json::json!({ "requestId": self.request_id, "delta": delta }),
         );
     }

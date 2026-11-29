@@ -15,7 +15,8 @@ import { surfaceBg, useSurface } from "@/shared/lib/surface";
 import { Button } from "@/shared/ui/button";
 import { DialogActionButton } from "@/shared/ui/dialog";
 import { Spinner } from "@/shared/ui/spinner";
-import { formatGigabytes, isCustomModelQuery } from "../lib/filter";
+import { formatGigabytes } from "@/shared/lib/format-bytes";
+import { isCustomModelQuery } from "../lib/filter";
 import { computePullPercent } from "../lib/dialog-helpers";
 import { localizePullStatus, type TranslateFn } from "./types";
 

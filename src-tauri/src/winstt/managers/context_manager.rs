@@ -11,6 +11,7 @@
 // failure gives up for that capture. The child is killed on drop (clean app
 // exit). ALWAYS resolves to a snapshot — failure → empty_context().
 
+use crate::winstt::sync_ext::MutexExt;
 use std::path::PathBuf;
 #[cfg(windows)]
 use std::sync::Mutex;
@@ -23,8 +24,7 @@ use crate::winstt::context::MAX_BUFFER_BYTES;
 use crate::winstt::context::READ_TIMEOUT_MS;
 use crate::winstt::context::parse_snapshot;
 use crate::winstt::context::{
-    ContextMode, ContextReader, WindowContextSnapshot, apply_context_app_policy,
-    capture_prompt_fragment, empty_context, format_context_for_prompt,
+    ContextMode, ContextReader, WindowContextSnapshot, capture_prompt_fragment, empty_context,
 };
 use crate::winstt::settings_schema::ContextAppMode;
 
@@ -79,28 +79,6 @@ impl ContextManager {
         allow_list: &[String],
     ) -> String {
         capture_prompt_fragment(self, mode, app_mode, deny_list, allow_list)
-    }
-
-    /// Same read → deny-list → format path as [`Self::capture_fragment`], but
-    /// scoped to a specific top-level window (`hwnd`) via the sidecar's `--hwnd`
-    /// flag instead of the current foreground. The dictation pipeline pins the
-    /// foreground HWND at recording start and passes it here so the post-decode
-    /// context capture reads the window the user dictated INTO, not whatever they
-    /// alt-tabbed to during transcription (report R5b). `hwnd == 0` falls back to
-    /// the foreground, so callers that mean "no window is valid, skip capture"
-    /// must not call this — they return "" themselves.
-    pub fn capture_fragment_for_hwnd(
-        &self,
-        mode: ContextMode,
-        app_mode: ContextAppMode,
-        deny_list: &[String],
-        allow_list: &[String],
-        hwnd: u64,
-        ocr: bool,
-    ) -> String {
-        let raw = self.read_hwnd_with_ocr(mode, hwnd, ocr);
-        let resolved = apply_context_app_policy(&raw, app_mode, deny_list, allow_list);
-        format_context_for_prompt(&resolved)
     }
 
     /// Read a specific top-level window by HWND. This is for debug/harness flows
@@ -163,7 +141,7 @@ impl ContextManager {
         hwnd: Option<u64>,
         ocr: bool,
     ) -> Option<String> {
-        let mut guard = self.serve.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.serve.lock_recover();
         for attempt in 0..2 {
             // Ensure a live child; a respawn on the retry pass gets a fresh warm
             // COM/UIA state (the previous one may have exited on its watchdog).

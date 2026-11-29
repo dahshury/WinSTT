@@ -144,12 +144,12 @@ export function ReasoningControls({
 						/>
 						<Input
 							aria-invalid={maxTokensInvalid || undefined}
-							aria-label="Max output tokens"
+							aria-label={t("maxOutputTokens")}
 							className="h-full w-full bg-transparent text-body text-foreground tabular-nums outline-none placeholder:text-foreground-muted"
 							inputMode="numeric"
 							min={1}
 							onChange={(e) => handleMaxTokensInput(e.target.value)}
-							placeholder="Default"
+							placeholder={t("defaultPlaceholder")}
 							type="number"
 							value={maxOutputTokens ?? ""}
 						/>

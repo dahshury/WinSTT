@@ -1,9 +1,12 @@
 import { FireIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useTranslations } from "use-intl";
+import { SkeletonText } from "@/shared/ui/skeleton";
 import type { StreakStats } from "../lib/streak";
 
 interface StreakBannerProps {
+	/** History not hydrated yet: labels render, the two counts show bars. */
+	loading?: boolean;
 	streak: StreakStats;
 }
 
@@ -12,7 +15,7 @@ interface StreakBannerProps {
  * current streak is the focal number; the longest streak sits quietly to the
  * side as the personal best to beat.
  */
-export function StreakBanner({ streak }: StreakBannerProps) {
+export function StreakBanner({ loading = false, streak }: StreakBannerProps) {
 	const t = useTranslations("history");
 
 	return (
@@ -29,7 +32,9 @@ export function StreakBanner({ streak }: StreakBannerProps) {
 				/>
 				<div className="flex items-baseline gap-1.5">
 					<span className="font-mono font-semibold text-[24px] text-foreground tabular-nums leading-none">
-						{streak.current.toLocaleString()}
+						<SkeletonText loading={loading} width="1.75rem">
+							{streak.current.toLocaleString()}
+						</SkeletonText>
 					</span>
 					<span className="text-body-sm text-foreground-secondary">
 						{t("streakLabel")}
@@ -41,7 +46,9 @@ export function StreakBanner({ streak }: StreakBannerProps) {
 					{t("longestStreakLabel")}
 				</div>
 				<div className="mt-0.5 font-mono text-body-sm text-foreground">
-					{t("streakDaysUnit", { count: streak.longest })}
+					<SkeletonText loading={loading} width="3.5rem">
+						{t("streakDaysUnit", { count: streak.longest })}
+					</SkeletonText>
 				</div>
 			</div>
 		</div>

@@ -1,19 +1,18 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { emitNativeEvent, nativeListenerCount } from "@test/native";
+import { IntlProvider } from "@test/render";
 import { useSettingsStore } from "@/entities/setting";
-import { IPC } from "@test/mocks/legacy-ipc";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
 import {
 	LiveListenSessionCard,
 	LiveListenSessionCardView,
 } from "./LiveListenSessionCard";
 
-const originalApi = window.nativeBridge;
 const initialSettings = useSettingsStore.getState().settings;
 
 afterEach(() => {
 	cleanup();
-	window.nativeBridge = originalApi;
 	useSettingsStore.setState({ settings: initialSettings });
 });
 
@@ -78,14 +77,6 @@ describe("LiveListenSessionCardView", () => {
 
 describe("LiveListenSessionCard", () => {
 	test("renders pushed snapshots and unsubscribes outside Listen mode", async () => {
-		const listeners = new Map<string, (...args: unknown[]) => void>();
-		window.nativeBridge = {
-			...originalApi,
-			on: (channel, callback) => {
-				listeners.set(channel, callback);
-				return () => listeners.delete(channel);
-			},
-		};
 		useSettingsStore.setState({
 			settings: {
 				...initialSettings,
@@ -98,10 +89,10 @@ describe("LiveListenSessionCard", () => {
 				<LiveListenSessionCard />
 			</IntlProvider>,
 		);
-		expect(listeners.has(IPC.LISTEN_SESSION_CHANGED)).toBe(true);
+		expect(nativeListenerCount(NATIVE_EVENTS.LISTEN_SESSION_CHANGED)).toBe(1);
 
 		act(() => {
-			listeners.get(IPC.LISTEN_SESSION_CHANGED)?.({
+			emitNativeEvent(NATIVE_EVENTS.LISTEN_SESSION_CHANGED, {
 				active: true,
 				lines: ["Speaker 1: pushed line"],
 				livePreview: "still speaking",
@@ -119,7 +110,9 @@ describe("LiveListenSessionCard", () => {
 			});
 			await Promise.resolve();
 		});
-		expect(listeners.has(IPC.LISTEN_SESSION_CHANGED)).toBe(false);
+		await waitFor(() => {
+			expect(nativeListenerCount(NATIVE_EVENTS.LISTEN_SESSION_CHANGED)).toBe(0);
+		});
 		expect(screen.queryByText("Speaker 1: pushed line")).toBeNull();
 	});
 });

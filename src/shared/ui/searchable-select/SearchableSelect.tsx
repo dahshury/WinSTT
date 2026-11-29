@@ -413,7 +413,7 @@ export function SearchableSelect({
 						</StopBubble>
 					) : null}
 					<Combobox.Trigger
-						aria-label="Open popup"
+						aria-label={t("openPopup")}
 						className={cn(
 							"absolute top-1/2 flex shrink-0 -translate-y-1/2 cursor-pointer items-center justify-center rounded-xs border-none bg-transparent p-0 text-foreground-dim",
 							isSm ? "right-1 size-4" : "right-1.5 size-5",

@@ -1,16 +1,14 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
 import { useSettingsStore } from "@/entities/setting";
-import { IPC } from "@test/mocks/legacy-ipc";
+import { invokedCommandNames, mockCommand } from "@test/native";
 import type { SoundLibraryEntry } from "@/shared/config/settings-schema";
 import { MAX_CUSTOM_SOUNDS } from "../model/recording-sound";
 import { useSoundLibrary } from "./use-sound-library";
 
-// Drives the hook through generated Tauri commands for the sound-library IPC
-// seam, with a per-file bridge stub for unrelated calls.
-// `mock.module` — so nothing leaks into sibling test files.
+// Drives the hook through the real generated sound-library commands, faked
+// per test by the shared native harness.
 
-const originalApi = window.nativeBridge;
 const initialSettings = useSettingsStore.getState().settings;
 
 interface AddResult {
@@ -27,51 +25,18 @@ interface RemoveResult {
 let addResult: AddResult = { ok: false };
 let pickResult: AddResult = { ok: false, cancelled: true };
 let removeResult: RemoveResult = { ok: true };
-const tauriCalls: Array<{
-	args: Record<string, unknown> | undefined;
-	cmd: string;
-}> = [];
 
-mock.module("@tauri-apps/api/core", () => ({
-	invoke: (cmd: string, args?: Record<string, unknown>) => {
-		tauriCalls.push({ cmd, args });
-		if (cmd === "sound_library_add") {
-			return Promise.resolve(addResult);
-		}
-		if (cmd === "sound_library_pick_and_add") {
-			return Promise.resolve(pickResult);
-		}
-		if (cmd === "sound_library_remove") {
-			return Promise.resolve(removeResult);
-		}
-		return Promise.resolve(undefined);
-	},
-	Channel: class {},
-}));
+function wasInvoked(cmd: string): boolean {
+	return invokedCommandNames().includes(cmd);
+}
 
 function installStub(): void {
 	addResult = { ok: false };
 	pickResult = { ok: false, cancelled: true };
 	removeResult = { ok: true };
-	tauriCalls.length = 0;
-	window.nativeBridge = {
-		...originalApi,
-		getPathForFile: () => "",
-		send: () => undefined,
-		on: () => () => undefined,
-		invoke: async (channel: string) => {
-			if (channel === IPC.SOUND_LIBRARY_ADD) {
-				return addResult;
-			}
-			if (channel === IPC.SOUND_LIBRARY_PICK_AND_ADD) {
-				return pickResult;
-			}
-			if (channel === IPC.SOUND_LIBRARY_REMOVE) {
-				return removeResult;
-			}
-			return undefined;
-		},
-	};
+	mockCommand("sound_library_add", () => addResult as never);
+	mockCommand("sound_library_pick_and_add", () => pickResult as never);
+	mockCommand("sound_library_remove", () => removeResult as never);
 }
 
 function setLibrary(entries: SoundLibraryEntry[], activePath = ""): void {
@@ -93,7 +58,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	window.nativeBridge = originalApi;
 	useSettingsStore.setState({ settings: initialSettings });
 });
 
@@ -213,7 +177,7 @@ describe("useSoundLibrary", () => {
 				returned = await result.current.addFromBrowse();
 			});
 			expect(returned).toBeNull();
-			expect(tauriCalls.some((i) => i.cmd === "sound_library_add")).toBe(false);
+			expect(wasInvoked("sound_library_add")).toBe(false);
 		});
 
 		test("adds the backend-picked entry on success", async () => {
@@ -266,7 +230,7 @@ describe("useSoundLibrary", () => {
 			});
 			expect(returned).toBeNull();
 			expect(errors).toEqual(["FULL"]);
-			expect(tauriCalls.some((i) => i.cmd === "sound_library_add")).toBe(false);
+			expect(wasInvoked("sound_library_add")).toBe(false);
 		});
 
 		test("addFromBrowse at the cap rejects without opening the picker dialog", async () => {
@@ -286,9 +250,7 @@ describe("useSoundLibrary", () => {
 			});
 			expect(returned).toBeNull();
 			expect(errors).toEqual(["FULL"]);
-			expect(
-				tauriCalls.some((i) => i.cmd === "sound_library_pick_and_add"),
-			).toBe(false);
+			expect(wasInvoked("sound_library_pick_and_add")).toBe(false);
 		});
 	});
 
@@ -306,9 +268,7 @@ describe("useSoundLibrary", () => {
 					await result.current.remove(builtIn);
 				}
 			});
-			expect(tauriCalls.some((i) => i.cmd === "sound_library_remove")).toBe(
-				false,
-			);
+			expect(wasInvoked("sound_library_remove")).toBe(false);
 		});
 
 		test("removes a custom entry and keeps activePath when it was not active", async () => {

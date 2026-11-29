@@ -9,6 +9,7 @@ use super::{
     is_degenerate_decode_error, is_device_lost_error, is_silent_recording_with_mask,
     next_transcription_request_id,
 };
+use crate::winstt::event_names;
 use crate::winstt::stt::{BackendRoute, Segment, Transcription};
 use anyhow::Result;
 use log::{debug, error, info, warn};
@@ -20,10 +21,6 @@ use tauri::Emitter;
 const SLOW_TRANSCRIPTION_MS: u128 = 30_000;
 const TRANSCRIPTION_WATCHDOG_THRESHOLDS_MS: [u64; 4] = [10_000, 30_000, 60_000, 120_000];
 const TRANSCRIPTION_SAMPLE_RATE: usize = 16_000;
-
-fn samples_to_ms(samples: usize) -> u64 {
-    ((samples as u128 * 1000) / TRANSCRIPTION_SAMPLE_RATE as u128) as u64
-}
 
 struct TranscriptionWatchdog {
     stop: Sender<()>,
@@ -51,7 +48,7 @@ impl TranscriptionWatchdog {
                 let elapsed_ms = started.elapsed().as_millis() as u64;
                 warn!(
                     "[stt][{request_id}] transcription still running after {elapsed_ms}ms model='{model_id}' raw_audio_ms={}",
-                    samples_to_ms(raw_samples)
+                    crate::audio_toolkit::samples_to_ms(raw_samples, TRANSCRIPTION_SAMPLE_RATE)
                 );
                 crate::winstt::observability::IssueBuilder::new(
                     "stt",
@@ -67,7 +64,11 @@ impl TranscriptionWatchdog {
                 .user_visible(false)
                 .context("thresholdMs", threshold_ms.to_string())
                 .context("rawSamples", raw_samples.to_string())
-                .context("rawAudioMs", samples_to_ms(raw_samples).to_string())
+                .context(
+                    "rawAudioMs",
+                    crate::audio_toolkit::samples_to_ms(raw_samples, TRANSCRIPTION_SAMPLE_RATE)
+                        .to_string(),
+                )
                 .record_without_log(Some(&app_handle));
             }
         });
@@ -116,7 +117,7 @@ impl TranscriptionManager {
             .severity("error")
             .record_without_log(Some(&self.app_handle));
         let _ = self.app_handle.emit(
-            crate::winstt::commands::events::names::MODEL_STATE_CHANGED,
+            event_names::MODEL_STATE_CHANGED,
             ModelStateEvent {
                 event_type: "unloaded".to_string(),
                 model_id: None,
@@ -545,7 +546,7 @@ impl TranscriptionManager {
                     self.clear_warmed_model();
 
                     let _ = self.app_handle.emit(
-                        crate::winstt::commands::events::names::MODEL_STATE_CHANGED,
+                        event_names::MODEL_STATE_CHANGED,
                         ModelStateEvent {
                             event_type: "unloaded".to_string(),
                             model_id: None,

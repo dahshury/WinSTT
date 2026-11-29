@@ -7,6 +7,7 @@
 //
 // Extracted verbatim from the original `windows.rs` (no logic changes).
 
+use crate::winstt::event_names;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
@@ -253,14 +254,11 @@ fn compute_panel(
 
 pub(super) fn close_model_picker_with_animation(app: &AppHandle, window: &tauri::WebviewWindow) {
     let seq = MODEL_PICKER_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
-    // Mark the grace so `resize_window` won't re-place (and thereby re-show)
+    // Mark the grace so `window_resize` won't re-place (and thereby re-show)
     // the still-visible window before close completion lands. Cleared on the
     // next anchored open.
     with_picker_state("model-picker", |s| s.closing = true);
-    let _ = window.emit(
-        crate::winstt::commands::events::names::MODEL_PICKER_CLOSING,
-        seq,
-    );
+    let _ = window.emit(event_names::MODEL_PICKER_CLOSING, seq);
     // The backdrop's job is done the instant the close starts: let every
     // further click fall through to whatever is underneath while the fade
     // plays and the transparent post-fade frame is composited (see
@@ -357,7 +355,7 @@ fn model_picker_anchor_payload(
 pub(super) fn emit_model_picker_prepare(window: &tauri::WebviewWindow) {
     let state = with_picker_state("model-picker", |state| state.clone());
     let _ = window.emit(
-        crate::winstt::commands::events::names::MODEL_PICKER_PREPARE,
+        event_names::MODEL_PICKER_PREPARE,
         model_picker_mode_payload(&state),
     );
 }
@@ -369,10 +367,7 @@ fn emit_model_picker_anchor(
     panel: &PanelBounds,
 ) {
     let payload = model_picker_anchor_payload(state, work, panel);
-    let _ = window.emit(
-        crate::winstt::commands::events::names::MODEL_PICKER_ANCHOR,
-        payload,
-    );
+    let _ = window.emit(event_names::MODEL_PICKER_ANCHOR, payload);
 }
 
 /// Re-emit the latest active anchor after the renderer confirms its listener is

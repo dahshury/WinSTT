@@ -29,14 +29,14 @@
 // renderer's `onTranscriptionHistoryAdded` / `HISTORY_ROW_*` listeners fire
 // unchanged. The orchestrator calls it once in `initialize_core_logic`.
 
+use crate::winstt::event_names;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
-use tauri_specta::Event;
+use tauri::{AppHandle, Emitter, Listener, Manager, State, WebviewWindow};
 
 use crate::command_auth;
 use crate::managers::history::{
@@ -44,12 +44,7 @@ use crate::managers::history::{
     TtsHistoryDbEntry,
 };
 
-const EVT_TRANSFORM_HISTORY_ADDED: &str = "transform-history:added";
-const EVT_TRANSFORM_HISTORY_DELETED: &str = "transform-history:deleted";
-const EVT_TTS_HISTORY_ADDED: &str = "tts-history:added";
-const EVT_TTS_HISTORY_DELETED: &str = "tts-history:deleted";
-
-/// Hard cap on the unbounded `history_get_all` read. The legacy settings panel
+/// Hard cap on the unbounded `history_list_all` read. The legacy settings panel
 /// loads the full set into a renderer store (no pagination) to compute its
 /// AI-Impact / Voice-Profile stats, so we still return "all" — but bounded to
 /// the newest `HISTORY_GET_ALL_CAP` rows so a runaway history can't blow up
@@ -57,13 +52,11 @@ const EVT_TTS_HISTORY_DELETED: &str = "tts-history:deleted";
 const HISTORY_GET_ALL_CAP: i64 = 5000;
 const HISTORY_READ_ALLOWED_WINDOWS: &[&str] = &["settings", "history", "tray-menu"];
 const HISTORY_WRITE_ALLOWED_WINDOWS: &[&str] = &["settings", "history"];
-const HISTORY_ADD_ALLOWED_WINDOWS: &[&str] = &["main", "settings", "history"];
 
 #[derive(Clone, Copy, Debug)]
 enum HistoryOperation {
     Read,
     Write,
-    Add,
 }
 
 impl HistoryOperation {
@@ -71,7 +64,6 @@ impl HistoryOperation {
         match self {
             Self::Read => "read history",
             Self::Write => "modify history",
-            Self::Add => "add history row",
         }
     }
 
@@ -79,7 +71,6 @@ impl HistoryOperation {
         match self {
             Self::Read => HISTORY_READ_ALLOWED_WINDOWS,
             Self::Write => HISTORY_WRITE_ALLOWED_WINDOWS,
-            Self::Add => HISTORY_ADD_ALLOWED_WINDOWS,
         }
     }
 }
@@ -504,24 +495,24 @@ pub fn emit_tts_history_added(
         return;
     };
     let payload = to_tts_entry(mgr.inner().as_ref(), entry);
-    let _ = app.emit(EVT_TTS_HISTORY_ADDED, &payload);
+    let _ = app.emit(event_names::TTS_HISTORY_ADDED, &payload);
 }
 
 fn emit_tts_history_deleted(app: &AppHandle, id: i64) {
     let _ = app.emit(
-        EVT_TTS_HISTORY_DELETED,
+        event_names::TTS_HISTORY_DELETED,
         serde_json::json!({ "id": id.to_string() }),
     );
 }
 
 pub fn emit_transform_history_added(app: &AppHandle, entry: &TransformHistoryDbEntry) {
     let payload = to_transform_entry(entry);
-    let _ = app.emit(EVT_TRANSFORM_HISTORY_ADDED, &payload);
+    let _ = app.emit(event_names::TRANSFORM_HISTORY_ADDED, &payload);
 }
 
 fn emit_transform_history_deleted(app: &AppHandle, id: i64) {
     let _ = app.emit(
-        EVT_TRANSFORM_HISTORY_DELETED,
+        event_names::TRANSFORM_HISTORY_DELETED,
         serde_json::json!({ "id": id.to_string() }),
     );
 }
@@ -1060,33 +1051,6 @@ pub async fn history_search(
     })
 }
 
-/// `history:recent` — the `n` newest rows (tray submenu / quick re-paste).
-#[tauri::command]
-#[specta::specta]
-pub async fn history_recent(
-    app: AppHandle,
-    webview: WebviewWindow,
-    value: Option<i64>,
-) -> Result<Vec<HistoryRow>, String> {
-    authorize_history_operation(&webview, HistoryOperation::Read)?;
-    let n = value.unwrap_or(5).clamp(1, 100);
-    let rows = spawn_db(&app, move |conn| {
-        let mut stmt = conn.prepare(
-            "SELECT id, file_name, timestamp, saved, title, transcription_text, \
-             post_processed_text, post_process_prompt, post_process_requested, llm_meta, \
-             dictionary_fixes, history_tag, privacy_markers_json, stt_model, stt_processing_ms, \
-             stt_cost_usd, stt_cost_is_estimate, source \
-             FROM transcription_history ORDER BY id DESC LIMIT ?1",
-        )?;
-        let rows = stmt
-            .query_map(rusqlite::params![n], HistoryManager::map_history_entry)?
-            .collect::<rusqlite::Result<Vec<DbHistoryEntry>>>()?;
-        Ok(rows)
-    })
-    .await?;
-    Ok(rows.iter().map(to_history_row).collect())
-}
-
 /// `history:delete-row` — delete one row (NUMBER id) → `{ deleted }`. Routes
 /// through the manager so the WAV is unlinked + `HistoryUpdatePayload::Deleted`
 /// fires (the bridge re-emits `history:row-deleted`).
@@ -1162,53 +1126,6 @@ pub async fn history_load_audio_by_row(
     Ok(wav_to_data_uri(&path))
 }
 
-/// `history:add` — persist a row. The renderer rarely calls this directly (the
-/// dictation coordinator owns saves), but the channel is routed so we honor it.
-/// `{ text, postProcessedText?, postProcessPrompt?, postProcessRequested? }`.
-#[tauri::command]
-#[specta::specta]
-pub async fn history_add(
-    history_manager: State<'_, Arc<HistoryManager>>,
-    webview: WebviewWindow,
-    text: Option<String>,
-    post_processed_text: Option<String>,
-    post_process_prompt: Option<String>,
-    post_process_requested: Option<bool>,
-) -> Result<Option<HistoryRow>, String> {
-    authorize_history_operation(&webview, HistoryOperation::Add)?;
-    if !crate::winstt::settings_store::read_settings_raw(webview.app_handle())
-        .general
-        .history_enabled
-    {
-        log::debug!("history_add: history disabled; row not persisted");
-        return Ok(None);
-    }
-    let transcription_text = text.unwrap_or_default();
-    if transcription_text.trim().is_empty() {
-        return Ok(None);
-    }
-    let entry = history_manager
-        .save_entry(
-            String::new(),
-            transcription_text,
-            post_process_requested.unwrap_or(false),
-            post_processed_text,
-            post_process_prompt,
-            // Manual renderer-driven add — no LLM telemetry or engine context.
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            false,
-            None,
-        )
-        .map_err(|e| e.to_string())?;
-    Ok(Some(to_history_row(&entry)))
-}
-
 // ── Group 2: legacy persisted store channels (settings panel + karaoke table) ────
 
 /// `history:get-all` — every row reshaped to the legacy `TranscriptionHistoryEntry`
@@ -1216,7 +1133,7 @@ pub async fn history_add(
 /// persisted store's append order; the renderer's `HistoryTable` reverses it.
 #[tauri::command]
 #[specta::specta]
-pub async fn history_get_all(
+pub async fn history_list_all(
     app: AppHandle,
     webview: WebviewWindow,
     history_manager: State<'_, Arc<HistoryManager>>,
@@ -1248,7 +1165,7 @@ pub async fn history_get_all(
     .await?;
     if rows.len() as i64 >= HISTORY_GET_ALL_CAP {
         log::warn!(
-            "[history] history_get_all hit the {HISTORY_GET_ALL_CAP}-row cap; \
+            "[history] history_list_all hit the {HISTORY_GET_ALL_CAP}-row cap; \
              older rows are omitted from the settings History view"
         );
     }
@@ -1348,7 +1265,7 @@ pub async fn history_load_audio(
 /// shape as transcription history: final text plus `originalText` for the diff.
 #[tauri::command]
 #[specta::specta]
-pub async fn transform_history_get_all(
+pub async fn history_list_transforms(
     history_manager: State<'_, Arc<HistoryManager>>,
     webview: WebviewWindow,
 ) -> Result<Vec<TransformHistoryEntry>, String> {
@@ -1364,7 +1281,7 @@ pub async fn transform_history_get_all(
 /// the clear-confirm flow.
 #[tauri::command]
 #[specta::specta]
-pub async fn transform_history_clear(
+pub async fn history_clear_transforms(
     app: AppHandle,
     history_manager: State<'_, Arc<HistoryManager>>,
     webview: WebviewWindow,
@@ -1387,7 +1304,7 @@ pub async fn transform_history_clear(
 /// `transform-history:delete` (STRING id) — delete one transform row.
 #[tauri::command]
 #[specta::specta]
-pub async fn transform_history_delete(
+pub async fn history_delete_transform(
     app: AppHandle,
     history_manager: State<'_, Arc<HistoryManager>>,
     webview: WebviewWindow,
@@ -1410,7 +1327,7 @@ pub async fn transform_history_delete(
 /// History tab (STRING id, MILLIS timestamp, camelCase).
 #[tauri::command]
 #[specta::specta]
-pub async fn tts_history_get_all(
+pub async fn history_list_tts(
     history_manager: State<'_, Arc<HistoryManager>>,
     webview: WebviewWindow,
 ) -> Result<Vec<TtsHistoryEntry>, String> {
@@ -1426,7 +1343,7 @@ pub async fn tts_history_get_all(
 /// as a data URI (`audio/wav` or `audio/mpeg` by extension), or null.
 #[tauri::command]
 #[specta::specta]
-pub async fn tts_history_load_audio(
+pub async fn history_load_tts_audio(
     history_manager: State<'_, Arc<HistoryManager>>,
     webview: WebviewWindow,
     id: String,
@@ -1455,7 +1372,7 @@ pub async fn tts_history_load_audio(
 /// the other history clears so the frontend shares the confirm flow.
 #[tauri::command]
 #[specta::specta]
-pub async fn tts_history_clear(
+pub async fn history_clear_tts(
     app: AppHandle,
     history_manager: State<'_, Arc<HistoryManager>>,
     webview: WebviewWindow,
@@ -1478,7 +1395,7 @@ pub async fn tts_history_clear(
 /// `tts-history:delete` (STRING id) — delete one TTS row.
 #[tauri::command]
 #[specta::specta]
-pub async fn tts_history_delete(
+pub async fn history_delete_tts(
     app: AppHandle,
     history_manager: State<'_, Arc<HistoryManager>>,
     webview: WebviewWindow,
@@ -1499,7 +1416,7 @@ pub async fn tts_history_delete(
 
 // ── Event fan-out: collected HistoryUpdatePayload → renderer events ──────────────
 
-/// Re-emit the collected `HistoryUpdatePayload` (fired by `actions.rs` /
+/// Re-emit each `history:update` `HistoryUpdatePayload` (fired by `actions.rs` /
 /// `HistoryManager` on save / update / delete / toggle) as the WinSTT-shaped plain
 /// events the renderer listens for directly:
 ///   - `Added`   → `history:added` (legacy `TranscriptionHistoryEntry`)
@@ -1513,32 +1430,45 @@ pub async fn tts_history_delete(
 /// `Added` payload's WAV path; we read it back off the `AppHandle`.
 pub fn install_history_event_bridge(app: &AppHandle) {
     let handle = app.clone();
-    let _ = HistoryUpdatePayload::listen(app, move |event| match event.payload {
+    app.listen(event_names::HISTORY_UPDATE, move |event| {
+        let Ok(update) = serde_json::from_str::<HistoryUpdatePayload>(event.payload()) else {
+            log::warn!("[history] dropped malformed history:update payload");
+            return;
+        };
+        fan_out_history_update(&handle, update);
+    });
+}
+
+fn fan_out_history_update(handle: &AppHandle, update: HistoryUpdatePayload) {
+    match update {
         HistoryUpdatePayload::Added { entry } | HistoryUpdatePayload::Updated { entry } => {
             let mgr = handle.state::<Arc<HistoryManager>>();
             let legacy = to_transcription_entry(mgr.inner().as_ref(), &entry);
-            let _ = handle.emit("history:added", &legacy);
+            let _ = handle.emit(event_names::HISTORY_ADDED, &legacy);
             let row = to_history_row(&entry);
-            let _ = handle.emit("history:row-added", &row);
+            let _ = handle.emit(event_names::HISTORY_ROW_ADDED, &row);
         }
         HistoryUpdatePayload::Deleted { id } => {
             let _ = handle.emit(
-                "history:deleted",
+                event_names::HISTORY_DELETED,
                 serde_json::json!({ "id": id.to_string() }),
             );
-            let _ = handle.emit("history:row-deleted", serde_json::json!({ "id": id }));
+            let _ = handle.emit(
+                event_names::HISTORY_ROW_DELETED,
+                serde_json::json!({ "id": id }),
+            );
         }
         HistoryUpdatePayload::Toggled { id } => {
             // The renderer needs the NEW saved flag; read it back off the DB
             // synchronously (this listener runs on the event loop — avoid nesting
             // an async runtime). A read failure degrades to `false`.
-            let saved = read_saved_flag(&handle, id).unwrap_or(false);
+            let saved = read_saved_flag(handle, id).unwrap_or(false);
             let _ = handle.emit(
-                "history:row-toggled",
+                event_names::HISTORY_ROW_TOGGLED,
                 serde_json::json!({ "id": id, "saved": saved }),
             );
         }
-    });
+    }
 }
 
 /// Synchronous read of one row's `saved` flag (used by the Toggled bridge arm).
@@ -1573,11 +1503,6 @@ mod tests {
                 "context-playground",
             ],
             |caller| is_history_operation_allowed(caller, HistoryOperation::Write),
-        );
-        command_auth::assert_label_rules(
-            &["main", "settings", "history"],
-            &["overlay", "tray-menu", "model-picker", "context-playground"],
-            |caller| is_history_operation_allowed(caller, HistoryOperation::Add),
         );
     }
 }

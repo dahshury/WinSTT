@@ -153,7 +153,6 @@ build/test and are not redistributed; they are listed for completeness.
 | zustand                              | MIT               |                                         |
 | zod                                  | MIT               |                                         |
 | use-intl                             | MIT               | i18n runtime (next-intl core)           |
-| double-metaphone                     | MIT               |                                         |
 | @tauri-apps/api                      | Apache-2.0 OR MIT |                                         |
 | @tauri-apps/plugin-autostart         | MIT OR Apache-2.0 |                                         |
 | @tauri-apps/plugin-clipboard-manager | MIT OR Apache-2.0 |                                         |

@@ -428,7 +428,7 @@ mod tests {
 
     /// Why `tts_transcribe_reference` does not re-validate a clip's length.
     ///
-    /// `tts_prepare_reference_clip` stores a trimmed clip at EXACTLY the cap
+    /// `tts_build_reference` stores a trimmed clip at EXACTLY the cap
     /// (24 kHz), because `SampleLimit::Truncate` fills the buffer to `max` and
     /// then skips the `finish()` drain. Re-decoding that stored file to 16 kHz
     /// runs a second resampler which DOES drain — a zero-padded frame through the

@@ -406,7 +406,7 @@ function dispatchFit(
 	return neitherFit(required);
 }
 
-/** Pure client-side mirror of ``assess_dictation_fit`` for instant
+/** Pure client-side mirror of ``stt_assess_dictation_fit`` for instant
  * per-row badges. Returns the same shape the server sends so the
  * renderer treats both sources identically. */
 export function assessDictationFitClient(

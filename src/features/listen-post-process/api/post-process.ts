@@ -1,4 +1,4 @@
-import { commands } from "@/bindings";
+import { historyPostProcess } from "@/shared/api/ipc-client";
 
 /**
  * Run the configured post-processing LLM over a history entry's raw
@@ -12,9 +12,9 @@ export async function postProcessHistoryEntry(
 	id: number,
 	instructions: string,
 ): Promise<string> {
-	const result = await commands.historyPostProcess(id, instructions);
-	if (result.status === "error") {
-		throw new Error(String(result.error));
+	try {
+		return await historyPostProcess(id, instructions);
+	} catch (error) {
+		throw error instanceof Error ? error : new Error(String(error));
 	}
-	return result.data;
 }

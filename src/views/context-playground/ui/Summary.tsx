@@ -1,3 +1,4 @@
+/* eslint-disable i18next/no-literal-string -- debug-only window, not user-facing/shipped */
 import type { ContextDebugReport } from "@/shared/api/context-debug-types";
 import { cn } from "@/shared/lib/cn";
 import { Tooltip } from "@/shared/ui/tooltip";

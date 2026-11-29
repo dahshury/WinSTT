@@ -25,6 +25,7 @@ import {
 	usePopupSurfaceLevels,
 } from "@/shared/ui/select";
 import "@/shared/ui/searchable-select/searchable-select.css";
+import { useTranslations } from "use-intl";
 
 export interface CreatableComboboxItem {
 	/** When true the row shows an inline delete button (wired to `onDelete`). */
@@ -540,6 +541,7 @@ function RowContent({
 	row: Row;
 	saveAriaLabel?: string | undefined;
 }) {
+	const t = useTranslations("common");
 	if (row.isCreate) {
 		return (
 			<>
@@ -560,7 +562,9 @@ function RowContent({
 	// StopBubble stops the pointer/click from selecting the row (drag still fires).
 	const reorderHandle = reorderable ? (
 		<button
-			aria-label={reorderAriaLabel?.(row) ?? `Drag ${row.label} to reorder`}
+			aria-label={
+				reorderAriaLabel?.(row) ?? t("dragToReorder", { label: row.label })
+			}
 			className="inline-flex size-7 shrink-0 cursor-grab items-center justify-center rounded-full bg-transparent p-0 text-foreground-muted hover:text-foreground-secondary active:cursor-grabbing"
 			draggable
 			onClick={(event) => event.preventDefault()}
@@ -618,14 +622,14 @@ function RowContent({
 				<StopBubble className="ml-auto flex shrink-0 items-center gap-0.5">
 					{showSave && onSave ? (
 						<IconButton
-							aria-label={saveAriaLabel ?? "Save changes"}
+							aria-label={saveAriaLabel ?? t("saveChanges")}
 							icon={<HugeiconsIcon icon={FloppyDiskIcon} size={14} />}
 							onClick={() => onSave(row.id)}
 						/>
 					) : null}
 					{showReset && onReset ? (
 						<IconButton
-							aria-label={resetAriaLabel ?? "Reset changes"}
+							aria-label={resetAriaLabel ?? t("resetChanges")}
 							icon={<HugeiconsIcon icon={ArrowTurnBackwardIcon} size={14} />}
 							onClick={() => onReset(row.id)}
 						/>
@@ -633,7 +637,7 @@ function RowContent({
 					{trailingReorder ? reorderHandle : null}
 					{row.deletable && onDelete ? (
 						<IconButton
-							aria-label={deleteAriaLabel ?? "Delete"}
+							aria-label={deleteAriaLabel ?? t("delete")}
 							icon={<HugeiconsIcon icon={Delete02Icon} size={14} />}
 							onClick={() => onDelete(row.id)}
 						/>

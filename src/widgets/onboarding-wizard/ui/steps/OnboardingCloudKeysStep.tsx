@@ -261,8 +261,8 @@ export function OnboardingCloudKeysStep() {
 			</FormControl>
 
 			<FormControl
-				caption="Choose the cloud speech model WinSTT should use for dictation."
-				label="Cloud speech model"
+				caption={t("cloudSpeechModelCaption")}
+				label={t("cloudSpeechModel")}
 				layout="stacked"
 			>
 				<CloudModelSelect

@@ -3,6 +3,7 @@
 // `tts:chunk` wire builder. Self-contained — referenced only where `read_aloud`
 // constructs the sink.
 
+use crate::winstt::event_names;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -134,7 +135,21 @@ fn encode_base64(bytes: &[u8]) -> String {
 /// island maps buffered audio back onto the script with it, so the spoken words
 /// can be highlighted as they play; an engine that streams several chunks per
 /// sentence tags all of them with the same index.
-pub(super) fn chunk_payload(
+/// Emit one `tts:chunk` frame — the single emitter for the channel (streamed
+/// sentences and one-clip previews alike).
+pub(super) fn emit_tts_chunk(
+    app: &AppHandle,
+    request_id: &str,
+    chunk: &SynthesisChunk,
+    sentence_index: u64,
+) {
+    let _ = app.emit(
+        event_names::TTS_CHUNK,
+        chunk_payload(request_id, chunk, sentence_index),
+    );
+}
+
+fn chunk_payload(
     request_id: &str,
     chunk: &SynthesisChunk,
     sentence_index: u64,
@@ -209,13 +224,11 @@ impl ChunkSink for EmitChunkSink {
         if let Some(capture) = &self.capture {
             capture.push(&chunk);
         }
-        let _ = self.app.emit(
-            "tts:chunk",
-            chunk_payload(
-                &self.request_id,
-                &chunk,
-                self.sentence.load(Ordering::Relaxed),
-            ),
+        emit_tts_chunk(
+            &self.app,
+            &self.request_id,
+            &chunk,
+            self.sentence.load(Ordering::Relaxed),
         );
         true
     }

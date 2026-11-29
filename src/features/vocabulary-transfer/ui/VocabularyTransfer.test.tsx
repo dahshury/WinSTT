@@ -6,7 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { commands } from "@/bindings";
 import { useSettingsStore } from "@/entities/setting";
 import { VocabularyTransfer } from "./VocabularyTransfer";

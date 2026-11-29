@@ -4,7 +4,6 @@ import type {
 	TableMeta,
 	VisibilityState,
 } from "@tanstack/react-table";
-import type { VirtualItem } from "@tanstack/react-virtual";
 import type * as React from "react";
 import { DataGridCell } from "@/shared/ui/data-grid/data-grid-cell";
 import { useComposedRefs } from "@/shared/ui/data-grid/lib/compose-refs";
@@ -21,12 +20,12 @@ import type {
 	Direction,
 	RowHeightValue,
 } from "@/shared/ui/data-grid/types";
+import type { RowLayoutItem } from "@/shared/ui/data-grid/model/use-row-layout";
 
 interface DataGridRowProps<TData> extends React.ComponentProps<"div"> {
 	row: Row<TData>;
 	tableMeta: TableMeta<TData>;
-	virtualItem: VirtualItem;
-	measureElement: (node: Element | null) => void;
+	virtualItem: RowLayoutItem;
 	rowMapRef: React.RefObject<Map<number, HTMLDivElement>>;
 	rowHeight: RowHeightValue;
 	columnVisibility: VisibilityState;
@@ -46,7 +45,6 @@ export function DataGridRow<TData>({
 	row,
 	tableMeta,
 	virtualItem,
-	measureElement,
 	rowMapRef,
 	rowHeight,
 	columnVisibility,
@@ -73,7 +71,6 @@ export function DataGridRow<TData>({
 		}
 
 		if (node) {
-			measureElement(node);
 			rowMapRef.current?.set(virtualRowIndex, node);
 		} else {
 			rowMapRef.current?.delete(virtualRowIndex);

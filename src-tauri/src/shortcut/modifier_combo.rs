@@ -1,7 +1,8 @@
 #[cfg(target_os = "windows")]
 mod platform {
+    use crate::winstt::sync_ext::MutexExt;
     use log::{debug, error, warn};
-    use once_cell::sync::Lazy;
+    use std::sync::LazyLock;
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::sync::{Arc, Condvar, Mutex};
     use std::thread::{self, JoinHandle};
@@ -28,10 +29,10 @@ mod platform {
     /// so its release can't open the Start menu (same trick PowerToys uses).
     const VK_DISGUISE: u16 = 0xE8;
 
-    static LISTENER: Lazy<Mutex<Option<ListenerHandle>>> = Lazy::new(|| Mutex::new(None));
+    static LISTENER: LazyLock<Mutex<Option<ListenerHandle>>> = LazyLock::new(|| Mutex::new(None));
     /// Shared state for the low-level keyboard hook. `Some` exactly while the hook
     /// backend is installed; the hook procedure and the release watchdog read it.
-    static HOOK_SHARED: Lazy<Mutex<Option<HookShared>>> = Lazy::new(|| Mutex::new(None));
+    static HOOK_SHARED: LazyLock<Mutex<Option<HookShared>>> = LazyLock::new(|| Mutex::new(None));
 
     struct ListenerHandle {
         accelerator: String,
@@ -58,9 +59,7 @@ mod platform {
 
     fn request_poll_stop(stop: &(Mutex<bool>, Condvar)) {
         let (stopped, wake) = stop;
-        let mut stopped = stopped
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut stopped = stopped.lock_recover();
         *stopped = true;
         wake.notify_all();
     }
@@ -224,10 +223,7 @@ mod platform {
         let mut pressed = false;
         loop {
             let (stopped, wake) = &*stop;
-            if *stopped
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-            {
+            if *stopped.lock_recover() {
                 break;
             }
             let down = combo.requirements.iter().all(ModifierRequirement::is_down);
@@ -239,9 +235,7 @@ mod platform {
                 dispatch(&app, &combo.label, down);
             }
 
-            let stopped = stopped
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let stopped = stopped.lock_recover();
             let stopped = match wake.wait_timeout(stopped, POLL_INTERVAL) {
                 Ok((stopped, _)) => stopped,
                 Err(poisoned) => poisoned.into_inner().0,
@@ -927,7 +921,7 @@ mod platform {
             // key. Emitting here — where the modifier-only Err originates and the
             // AppHandle is in scope — covers both startup registration and live rebinds.
             let _ = app.emit(
-                "ptt:modifier-only-unsupported",
+                crate::winstt::event_names::PTT_MODIFIER_ONLY_UNSUPPORTED,
                 binding.current_binding.clone(),
             );
             return Err(message.into());

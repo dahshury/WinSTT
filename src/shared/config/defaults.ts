@@ -1,21 +1,3 @@
-// Canonical Whisper model ids. This const IS the source of truth for the
-// renderer (no Rust command enumerates them). Kept in lockstep with
-// `schema.zod.ts`'s `WhisperModel` type, which is the canonical type form.
-export const WHISPER_MODELS = [
-	"tiny",
-	"tiny.en",
-	"base",
-	"base.en",
-	"small",
-	"small.en",
-	"medium",
-	"medium.en",
-	"large-v1",
-	"large-v2",
-	"large-v3",
-	"large-v3-turbo",
-] as const;
-
 // onnx-asr quantization tier — the suffix it adds to the model filename
 // when resolving HF assets (e.g. ``encoder_model_int8.onnx``). Different
 // models ship different variants; "" means "default file" (typically fp32)
@@ -35,7 +17,14 @@ export const ONNX_QUANTIZATIONS = [
 ] as const;
 export type OnnxQuantization = (typeof ONNX_QUANTIZATIONS)[number];
 
-export const LANGUAGES: readonly { code: string; name: string }[] = [
+/**
+ * Speech-recognition language catalog (Whisper's code set) — the single source
+ * for every STT language surface: the model-settings language combobox and the
+ * model picker's code → name labels both derive from it. Distinct from the
+ * translate-modifier target list (`shared/lib/languages.ts`, whose persisted
+ * value is the English name) and from the UI-locale list (`shared/i18n`).
+ */
+export const STT_LANGUAGES: readonly { code: string; name: string }[] = [
 	{ code: "", name: "Auto-detect" },
 	{ code: "af", name: "Afrikaans" },
 	{ code: "am", name: "Amharic" },
@@ -138,8 +127,3 @@ export const LANGUAGES: readonly { code: string; name: string }[] = [
 	{ code: "yue", name: "Cantonese" },
 	{ code: "zh", name: "Chinese" },
 ] as const;
-
-export const DEFAULT_HOTKEY = "LCtrl+LMeta";
-
-export const STT_CONTROL_PORT = 8011;
-export const STT_DATA_PORT = 8012;

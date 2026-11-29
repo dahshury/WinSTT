@@ -9,6 +9,7 @@
  */
 
 import type { OllamaModel } from "@/shared/api/models";
+import { formatBytes } from "@/shared/lib/format-bytes";
 
 const FAMILY_REGEX = /^([a-zA-Z]+)/;
 const PRISM_BONSAI_PREFIX = "hf.co/prism-ml/bonsai";
@@ -621,16 +622,8 @@ export function formatOllamaDisplayName(name: string): string {
 	return formatOllamaDisplayNameParts(name).full;
 }
 
-/** Pretty size label — "1.2 GB" / "650 MB" / "—" when unknown. */
+/** Pretty size label — "1.2 GB" / "650 MB" / "—" when unknown. Base-1024 via
+ *  the app-wide {@link formatBytes}, so a model shows the same size everywhere. */
 export function formatOllamaSize(bytes: number | null | undefined): string {
-	if (!bytes || bytes <= 0) {
-		return "—";
-	}
-	if (bytes >= 1e9) {
-		return `${(bytes / 1e9).toFixed(1)} GB`;
-	}
-	if (bytes >= 1e6) {
-		return `${Math.round(bytes / 1e6)} MB`;
-	}
-	return `${bytes} B`;
+	return formatBytes(bytes) ?? "—";
 }

@@ -35,7 +35,7 @@ use zip::write::SimpleFileOptions;
 
 use crate::command_auth;
 use crate::startup::{FILE_LOG_LEVEL, level_filter_from_u8};
-use crate::winstt::commands::events::names;
+use crate::winstt::event_names;
 use crate::winstt::observability::{self, IssueBuilder, ObservabilityIssue};
 
 const LOGS_FOLDER_ALLOWED_WINDOWS: &[&str] = &["settings"];
@@ -86,7 +86,7 @@ fn emit_live_log_record(record: &log::Record<'_>) {
     // Never log an emit failure from inside the logger target: doing so would
     // recurse through this same dispatch. The event is scoped to Settings so no
     // other webview receives diagnostic records.
-    let _ = settings_window.emit(names::DIAGNOSTICS_LOG_LINE, payload);
+    let _ = settings_window.emit(event_names::DIAGNOSTICS_LOG_LINE, payload);
 }
 
 /// Custom tauri-plugin-log target for the privacy-gated live viewer. Reusing
@@ -483,23 +483,6 @@ pub fn diag_set_log_streaming(
     }
     LIVE_LOG_STREAMING.store(enabled, Ordering::Release);
     Ok(enabled)
-}
-
-/// `diag_cloud_metrics` - per-(provider, operation) cloud latency/outcome
-/// aggregates (count, avg/min/max ms, error count + last error). Complements
-/// the issue timeline with the latency side of every cloud round-trip.
-#[tauri::command]
-#[specta::specta]
-pub fn diag_cloud_metrics() -> Vec<crate::winstt::cloud_metrics::CloudOpStats> {
-    crate::winstt::cloud_metrics::snapshot()
-}
-
-/// `diag_clear_cloud_metrics` - reset the cloud latency aggregates. Returns the
-/// number of (provider, operation) rows removed.
-#[tauri::command]
-#[specta::specta]
-pub fn diag_clear_cloud_metrics() -> usize {
-    crate::winstt::cloud_metrics::clear()
 }
 
 #[cfg(test)]

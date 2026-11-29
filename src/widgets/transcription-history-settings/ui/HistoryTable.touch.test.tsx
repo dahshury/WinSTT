@@ -6,8 +6,8 @@ import {
 	render,
 	screen,
 } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
-import { IPC } from "@test/mocks/legacy-ipc";
+import { IntlProvider } from "@test/render";
+import { invokedCommandNames, mockCommand } from "@test/native";
 import type {
 	TranscriptionHistoryEntry,
 	TtsHistoryEntry,
@@ -307,21 +307,8 @@ describe("HistoryTable LLM variant toggle", () => {
 			configurable: true,
 			value: MockAudio,
 		});
-		const invoke = mock<
-			(channel: string, ...args: unknown[]) => Promise<unknown>
-		>((channel) => {
-			if (channel === IPC.HISTORY_LOAD_AUDIO) {
-				return Promise.resolve("data:audio/wav;base64,AAAA");
-			}
-			if (channel === IPC.HISTORY_ALIGN_AUDIO) {
-				return Promise.resolve([]);
-			}
-			return Promise.resolve(undefined);
-		});
-		window.nativeBridge = {
-			...window.nativeBridge,
-			invoke,
-		};
+		mockCommand("history_load_audio", () => "data:audio/wav;base64,AAAA");
+		mockCommand("stt_align_words", () => []);
 		const entry: TranscriptionHistoryEntry = {
 			audioFilePath: "C:\\recordings\\entry.wav",
 			durationMs: 1200,
@@ -485,21 +472,8 @@ describe("HistoryTable cloud costs", () => {
 			configurable: true,
 			value: MockAudio,
 		});
-		// The playback loaders route through the typed `commands.*` bindings →
-		// `__TAURI_INTERNALS__.invoke` (not nativeBridge), so instrument that.
-		const invoke = mock<(cmd: string, args?: unknown) => Promise<unknown>>(
-			(cmd) => {
-				if (cmd === "tts_history_load_audio") {
-					return Promise.resolve("data:audio/wav;base64,AAAA");
-				}
-				return Promise.resolve(undefined);
-			},
-		);
-		(
-			window as unknown as {
-				__TAURI_INTERNALS__: { invoke: typeof invoke };
-			}
-		).__TAURI_INTERNALS__.invoke = invoke;
+		// The playback loaders route through the typed `commands.*` bindings.
+		mockCommand("history_load_tts_audio", () => "data:audio/wav;base64,AAAA");
 		const tts: TtsHistoryEntry = {
 			audioFilePath: "C:\\recordings\\tts-1.wav",
 			characters: 24,
@@ -525,10 +499,10 @@ describe("HistoryTable cloud costs", () => {
 
 		// The clip loads through the TTS loader — never the STT one, and no
 		// word-alignment call is made for synthesis audio.
-		const cmds = invoke.mock.calls.map((call) => call[0]);
-		expect(cmds).toContain("tts_history_load_audio");
+		const cmds = invokedCommandNames();
+		expect(cmds).toContain("history_load_tts_audio");
 		expect(cmds).not.toContain("history_load_audio");
-		expect(cmds).not.toContain("align_words");
+		expect(cmds).not.toContain("stt_align_words");
 		expect(
 			screen.getByRole("button", { name: "Pause recording" }),
 		).not.toBeNull();

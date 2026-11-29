@@ -13,7 +13,7 @@ export type PostProcessingGateSettings = Pick<
  *
  * There is no master LLM switch in this app: a post-processing feature runs iff
  * its OWN `enabled` flag is true AND a model is actually configured for the
- * selected provider. `generate_voice_design_prompt` refuses loudly when either
+ * selected provider. `tts_generate_voice_design_prompt` refuses loudly when either
  * half is missing, so the UI must ask the same question before it offers the
  * button — otherwise the affordance renders and then only ever errors.
  *

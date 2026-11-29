@@ -37,8 +37,7 @@ static DEV_PRIORITY_WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
 static DEV_HOTKEYS_YIELDED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(all(windows, not(debug_assertions)))]
-static PACKAGED_HOTKEY_OWNER: once_cell::sync::OnceCell<KernelHandle> =
-    once_cell::sync::OnceCell::new();
+static PACKAGED_HOTKEY_OWNER: std::sync::OnceLock<KernelHandle> = std::sync::OnceLock::new();
 
 #[cfg(windows)]
 struct KernelHandle(OwnedHandle);

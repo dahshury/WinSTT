@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-	fireEvent,
-	render,
-	screen,
-} from "@/shared/ui/model-picker/test/render-with-intl";
+import { fireEvent, render, screen } from "@test/render";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useDataGrid } from "./model/use-data-grid";
 import { DataGridTableControls } from "./data-grid-table-controls";

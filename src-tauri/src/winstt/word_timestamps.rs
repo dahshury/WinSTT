@@ -40,7 +40,7 @@ mod text_map;
 pub use align::{AlignArgs, CrossAttentions, WordTiming, align_words};
 pub use dsp::{dtw, median_filter_1d, split_tokens_into_words};
 pub use heads::{decode_alignment_heads, lookup_alignment_heads};
-pub use text_map::{MappedWord, map_timings_to_text};
+pub use text_map::{MappedWord, map_timings_to_text, matched_runs};
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 1. Constants — copied VERBATIM from word_timestamps.py / openai-whisper.

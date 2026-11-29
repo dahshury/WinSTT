@@ -1,6 +1,6 @@
-// The `verify_credential` provider-key probe internals (shared OpenRouter /
+// The `cloud_verify_credential` provider-key probe internals (shared OpenRouter /
 // ElevenLabs classification). Split out of the `llm` command root; the
-// `#[tauri::command] verify_credential` entry STAYS in the root (`llm.rs`) — the
+// `#[tauri::command] cloud_verify_credential` entry STAYS in the root (`llm.rs`) — the
 // codebase keeps every command's `#[tauri::command]` in its module root so the
 // macro-generated `__cmd__*` wrapper resolves at the registered command path —
 // and drives these `pub(super)` helpers.

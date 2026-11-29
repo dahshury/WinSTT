@@ -1,11 +1,11 @@
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 
 use crate::helpers::regex::static_regex;
 
-static JSON_TAG_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"<[^>]+>"));
-static JSON_ROLE_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"^</?\s*([a-z][a-z0-9]*)"));
-static JSON_NAME_ATTR_RE: Lazy<Regex> = Lazy::new(|| static_regex(r#"\bname="([^"]*)""#));
+static JSON_TAG_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"<[^>]+>"));
+static JSON_ROLE_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"^</?\s*([a-z][a-z0-9]*)"));
+static JSON_NAME_ATTR_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r#"\bname="([^"]*)""#));
 
 // The `focus="1"` attribute is parsed off the wire by the sidecar but no longer
 // consumed here: the generic formatter (report R2) prunes by role only and never

@@ -52,6 +52,10 @@ default = []
 # Non-Windows GPU EPs are native-runner features; the resolver only selects them on
 # matching targets and otherwise uses CPU.
 cuda = ["ort/cuda"]
+# CoreML (macOS GPU/ANE). Both ort's CoreML EP and our CoreML code paths
+# (`stt/device.rs`, `stt/quant_resolve.rs`, `cli.rs`) are gated on THIS feature, so a
+# plain macOS build is CPU-only; the shipped macOS bundles pass `--features coreml`
+# (tools/macos/tauri-bundles.sh).
 coreml = ["ort/coreml"]
 rocm = ["ort/rocm"]
 openvino = ["ort/openvino"]
@@ -68,7 +72,6 @@ context-playground = []
 tauri-build = { version = "2.6.2", features = [] }
 
 [dependencies]
-once_cell = "1"
 tempfile = "3" # anonymous, automatically removed streaming-recovery spool
 rtrb = "0.4" # wait-free audio callback transport
 # Callback-backed timed mutex acquisition for the encoder dictionary and Enigo
@@ -104,7 +107,8 @@ cpal = "0.17.1"
 anyhow = "1.0.95"
 rubato = "5.0.1"
 # Real RAM detection for the model-download fitness heuristics (the "RAM: unknown"
-# fix). Already in the dep graph transitively; pinned to the same version.
+# fix) and the physical-core count for the STT intra-op thread pick. NOTE: hf-hub's
+# xet-runtime pulls its own sysinfo 0.38.x, so this is a SECOND copy, not a shared one.
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 hound = "3.5.1"
 log = "0.4.25"
@@ -142,7 +146,6 @@ sha2 = "0.10"
 # WinSTT unified ONNX STT engine.
 ort = { version = "=2.0.0-rc.13", features = ["ndarray", "half"] }
 ndarray = "0.17.2"
-num_cpus = "1"  # physical-core count for the STT intra-op thread pick (matches onnx-asr's default)
 rayon = "1"     # parallel per-frame fbank/mel feature extraction (long-audio throughput)
 thiserror = "2"
 # WinSTT port subsystem deps.
@@ -215,8 +218,9 @@ windows = { version = "0.62.2", features = [
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
-  # UIA reader for the native `winstt_context` sidecar bin (IUIAutomation,
-  # TextPattern, ValuePattern, TreeWalker, control-type IDs).
+  # `SetWinEventHook`/`UnhookWinEvent` for the preview foreground-restore wait
+  # (commands/preview.rs). Also kept aligned with context-sidecar/Cargo.toml (whose
+  # UIA reader needs it) so both manifests share one built `windows` feature set.
   "Win32_UI_Accessibility",
   "Win32_Graphics_Dxgi",
   "Win32_System_Console",
@@ -246,15 +250,11 @@ keyring = { version = "3", features = ["apple-native", "sync-secret-service", "c
 # This is the tip of that branch at pin time; bump the rev deliberately to update.
 tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", rev = "da9c9a8d4eb7f0524a2508988df1a7d9585b4904" }
 objc2-core-audio = { version = "0.3.1", default-features = false, features = ["std", "AudioHardware"] }
-# macOS GPU execution provider for the ONNX STT engine (CoreML), mirroring the
-# Windows DirectML EP above. Non-default features are additive with the base `ort`.
-ort = { version = "=2.0.0-rc.13", default-features = false, features = ["ndarray", "half", "coreml"] }
 # Typed objc2 framework bindings for the native macOS integration:
 #  - objc2 / objc2-foundation / objc2-app-kit: base runtime + Foundation + AppKit
 #    (NSPanel styling alongside tauri-nspanel).
 #  - objc2-screen-capture-kit: SCStream / SCShareableContent loopback capture.
 #  - objc2-core-media: CMSampleBuffer for the SCStream audio frames.
-#  - objc2-application-services: AXUIElement AX-API for focused-field context.
 #  - dispatch2: GCD queues SCStream delivers its callbacks on.
 # Pinned to the objc2 0.3-framework / 0.6-core line so they interoperate with the
 # existing objc2-core-audio 0.3.1 (same objc2 major) instead of dragging in a second
@@ -264,13 +264,13 @@ objc2-foundation = "0.3"
 objc2-app-kit = "0.3"
 objc2-screen-capture-kit = "0.3"
 objc2-core-media = "0.3"
-objc2-application-services = "0.3"
 dispatch2 = "0.3"
 
-# Linux AT-SPI accessibility context reader for the winstt_context sidecar
-# (focused-field text / caret). zbus is the D-Bus transport atspi rides on; pin it
-# to the version atspi requires so the two agree. PipeWire loopback capture uses the
-# pw-record/parec subprocess (no crate).
+# Linux AT-SPI: the app's own context-app picker (`commands/context.rs`
+# `atspi_list_apps`) enumerates accessible applications. (The winstt_context sidecar
+# declares its own atspi/zbus in context-sidecar/Cargo.toml.) zbus is the D-Bus
+# transport atspi rides on; pin it to the version atspi requires so the two agree.
+# PipeWire loopback capture uses the pw-record/parec subprocess (no crate).
 [target.'cfg(target_os = "linux")'.dependencies]
 atspi = "0.30"
 zbus = "5"

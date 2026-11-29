@@ -125,7 +125,7 @@ autostart) so most changes apply without a restart.
 
 <Callout type="info" title="LLM runs in the backend">
   Talking to Ollama/OpenRouter happens in the backend (`LlmManager`, `ollama-rs` + `reqwest`),
-  so the renderer ships no AI SDK — it just invokes `process_text` / `process_transform`.
+  so the renderer ships no AI SDK — it just invokes `llm_process_text` / `transform_apply`.
 </Callout>
 
 ## Related

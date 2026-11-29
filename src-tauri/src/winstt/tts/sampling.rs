@@ -57,6 +57,18 @@ impl UniformF64 for SplitMix64Rng {
     }
 }
 
+/// Deterministic, never-zero sampler seed from a token prompt (FNV-1a over the ids, low
+/// bit forced so an xorshift/SplitMix generator never starts frozen). Same prompt, same
+/// render — used by the Maya1 and NeuTTS samplers.
+pub fn fnv1a_seed(prompt: &[i64]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &t in prompt {
+        h ^= t as u64;
+        h = h.wrapping_mul(0x100_0000_01b3);
+    }
+    h | 1
+}
+
 /// `argmax` over an f64 logit row (greedy decode). Ties resolve to the first max,
 /// matching numpy's `np.argmax` (inference.py L70).
 pub fn argmax(logits: &[f64]) -> usize {

@@ -3,7 +3,6 @@ import {
 	type CloudVoiceCatalogPayload,
 	type CloudVoicePayload,
 	type LlmPreviewConfig as LlmPreviewConfigWire,
-	type Result,
 	type SpeakResult,
 	type TransformApplyResult,
 	type VoiceCatalogPayload,
@@ -17,6 +16,7 @@ import {
 	on,
 	onCast,
 	onTyped,
+	unwrapResult,
 } from "../native-boundary";
 import type {
 	LlmWarmupStatus,
@@ -142,8 +142,8 @@ export const fetchOpenRouterTtsModels = (): Promise<OpenRouterTtsScanResult> =>
 
 export const processWithLlm = (text: string): Promise<string> =>
 	commandOrDefault(
-		"process_text",
-		async () => unwrapResult(await commands.processText(text, "")),
+		"llm_process_text",
+		async () => unwrapResult(await commands.llmProcessText(text, "")),
 		text,
 	);
 
@@ -158,8 +158,8 @@ export type { TransformApplyResult } from "@/bindings";
 
 export const applyTransform = (): Promise<TransformApplyResult> =>
 	commandOrDefault(
-		"apply_transform",
-		async () => unwrapResult(await commands.applyTransform()),
+		"transform_apply",
+		async () => unwrapResult(await commands.transformApply()),
 		{ before: "", after: "", source: "empty" as const },
 	);
 
@@ -202,7 +202,7 @@ export const runLlmPreview = async (
 	// CRITICAL-REJECT semantics preserved: the playground must SURFACE provider
 	// failures, so errors propagate instead of falling back to the input text.
 	return unwrapResult(
-		await commands.applyTransformPreview(
+		await commands.transformApplyPreview(
 			text,
 			feature,
 			config ? asDomain<LlmPreviewConfigWire>(config) : null,
@@ -213,27 +213,27 @@ export const runLlmPreview = async (
 // ── Preview-before-pasting ──
 // The finalized transcript is held back from auto-paste; the overlay shows the
 // editable preview pill. `onPreviewReady` carries the raw `original` (re-process
-// source) + the auto-processed `text` (what the pill shows). `confirmPaste`
+// source) + the auto-processed `text` (what the pill shows). `previewConfirmPaste`
 // restores the captured target window + pastes the user-confirmed preview text;
-// `cancelPreview` dismisses without pasting.
+// `previewCancel` dismisses without pasting.
 export const onPreviewReady = (
 	cb: (payload: { original: string; text: string }) => void,
 ) => onCast(IPC.STT_PREVIEW_READY, cb);
 
 export const confirmPaste = (text: string): Promise<void> =>
 	commandOrDefault(
-		"confirm_paste",
+		"preview_confirm_paste",
 		async () => {
-			unwrapResult(await commands.confirmPaste(text));
+			unwrapResult(await commands.previewConfirmPaste(text));
 		},
 		undefined,
 	);
 
 export const cancelPreview = (): Promise<void> =>
 	commandOrDefault(
-		"cancel_preview",
+		"preview_cancel",
 		async () => {
-			unwrapResult(await commands.cancelPreview());
+			unwrapResult(await commands.previewCancel());
 		},
 		undefined,
 	);
@@ -270,13 +270,6 @@ export type TtsVoiceCatalog = VoiceCatalogPayload;
 
 export interface TtsSpeakResult {
 	requestId: string;
-}
-
-function unwrapResult<T>(result: Result<T, string>): T {
-	if (result.status === "ok") {
-		return result.data;
-	}
-	throw result.error;
 }
 
 /**
@@ -385,23 +378,10 @@ export type CloudTtsVoice = CloudVoicePayload;
 /** Generated `CloudVoiceCatalogPayload`, re-exported under the legacy renderer name. */
 export type CloudTtsVoiceCatalog = CloudVoiceCatalogPayload;
 
-const TTS_VOICE_FALLBACK: TtsVoiceCatalog = { voices: [], languages: [] };
-
 const TTS_CLOUD_VOICE_FALLBACK: CloudTtsVoiceCatalog = {
 	voices: [],
 	error: null,
 };
-
-/**
- * Fetch the static Kokoro voice catalog from the server. Result is
- * cached on the main side, so repeat calls are cheap.
- */
-export const listTtsVoices = (modelId?: string): Promise<TtsVoiceCatalog> =>
-	commandOrDefault(
-		"tts_list_voices",
-		() => commands.ttsListVoices(modelId ?? null),
-		TTS_VOICE_FALLBACK,
-	);
 
 /**
  * Fetch the live ElevenLabs voice catalog for cloud TTS (GET /v2/voices,
@@ -445,7 +425,7 @@ export const ttsOpenRouterPreview = (payload: {
 	commandOrDefault(
 		"tts_preview_openrouter",
 		async () =>
-			unwrapResult<SpeakResult>(
+			unwrapResult<SpeakResult, string>(
 				await commands.ttsPreviewOpenrouter(
 					payload.model,
 					payload.voice,
@@ -580,7 +560,7 @@ export const onTtsModelDownloadCompleteCatalog = (
 export const onTtsModelCacheChanged = (
 	cb: (modelId: string) => void,
 ): (() => void) =>
-	on(IPC.TTS_CATALOG_MODEL_CACHE_CHANGED, (data) => {
+	on(IPC.TTS_MODEL_CACHE_CHANGED, (data) => {
 		const d = data as { modelId?: unknown };
 		if (typeof d.modelId === "string") {
 			cb(d.modelId);

@@ -36,8 +36,8 @@
 
 use std::collections::BTreeMap;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 
 use crate::helpers::regex::static_regex;
 use crate::winstt::settings_schema::ContextAppMode;
@@ -126,7 +126,7 @@ fn focused_field_is_rich(snapshot: &WindowContextSnapshot) -> bool {
         >= RICH_FIELD_MIN_CHARS
 }
 
-static JSON_LLM_NOISE_RE: Lazy<Regex> = Lazy::new(|| {
+static JSON_LLM_NOISE_RE: LazyLock<Regex> = LazyLock::new(|| {
     // \p{C} already covers most control/format codepoints (incl. U+200B-U+200F
     // and U+034F), but list the invisible-separator runs UIs inject into
     // preview snippets explicitly so intent is clear: U+034F (CGJ), U+200C/D

@@ -190,17 +190,17 @@ export function RecordingSettingsPanel() {
 				status={wakewordStatus}
 			/>
 			<ConfirmDialog
-				cancelLabel="Keep current mode"
-				confirmLabel="Open Model tab"
+				cancelLabel={t("listenModelDialogCancel")}
+				confirmLabel={t("listenModelDialogConfirm")}
 				description={
 					cachedStreamingModelAvailable
-						? "Choose a downloaded realtime STT model before enabling Listen mode. The recording mode was left unchanged."
-						: "Download a realtime STT model before enabling Listen mode. The recording mode was left unchanged."
+						? t("listenModelDialogChooseBody")
+						: t("listenModelDialogDownloadBody")
 				}
 				onConfirm={() => setActiveSettingsTab("model")}
 				onOpenChange={setListenModelDialogOpen}
 				open={listenModelDialogOpen}
-				title="Listen mode needs a realtime model"
+				title={t("listenModelDialogTitle")}
 			/>
 
 			{/* Mode-dependent sections render off `contentMode` (the deferred mode)

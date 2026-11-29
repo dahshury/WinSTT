@@ -10,8 +10,9 @@ pub use recorder::{
     AudioDeviceError, AudioRecorder, AudioRecorderError, CapturedAudio, RealtimeAudioProgress,
     is_microphone_access_denied, is_no_input_device_error,
 };
-pub use resampler::FrameResampler;
+pub use resampler::{FrameResampler, resample_mono};
 pub use utils::{
-    read_wav_samples, save_wav_file, save_wav_file_with_spec, verify_wav_file, wav_duration_ms,
+    encode_wav_bytes, f32_to_pcm16, read_wav_samples, samples_to_ms, save_wav_file,
+    save_wav_file_with_spec, verify_wav_file, wav_duration_ms,
 };
 pub use visualizer::AudioVisualiser;

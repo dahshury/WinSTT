@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import {
-	fireEvent,
-	render,
-	screen,
-} from "@/shared/ui/model-picker/test/render-with-intl";
+import { fireEvent, render, screen } from "@test/render";
 import { type ModelInfo, useModelSwapStore } from "@/entities/model-catalog";
 import type { ModelStateEntry } from "@/shared/api/ipc-client";
 import { _resetSelectedModelMetadataCacheForTests } from "./selected-model-metadata-cache";

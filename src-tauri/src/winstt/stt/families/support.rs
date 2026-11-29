@@ -17,8 +17,8 @@ use ort::session::builder::GraphOptimizationLevel;
 use ort::value::Tensor;
 
 use super::super::{
-    Accelerator, ResolvedModel, SttError, SttResult, configure_session, num_cpus_best_effort,
-    pick_intra_op_threads, provider_label, vocab_is_uppercase,
+    Accelerator, ResolvedModel, Segment, SttError, SttResult, configure_session,
+    num_cpus_best_effort, pick_intra_op_threads, provider_label, vocab_is_uppercase,
 };
 
 /// fp16 element type. `ort` depends on `half` and impls `PrimitiveTensorElementType` for
@@ -162,16 +162,41 @@ pub(super) fn append_ctc_greedy_ids_from_logits(
     }
 }
 
-/// One-shot CTC greedy decode from logits with an optional valid-frame cap.
-pub(super) fn ctc_greedy_ids_from_logits(
+/// One-shot CTC greedy decode from logits with an optional valid-frame cap. Also returns the frame
+/// each emitted token's run starts on, for file-transcription segment timing.
+pub(super) fn ctc_greedy_timed_from_logits(
     logits: ArrayView2<'_, f32>,
     blank_id: i64,
     valid_frames: usize,
-) -> Vec<i64> {
+) -> (Vec<i64>, Vec<usize>) {
     let mut ids = Vec::new();
+    let mut frames = Vec::new();
     let mut prev_token = -1;
-    append_ctc_greedy_ids_from_logits(logits, blank_id, valid_frames, &mut prev_token, &mut ids);
-    ids
+    for (frame, row) in logits.rows().into_iter().take(valid_frames).enumerate() {
+        let token = argmax_row(row);
+        if token != blank_id && token != prev_token {
+            ids.push(token);
+            frames.push(frame);
+        }
+        prev_token = token;
+    }
+    (ids, frames)
+}
+
+/// Sentence segments for a frame-timed token stream decoded with `vocab`. `frame_s` is seconds per
+/// encoder frame; each segment's text is rendered by `render` over its token ids so it matches the
+/// engine's own normalization.
+pub(super) fn vocab_token_segments(
+    ids: &[i64],
+    frames: &[usize],
+    frame_s: f32,
+    duration: f32,
+    vocab: &Vocab,
+    render: impl Fn(&[i64]) -> String,
+) -> Vec<Segment> {
+    let pieces: Vec<&str> = ids.iter().map(|&id| vocab.get(id).unwrap_or("")).collect();
+    let times: Vec<f32> = frames.iter().map(|&f| f as f32 * frame_s).collect();
+    super::super::segment_timing::from_tokens(&pieces, &times, duration, |r| render(&ids[r]))
 }
 
 /// argmax over a flat 1-D logit slice (single decode step). Returns (index, value).
@@ -902,10 +927,12 @@ mod tests {
             *id = blank;
         }
         let expected = crate::winstt::stt::ctc_greedy_collapse(&ids, blank);
-        let actual = ctc_greedy_ids_from_logits(logits.view(), blank, valid_frames);
+        let (actual, frames) = ctc_greedy_timed_from_logits(logits.view(), blank, valid_frames);
 
         assert_eq!(actual, expected);
         assert_eq!(actual, vec![1, 1, 2]);
+        // Each token is timed by the first frame of its run; the blank at frame 2 splits the 1s.
+        assert_eq!(frames, vec![0, 3, 4]);
     }
 
     #[test]

@@ -13,8 +13,61 @@ import {
 	onTtsHistoryDeleted,
 } from "@/shared/api/ipc-client";
 import { useTranscriptionHistoryStore } from "../model/history-store";
+import { prewarmHistoryStats } from "./use-history-stats";
+
+type IdleHandle = { cancel: () => void };
+
+function onIdle(run: () => void): IdleHandle {
+	if (typeof window.requestIdleCallback === "function") {
+		const id = window.requestIdleCallback(run, { timeout: 1000 });
+		return { cancel: () => window.cancelIdleCallback?.(id) };
+	}
+	const id = window.setTimeout(run, 50);
+	return { cancel: () => window.clearTimeout(id) };
+}
+
+/**
+ * Keep the History tab's off-thread stats warm: whenever the hydrated history
+ * changes, compute the unfiltered bundle on idle so the tab's first frame has
+ * real numbers. A store subscription (not a selector) so this never re-renders
+ * the settings root.
+ */
+function useHistoryStatsPrewarm(): void {
+	useEffect(() => {
+		let pending: IdleHandle | null = null;
+		const schedule = (
+			state: ReturnType<typeof useTranscriptionHistoryStore.getState>,
+		) => {
+			if (!state.isLoaded) {
+				return;
+			}
+			pending?.cancel();
+			const { entries } = state;
+			pending = onIdle(() => {
+				pending = null;
+				prewarmHistoryStats(entries);
+			});
+		};
+		schedule(useTranscriptionHistoryStore.getState());
+		const unsubscribe = useTranscriptionHistoryStore.subscribe(
+			(state, prev) => {
+				if (
+					state.entries !== prev.entries ||
+					state.isLoaded !== prev.isLoaded
+				) {
+					schedule(state);
+				}
+			},
+		);
+		return () => {
+			pending?.cancel();
+			unsubscribe();
+		};
+	}, []);
+}
 
 export function useTranscriptionHistorySync(): void {
+	useHistoryStatsPrewarm();
 	const setAll = useTranscriptionHistoryStore((s) => s.setAll);
 	const addEntry = useTranscriptionHistoryStore((s) => s.addEntry);
 	const removeEntry = useTranscriptionHistoryStore((s) => s.removeEntry);

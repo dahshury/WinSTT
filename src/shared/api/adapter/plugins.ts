@@ -92,7 +92,7 @@ export async function callPlugin(
 			// The backend owns the real folder path; for the polyfill we route to a
 			// command if present, else fall back to a best-effort no-op success.
 			try {
-				const res = await commands.openCustomModelsFolder();
+				const res = await commands.sttOpenCustomModelsFolder();
 				if (res.status === "error") {
 					return { ok: false, error: res.error };
 				}
@@ -106,9 +106,9 @@ export async function callPlugin(
 			}
 		}
 		case "updater:status-history":
-			return commands.winsttUpdaterGetStatusHistory();
+			return commands.updaterStatusHistory();
 		case "updater:clear-status-history":
-			return commands.winsttUpdaterClearStatusHistory();
+			return commands.updaterClearStatusHistory();
 		case "updater:check-now":
 			return checkAndDownloadUpdate(
 				(args as { includePrereleaseUpdates?: boolean } | undefined)
@@ -170,7 +170,7 @@ export async function windowOp(op: WindowOp, args: unknown[]): Promise<void> {
 			await win.close();
 			return;
 		case "quit": {
-			await commands.quitApp();
+			await commands.appQuit();
 			return;
 		}
 		case "ignore-mouse": {

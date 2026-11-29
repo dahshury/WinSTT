@@ -2,7 +2,7 @@ import { SparklesIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { useTranslations } from "use-intl";
-import { commands } from "@/bindings";
+import { aboutGetAppInfo, windowCloseSelf } from "@/shared/api/ipc-client";
 import {
 	releaseNotesForVersion,
 	writeLastSeenVersion,
@@ -126,8 +126,7 @@ export function WhatsNewWindow() {
 
 	useEffect(() => {
 		let cancelled = false;
-		commands
-			.aboutGetAppInfo()
+		aboutGetAppInfo()
 			.then(({ version }) => {
 				if (cancelled) {
 					return;
@@ -141,10 +140,10 @@ export function WhatsNewWindow() {
 					setActive({ notes, version });
 					return;
 				}
-				void commands.closeSelfWindow();
+				windowCloseSelf();
 			})
 			.catch(() => {
-				void commands.closeSelfWindow();
+				windowCloseSelf();
 			});
 		return () => {
 			cancelled = true;
@@ -153,7 +152,7 @@ export function WhatsNewWindow() {
 
 	const close = () => {
 		setActive(null);
-		void commands.closeSelfWindow();
+		windowCloseSelf();
 	};
 
 	return (
@@ -171,6 +170,7 @@ export function WhatsNewWindow() {
 					icon={<HugeiconsIcon icon={SparklesIcon} size={15} />}
 					onClose={close}
 					rail
+					// eslint-disable-next-line i18next/no-literal-string -- product name + version number, identical in every locale
 					title={active ? `WinSTT ${active.version}` : "WinSTT"}
 				/>
 				<DialogBody className="flex-1" maxHeight="none">

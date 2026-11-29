@@ -349,14 +349,8 @@ jobs:
       - name: Build renderer
         run: bun run build
 
-      - name: Format check
-        working-directory: src-tauri
-        run: cargo fmt --all -- --check
-
-      - name: Rust check
-        working-directory: src-tauri
-        run: cargo check --all-targets --locked
-
+      # fmt is platform-independent (checked once in the `rust` job) and clippy
+      # is a superset of `cargo check`, so neither is repeated per-OS here.
       - name: Clippy
         working-directory: src-tauri
         run: cargo clippy --all-targets --locked -- -D warnings

@@ -65,6 +65,11 @@ export function HistoryTableSection({
 		(s) => s.removeTransformEntry,
 	);
 	const removeTtsEntry = useTranscriptionHistoryStore((s) => s.removeTtsEntry);
+	// All three collections feed the table; until each has hydrated, its rows
+	// would be missing (or the empty state would flash), so show placeholders.
+	const historyLoaded = useTranscriptionHistoryStore(
+		(s) => s.isLoaded && s.transformsLoaded && s.ttsLoaded,
+	);
 	const [confirmOpen, setConfirmOpen] = useState(false);
 	const [confirmTransformsOpen, setConfirmTransformsOpen] = useState(false);
 	const [confirmTtsOpen, setConfirmTtsOpen] = useState(false);
@@ -246,6 +251,7 @@ export function HistoryTableSection({
 					{...(query.trim() ? { emptyLabel: t("searchNoResults") } : {})}
 					entries={visibleHistoryEntries}
 					highlights={search.highlights}
+					loading={!historyLoaded}
 					onDeleteEntry={handleDeleteEntry}
 					preserveOrder={Boolean(query.trim())}
 				/>

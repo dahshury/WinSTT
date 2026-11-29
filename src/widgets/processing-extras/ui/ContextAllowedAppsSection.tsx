@@ -22,6 +22,7 @@ import {
 	uniqueContextAppIds,
 } from "@/shared/ui/context-app-combobox";
 import "@/shared/ui/searchable-select/searchable-select.css";
+import { useTranslations } from "use-intl";
 
 /** Stable code-unit comparator for order-independent allow-list equality. */
 function byCodeUnit(a: string, b: string): number {
@@ -81,6 +82,7 @@ function ContextAppsCombobox({
 	placeholder,
 	value,
 }: ContextAppsComboboxProps) {
+	const tCommon = useTranslations("common");
 	const [open, setOpen] = useState(initialOpen);
 	const [query, setQuery] = useState("");
 	const [appsState, setAppsState] = useState<AppsLoadState>(() => ({
@@ -177,7 +179,7 @@ function ContextAppsCombobox({
 					placeholder={placeholder}
 				/>
 				<Combobox.Trigger
-					aria-label="Open popup"
+					aria-label={tCommon("openPopup")}
 					className="absolute top-1/2 right-1.5 flex size-5 shrink-0 -translate-y-1/2 cursor-pointer items-center justify-center rounded-xs border-none bg-transparent p-0 text-foreground-dim"
 				>
 					<HugeiconsIcon icon={ArrowDown01Icon} size={14} />
@@ -247,6 +249,7 @@ export function ContextAllowedAppsSection({
 }: {
 	initialOpen?: boolean | undefined;
 }) {
+	const t = useTranslations("general");
 	const general = useSettingsStore((s) => s.settings.general);
 	const update = useSettingsStore((s) => s.updateGeneralSettings);
 	const allowList = uniqueContextAppIds(general?.contextAllowList ?? []);
@@ -259,18 +262,18 @@ export function ContextAllowedAppsSection({
 		<SettingField
 			// Surface the allow-list ⇄ master-toggle coupling (below) so emptying
 			// the list doesn't silently switch Context awareness off.
-			caption="Clearing this list turns Context awareness off — at least one app is required."
+			caption={t("contextAllowListCaption")}
 			isDefault={isDefaultAllowList}
-			label="Allowed apps"
+			label={t("contextAllowList")}
 			onReset={() => update({ contextAllowList: [...defaultAllowList] })}
-			tooltip="Only selected apps are read for context. Open the combobox to choose from currently running apps. Emptying the list disables Context awareness entirely."
+			tooltip={t("contextAllowListTooltip")}
 		>
 			<ContextAppsCombobox
-				ariaLabel="Allowed apps"
-				emptyLabel="No running apps found."
-				errorLabel="Failed to list running apps."
+				ariaLabel={t("contextAllowList")}
+				emptyLabel={t("contextAllowListEmpty")}
+				errorLabel={t("contextAllowListError")}
 				initialOpen={initialOpen}
-				loadingLabel="Loading apps..."
+				loadingLabel={t("contextAllowListLoading")}
 				// In Allow-list mode context awareness only functions with ≥1 app, so
 				// the allow-list IS the on/off switch here: persist the feature on when
 				// the list has entries, off when it empties. This keeps the toggle (and
@@ -278,7 +281,7 @@ export function ContextAllowedAppsSection({
 				onChange={(next) =>
 					update({ contextAllowList: next, contextAwareness: next.length > 0 })
 				}
-				placeholder="Choose running apps..."
+				placeholder={t("contextAllowListPlaceholder")}
 				value={allowList}
 			/>
 		</SettingField>

@@ -1,4 +1,3 @@
-import { DEFAULT_SETTINGS } from "@/entities/setting";
 import type { TtsVoiceCatalog } from "@/shared/api/ipc-client";
 import {
 	SUPERTONIC_TTS_MODEL_ID,
@@ -101,13 +100,6 @@ export function resolveSupertonicLanguage(
 	return available.has(SUPERTONIC_DEFAULT_LANG)
 		? SUPERTONIC_DEFAULT_LANG
 		: (catalog.languages[0]?.code ?? SUPERTONIC_DEFAULT_LANG);
-}
-
-export function clampSupertonicSpeed(speed: number): number {
-	if (!Number.isFinite(speed)) {
-		return DEFAULT_SETTINGS.tts.speed;
-	}
-	return Math.min(SUPERTONIC_SPEED_MAX, Math.max(SUPERTONIC_SPEED_MIN, speed));
 }
 
 // A cloning engine no longer selects its voice through this dropdown: the

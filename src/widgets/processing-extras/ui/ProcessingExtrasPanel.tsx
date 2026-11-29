@@ -187,6 +187,7 @@ export function ContextAwarenessSection({
 	onConfirm,
 	tg,
 }: ContextAwarenessSectionProps) {
+	const tGeneral = useTranslations("general");
 	const general = useSettingsStore((s) => s.settings.general);
 	const updateGeneral = useSettingsStore((s) => s.updateGeneralSettings);
 	const [dialogOpen, setDialogOpen] = useState(false);
@@ -289,14 +290,14 @@ export function ContextAwarenessSection({
 					disabledTooltip={disabledTooltip}
 					hideReset={disabled}
 					isDefault={contextAppMode === DEFAULT_SETTINGS.general.contextAppMode}
-					label="Context scope"
+					label={tGeneral("contextScope")}
 					layout="row"
 					onReset={() =>
 						updateGeneral({
 							contextAppMode: DEFAULT_SETTINGS.general.contextAppMode,
 						})
 					}
-					tooltip="Choose whether context awareness can read every app except blocked entries, or only apps you select."
+					tooltip={tGeneral("contextScopeTooltip")}
 				>
 					<Switcher
 						className="w-52"
@@ -440,6 +441,7 @@ function DeterministicFormattingSection({
 	quality: QualitySettings;
 	updateQuality: UpdateQualityFn;
 }) {
+	const tQuality = useTranslations("quality");
 	const allFormattingNative = FORMATTING_OPTIONS.every(
 		(option) =>
 			!formattingOptionNeedsDeterministicPass(option, nativeFormatting),
@@ -485,8 +487,8 @@ function DeterministicFormattingSection({
 			boxed
 			divided
 			icon={TextFontIcon}
-			title="Formatting"
-			tooltip="Local rule-based cleanup that runs after speech recognition and before any LLM cleanup."
+			title={tQuality("formattingTitle")}
+			tooltip={tQuality("formattingTooltip")}
 		>
 			<SettingField
 				caption={caption}
@@ -500,9 +502,9 @@ function DeterministicFormattingSection({
 				}
 				hideReset={fieldDisabled}
 				isDefault={formattingAtDefault(quality, nativeFormatting)}
-				label="Rules"
+				label={tQuality("formattingRules")}
 				onReset={() => updateQuality(formattingDefaultsPatch())}
-				tooltip="Local formatting rules that run before any LLM cleanup."
+				tooltip={tQuality("formattingRulesTooltip")}
 			>
 				<CheckboxGroup
 					checkedIndices={checkedIndices}

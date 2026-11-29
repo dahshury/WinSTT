@@ -19,6 +19,7 @@
 //   - the `<provider>:<id>` model-id convention (settings_schema ModelSettings.model)
 //     and the curated cloud catalog the picker renders. [CLOUD_CATALOG / catalog.ts]
 
+use crate::winstt::event_names;
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -382,7 +383,10 @@ pub fn emit_cloud_failure(
     if let Some(retry) = retry_after_seconds {
         payload.insert("retryAfter".into(), serde_json::json!(retry));
     }
-    let _ = app.emit("stt:cloud-error", serde_json::Value::Object(payload));
+    let _ = app.emit(
+        event_names::STT_CLOUD_ERROR,
+        serde_json::Value::Object(payload),
+    );
     if matches!(
         code,
         CloudSttErrorCode::Network | CloudSttErrorCode::Timeout
@@ -426,13 +430,6 @@ pub fn provider_appears_offline(provider: CloudSttProvider) -> bool {
         .is_ok_and(|active| active.contains(provider.id()))
 }
 
-/// Whether ANY cloud provider is currently believed offline (any active connectivity watch).
-pub fn any_cloud_provider_offline() -> bool {
-    connectivity_watch_registry()
-        .lock()
-        .is_ok_and(|active| !active.is_empty())
-}
-
 /// Trigger-based provider connectivity monitor. It starts only after a
 /// network-like cloud failure, polls the provider host briefly, and emits an
 /// online event once any HTTP response is reachable again. HTTP 4xx still means
@@ -452,7 +449,7 @@ pub fn trigger_connectivity_watch(app: &AppHandle, provider: CloudSttProvider) {
     tauri::async_runtime::spawn(async move {
         let label = provider_label(provider);
         let _ = app.emit(
-            "cloud:connectivity",
+            event_names::CLOUD_CONNECTIVITY,
             serde_json::json!({
                 "provider": provider.id(),
                 "status": "offline",
@@ -478,7 +475,7 @@ pub fn trigger_connectivity_watch(app: &AppHandle, provider: CloudSttProvider) {
 
         if restored {
             let _ = app.emit(
-                "cloud:connectivity",
+                event_names::CLOUD_CONNECTIVITY,
                 serde_json::json!({
                     "provider": provider.id(),
                     "status": "online",
@@ -655,40 +652,11 @@ pub fn default_cloud_model_id(provider: CloudSttProvider) -> String {
 }
 
 /// Encode 16 kHz mono f32 samples (the WinSTT capture format) into an
-/// in-memory WAV byte buffer for the multipart upload. Mirrors
-/// `audio_toolkit::save_wav_file` but writes to a `Vec<u8>` (Cursor) instead of
-/// a file so the bytes never hit disk. 16-bit PCM, 16 kHz, mono.
+/// in-memory 16-bit PCM WAV for the multipart upload (the bytes never hit disk).
 pub fn samples_to_wav_bytes(samples: &[f32]) -> Result<Vec<u8>, CloudSttError> {
-    use hound::{SampleFormat, WavSpec, WavWriter};
-    use std::io::Cursor;
-
-    let spec = WavSpec {
-        channels: 1,
-        sample_rate: 16_000,
-        bits_per_sample: 16,
-        sample_format: SampleFormat::Int,
-    };
-    let byte_capacity = 44usize.saturating_add(samples.len().saturating_mul(2));
-    let mut cursor = Cursor::new(Vec::<u8>::with_capacity(byte_capacity));
-    {
-        let mut writer = WavWriter::new(&mut cursor, spec).map_err(|e| {
-            CloudSttError::new(CloudSttErrorCode::ProviderError, format!("wav init: {e}"))
-        })?;
-        for &sample in samples {
-            let clamped = sample.clamp(-1.0, 1.0);
-            let s16 = (clamped * i16::MAX as f32) as i16;
-            writer.write_sample(s16).map_err(|e| {
-                CloudSttError::new(CloudSttErrorCode::ProviderError, format!("wav write: {e}"))
-            })?;
-        }
-        writer.finalize().map_err(|e| {
-            CloudSttError::new(
-                CloudSttErrorCode::ProviderError,
-                format!("wav finalize: {e}"),
-            )
-        })?;
-    }
-    Ok(cursor.into_inner())
+    crate::audio_toolkit::encode_wav_bytes(samples, 16_000, 1).map_err(|e| {
+        CloudSttError::new(CloudSttErrorCode::ProviderError, format!("wav encode: {e}"))
+    })
 }
 
 /// Typed union of the provider transcription response shapes. OpenAI

@@ -159,6 +159,17 @@ pub(crate) fn num_cpus_best_effort() -> usize {
     std::thread::available_parallelism().map_or(4, |n| n.get())
 }
 
+/// Physical core count (no SMT siblings), cached for the process lifetime. Falls back to the
+/// logical count when the platform can't report it (the same fallback `num_cpus` used).
+pub(crate) fn physical_cores_best_effort() -> usize {
+    static PHYSICAL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *PHYSICAL.get_or_init(|| {
+        sysinfo::System::physical_core_count()
+            .filter(|&n| n > 0)
+            .unwrap_or_else(num_cpus_best_effort)
+    })
+}
+
 /// Map our `Accelerator` list to ort `ExecutionProviderDispatch`es. CPU is always appended as
 /// the op-level fallback. Platform/provider EPs are compiled only behind their target/feature
 /// cfgs; unavailable accelerators are skipped and fall through to CPU at session creation.

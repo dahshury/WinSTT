@@ -1,3 +1,4 @@
+import { clampPercent } from "@/shared/lib/clamp-percent";
 import { formatBytes } from "@/shared/lib/format-bytes";
 import type {
 	QuantCacheSnapshot,
@@ -6,10 +7,6 @@ import type {
 	QuantShelfEntry,
 	ResolvedQuantDownloadState,
 } from "./quant-shelf-types";
-
-function clampPercent(value: number): number {
-	return Math.max(0, Math.min(100, value));
-}
 
 /** Idle (non-selected) precision-badge tint, by on-disk state. Muted-semantic
  *  tints (emerald = on disk, amber = partial, neutral = not cached). Exported so

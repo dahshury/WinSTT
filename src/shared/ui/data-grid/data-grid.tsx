@@ -40,7 +40,6 @@ export function DataGrid<TData>({
 	tableMeta,
 	virtualTotalSize,
 	virtualItems,
-	measureElement,
 	columns,
 	columnSizeVars,
 	searchState,
@@ -98,7 +97,7 @@ export function DataGrid<TData>({
 			<DataGridPasteDialog tableMeta={tableMeta} pasteDialog={pasteDialog} />
 			<div
 				role="grid"
-				aria-label="Data grid"
+				aria-label={t("gridLabel")}
 				aria-rowcount={rows.length + (onRowAddProp ? 1 : 0)}
 				aria-colcount={columns.length}
 				data-slot="grid"
@@ -229,7 +228,6 @@ export function DataGrid<TData>({
 								tableMeta={tableMeta}
 								rowMapRef={rowMapRef}
 								virtualItem={virtualItem}
-								measureElement={measureElement}
 								rowHeight={rowHeight}
 								columnVisibility={columnVisibility}
 								columnPinning={columnPinning}

@@ -43,6 +43,8 @@ pub mod nemotron;
 pub mod prompting;
 /// HF snapshot resolver + download + sharded-data completeness + per-quant cache.
 pub mod resolver;
+/// Sentence-sized file-transcript segments for engines without native segment timestamps.
+pub(crate) mod segment_timing;
 /// Startup reconciliation of the persisted STT selection against the weights actually on disk
 /// (auto-switch to an installed model, or re-run first-run setup when nothing is installed).
 pub mod startup_recovery;
@@ -123,7 +125,10 @@ pub use quant_resolve::{
 };
 // Crate-internal session/provider helpers — keep `pub(crate)` (NOT `pub`) to avoid widening the
 // public API surface (used by whisper.rs / moonshine.rs / families.rs via `super::`).
-pub(crate) use device::{configure_session, kv_sort_key, num_cpus_best_effort, provider_label};
+pub(crate) use device::{
+    configure_session, kv_sort_key, num_cpus_best_effort, physical_cores_best_effort,
+    provider_label,
+};
 
 // Additional `EngineKind` capability methods live here (rather than in `engine_kind.rs`) so the
 // long-form segmentation cap stays with the code that consumes it; `EngineKind` is re-exported

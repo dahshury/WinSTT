@@ -27,7 +27,7 @@ import {
 } from "@/entities/model-catalog";
 import { useSettingsStore } from "@/entities/setting";
 import { generateId } from "@/shared/lib/generate-id";
-import { findLanguage, LANGUAGES } from "@/shared/lib/languages";
+import { findLanguage, TRANSLATION_LANGUAGES } from "@/shared/lib/languages";
 import { surfaceClasses, useSurface } from "@/shared/lib/surface";
 import { AutoTextarea } from "@/shared/ui/auto-textarea";
 import { Button } from "@/shared/ui/button";
@@ -160,14 +160,16 @@ function ModifierTooltipBody({
  *  name (also the option id), so an unknown/legacy `targetLang` still round-
  *  trips. Code is the badge; native name is appended so speakers recognize
  *  their language regardless of UI locale. */
-const LANGUAGE_OPTS: readonly SelectOption[] = LANGUAGES.map((l) => ({
-	id: l.englishName,
-	label:
-		l.englishName === l.nativeName
-			? l.englishName
-			: `${l.englishName} — ${l.nativeName}`,
-	badge: l.code.toUpperCase(),
-}));
+const LANGUAGE_OPTS: readonly SelectOption[] = TRANSLATION_LANGUAGES.map(
+	(l) => ({
+		id: l.englishName,
+		label:
+			l.englishName === l.nativeName
+				? l.englishName
+				: `${l.englishName} — ${l.nativeName}`,
+		badge: l.code.toUpperCase(),
+	}),
+);
 
 function languageOptsFor(value: string): readonly SelectOption[] {
 	// A persisted language no longer in the catalog must still be selectable

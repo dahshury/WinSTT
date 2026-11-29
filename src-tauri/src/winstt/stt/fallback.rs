@@ -19,16 +19,12 @@
 // so unlike the renderer's stale-selection fallback it cannot download the default; an arbitrary
 // cached model beats losing the utterance.)
 
+use crate::winstt::event_names;
 use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::winstt::managers::DownloadManager;
-
-/// Plain-string event (mirrors `stt:cloud-error` / `cloud:connectivity`): the selected STT pipeline
-/// cannot run because the cloud provider is unreachable AND no local fallback model is installed.
-/// The renderer maps `reason` to a localized message and shows a transient overlay error pill.
-pub const STT_PIPELINE_UNAVAILABLE: &str = "stt:pipeline-unavailable";
 
 /// Resolve the best LOCAL STT model to fall back to when cloud is unreachable: the smallest fully
 /// cached model whose family has a wired Rust engine, or `None` if nothing usable is on disk.
@@ -36,7 +32,7 @@ pub const STT_PIPELINE_UNAVAILABLE: &str = "stt:pipeline-unavailable";
 /// Async because the underlying HF cache scan is async; the sync record/transcribe paths use
 /// [`resolve_local_stt_fallback`] which drives this on the ambient/global runtime.
 pub async fn resolve_local_stt_fallback_async(downloads: &DownloadManager) -> Option<String> {
-    let cache = crate::winstt::commands::runtime::probe_cache_states(downloads).await;
+    let cache = super::cache_probe::probe_cache_states(downloads).await;
 
     // Only fall back to a model whose Rust engine is actually validated — a cached but unwired
     // family (e.g. an experimental export) would decode to a clean "no Rust engine yet" error,
@@ -83,7 +79,7 @@ pub fn resolve_local_stt_fallback(app: &AppHandle) -> Option<String> {
 /// code the renderer localizes (`"offline_no_local"`).
 pub fn emit_stt_pipeline_unavailable(app: &AppHandle, reason: &str, provider: Option<&str>) {
     let _ = app.emit(
-        STT_PIPELINE_UNAVAILABLE,
+        event_names::STT_PIPELINE_UNAVAILABLE,
         serde_json::json!({
             "pipeline": "stt",
             "reason": reason,

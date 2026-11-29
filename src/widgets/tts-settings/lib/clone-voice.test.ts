@@ -286,22 +286,28 @@ describe("mirrored backend constants", () => {
 		).toBe(MIN_REF_CLIP_SECS);
 	});
 
-	test("MAX_VOICE_CLIPS tracks tts_voice::MAX_REFERENCE_PARTS", () => {
+	test("MAX_VOICE_CLIPS tracks tts_voice::reference::MAX_REFERENCE_PARTS", () => {
 		expect(MAX_VOICE_CLIPS).toBe(12);
 		expect(
 			Number(
-				rustConstant("winstt/commands/tts_voice.rs", "MAX_REFERENCE_PARTS"),
+				rustConstant(
+					"winstt/commands/tts_voice/reference.rs",
+					"MAX_REFERENCE_PARTS",
+				),
 			),
 		).toBe(MAX_VOICE_CLIPS);
 	});
 
-	test("REFERENCE_GAP_SECS tracks tts_voice::REFERENCE_GAP_SECS", () => {
+	test("REFERENCE_GAP_SECS tracks tts_voice::reference::REFERENCE_GAP_SECS", () => {
 		// The one with a USER-VISIBLE consequence: the capacity meter spends this
 		// per gap, so a drift here silently makes the meter over-promise again.
 		expect(REFERENCE_GAP_SECS).toBe(0.25);
 		expect(
 			Number(
-				rustConstant("winstt/commands/tts_voice.rs", "REFERENCE_GAP_SECS"),
+				rustConstant(
+					"winstt/commands/tts_voice/reference.rs",
+					"REFERENCE_GAP_SECS",
+				),
 			),
 		).toBe(REFERENCE_GAP_SECS);
 	});

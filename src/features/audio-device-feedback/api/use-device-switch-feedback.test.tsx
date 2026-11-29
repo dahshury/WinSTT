@@ -1,66 +1,54 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
 	act,
 	type RenderHookResult,
 	renderHook,
 	waitFor,
 } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import {
+	commandCalls,
+	emitNativeEvent,
+	mockCommand,
+	nativeListenerCount,
+} from "@test/native";
+import { IntlProvider } from "@test/render";
+import { _resetInputDevicesCacheForTests } from "@/entities/audio-device/model/use-input-devices";
+import { _resetOutputDevicesCacheForTests } from "@/entities/audio-device/model/use-output-devices";
 import { DEFAULT_SETTINGS, useSettingsStore } from "@/entities/setting";
-import { IPC } from "@test/mocks/legacy-ipc";
-
-// ---------------------------------------------------------------------------
-// This suite drives its data through a per-file `window.nativeBridge` stub
-// (restored in afterEach) rather than overriding ipc-client exports via
-// `mock.module`. bun:test's `mock.module` is process-global with a single
-// winner per path and no teardown, so per-file export overrides leak between
-// files in unpredictable order. We install the SAME clean, behavior-faithful
-// `ipcClientMock()` every other partial-mock file installs (so whichever wins
-// globally is identical and harmless) and let it route through our stub
-// exactly as the real module would:
-//   onDeviceSwitchFailed → on(STT_DEVICE_SWITCH_FAILED)
-//   settingsSave         → send(SETTINGS_SAVE, { settings })
-//   audioGetDevices      → invoke(AUDIO_GET_DEVICES)
-// ---------------------------------------------------------------------------
-
-mock.module("@/shared/api/ipc-client", () => ipcClientMock());
-
-const {
-	useDeviceSwitchFeedback,
+import { settingsLoadSnapshotStrict } from "@/shared/api/ipc-client";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
+import {
 	__test_shouldResetSavedIndex,
 	__test_shouldResetSavedOutputDevice,
-} = await import("./use-device-switch-feedback");
-const { _resetInputDevicesCacheForTests } = await import(
-	"@/entities/audio-device/model/use-input-devices"
-);
-const { _resetOutputDevicesCacheForTests } = await import(
-	"@/entities/audio-device/model/use-output-devices"
-);
+	useDeviceSwitchFeedback,
+} from "./use-device-switch-feedback";
 
-const originalNativeBridge = window.nativeBridge;
+// This suite drives its data through the real ipc-client wrappers and fakes
+// the generated commands they reach:
+//   onDeviceSwitchFailed         → event `stt:device-switch-failed`
+//   onAudioDevicesChanged        → event `audio:devices-changed`
+//   settingsSave                 → `settings_patch`
+//   audioGetDevices              → `audio_list_input_devices`
+//   audioSetSelectedOutputDevice → `audio_set_output_device`
+// ---------------------------------------------------------------------------
+
 const originalMediaDevicesDescriptor = Object.getOwnPropertyDescriptor(
 	navigator,
 	"mediaDevices",
 );
 
-// Capture mock-call records so each test can assert.
-const settingsSaveCalls: Array<{
+type SavedSettings = {
 	audio?: { inputDeviceIndex: number | null; inputDevicePriority?: string[] };
 	general?: { loopbackDeviceIndex?: number | null; outputDeviceId?: string };
-}> = [];
-let onDeviceSwitchFailedCb:
-	| ((payload: {
-			errorMessage: string;
-			fallbackIndex: number | null;
-			requestedIndex: number;
-	  }) => void)
-	| null = null;
-let onDevicesChangedCb:
-	| ((payload: {
-			devices: Array<{ index: number; name: string; isDefault: boolean }>;
-	  }) => void)
-	| null = null;
+};
+
+/** Every settings section persisted through `settings_patch`. */
+function savedSettings(): SavedSettings[] {
+	return commandCalls("settings_patch").map(
+		([request]) => request.settings as SavedSettings,
+	);
+}
+
 let audioGetDevicesImpl: () => Promise<
 	Array<{ index: number; name: string; isDefault: boolean }>
 > = async () => [];
@@ -69,48 +57,18 @@ let outputEnumerateResult: Array<{
 	kind: MediaDeviceKind;
 	label: string;
 }> = [];
-const nativeOutputDeviceCalls: string[] = [];
 
-function installNativeBridgeStub(): void {
-	window.nativeBridge = {
-		getPathForFile: () => "",
-		send: (channel: string, payload?: unknown) => {
-			if (channel === IPC.SETTINGS_SAVE) {
-				const settings = (payload as { settings?: unknown } | undefined)
-					?.settings;
-				settingsSaveCalls.push(settings as (typeof settingsSaveCalls)[number]);
-			}
-		},
-		invoke: async (channel: string, payload?: unknown) => {
-			if (channel === IPC.AUDIO_GET_DEVICES) {
-				return audioGetDevicesImpl();
-			}
-			if (channel === "set_selected_output_device") {
-				const deviceName = (payload as { deviceName?: unknown } | undefined)
-					?.deviceName;
-				if (typeof deviceName === "string") {
-					nativeOutputDeviceCalls.push(deviceName);
-				}
-			}
-			return undefined;
-		},
-		secureInvoke: async () => undefined,
-		on: (channel: string, cb: (...args: unknown[]) => void) => {
-			if (channel === IPC.AUDIO_DEVICES_CHANGED) {
-				onDevicesChangedCb = (payload) => cb(payload);
-				return () => {
-					onDevicesChangedCb = null;
-				};
-			}
-			if (channel === IPC.STT_DEVICE_SWITCH_FAILED) {
-				onDeviceSwitchFailedCb = (payload) => cb(payload);
-				return () => {
-					onDeviceSwitchFailedCb = null;
-				};
-			}
-			return () => undefined;
-		},
-	};
+function installCommandFakes(): void {
+	mockCommand("audio_list_input_devices", () => audioGetDevicesImpl() as never);
+	mockCommand("settings_snapshot", () => ({
+		revision: 1,
+		settings: {} as never,
+	}));
+	mockCommand("settings_patch", (request) => ({
+		applied: true,
+		changedSections: Object.keys(request.settings ?? {}),
+		snapshot: { revision: 1, settings: {} as never },
+	}));
 }
 
 function installMediaDevicesStub(): void {
@@ -134,14 +92,13 @@ function freshSettings() {
 	return structuredClone(DEFAULT_SETTINGS);
 }
 
-beforeEach(() => {
-	settingsSaveCalls.length = 0;
-	nativeOutputDeviceCalls.length = 0;
+beforeEach(async () => {
 	audioGetDevicesImpl = async () => [];
 	outputEnumerateResult = [];
-	onDeviceSwitchFailedCb = null;
-	onDevicesChangedCb = null;
-	installNativeBridgeStub();
+	installCommandFakes();
+	// Seed the wrapper's last-known settings revision so `settingsSave` issues
+	// its patch synchronously instead of first awaiting a snapshot load.
+	await settingsLoadSnapshotStrict();
 	installMediaDevicesStub();
 	_resetInputDevicesCacheForTests();
 	_resetOutputDevicesCacheForTests();
@@ -160,7 +117,6 @@ afterEach(() => {
 	for (const handle of mountedHooks.splice(0)) {
 		act(() => handle.unmount());
 	}
-	window.nativeBridge = originalNativeBridge;
 	_resetInputDevicesCacheForTests();
 	_resetOutputDevicesCacheForTests();
 	if (originalMediaDevicesDescriptor) {
@@ -173,7 +129,6 @@ afterEach(() => {
 		Reflect.deleteProperty(navigator, "mediaDevices");
 	}
 	useSettingsStore.setState({ settings: freshSettings() });
-	onDeviceSwitchFailedCb = null;
 	audioGetDevicesImpl = async () => [];
 });
 
@@ -194,9 +149,9 @@ function renderHookWithProviders() {
 describe("useDeviceSwitchFeedback", () => {
 	test("persists the fallback index immediately, bypassing debounce", () => {
 		renderHookWithProviders();
-		expect(onDeviceSwitchFailedCb).not.toBeNull();
+		expect(nativeListenerCount(NATIVE_EVENTS.STT_DEVICE_SWITCH_FAILED)).toBe(1);
 		act(() => {
-			onDeviceSwitchFailedCb?.({
+			emitNativeEvent(NATIVE_EVENTS.STT_DEVICE_SWITCH_FAILED, {
 				errorMessage: "Cannot open input device 6",
 				fallbackIndex: null,
 				requestedIndex: 6,
@@ -204,8 +159,8 @@ describe("useDeviceSwitchFeedback", () => {
 		});
 		// settingsSave must fire synchronously in the same tick — otherwise the
 		// stale index 6 stays in persisted store across an early app close.
-		expect(settingsSaveCalls.length).toBe(1);
-		expect(settingsSaveCalls[0]?.audio?.inputDeviceIndex).toBe(null);
+		expect(savedSettings().length).toBe(1);
+		expect(savedSettings()[0]?.audio?.inputDeviceIndex).toBe(null);
 		// And the Zustand store reflects the fallback.
 		expect(useSettingsStore.getState().settings.audio?.inputDeviceIndex).toBe(
 			null,
@@ -215,13 +170,13 @@ describe("useDeviceSwitchFeedback", () => {
 	test("forwards the server-reported fallback index when non-null", () => {
 		renderHookWithProviders();
 		act(() => {
-			onDeviceSwitchFailedCb?.({
+			emitNativeEvent(NATIVE_EVENTS.STT_DEVICE_SWITCH_FAILED, {
 				errorMessage: "device gone",
 				fallbackIndex: 2,
 				requestedIndex: 6,
 			});
 		});
-		expect(settingsSaveCalls[0]?.audio?.inputDeviceIndex).toBe(2);
+		expect(savedSettings()[0]?.audio?.inputDeviceIndex).toBe(2);
 		expect(useSettingsStore.getState().settings.audio?.inputDeviceIndex).toBe(
 			2,
 		);
@@ -241,8 +196,8 @@ describe("useDeviceSwitchFeedback", () => {
 			);
 		});
 		// And the reset must be persisted immediately so it survives an early close.
-		expect(settingsSaveCalls.length).toBeGreaterThanOrEqual(1);
-		expect(settingsSaveCalls.at(-1)?.audio?.inputDeviceIndex).toBe(null);
+		expect(savedSettings().length).toBeGreaterThanOrEqual(1);
+		expect(savedSettings().at(-1)?.audio?.inputDeviceIndex).toBe(null);
 	});
 
 	test("auto-resets output to system default when the saved output device disappears", async () => {
@@ -269,11 +224,11 @@ describe("useDeviceSwitchFeedback", () => {
 				"",
 			);
 		});
-		expect(settingsSaveCalls.at(-1)?.general?.outputDeviceId).toBe("");
+		expect(savedSettings().at(-1)?.general?.outputDeviceId).toBe("");
 		expect(
 			useSettingsStore.getState().settings.general?.loopbackDeviceIndex,
 		).toBeNull();
-		expect(nativeOutputDeviceCalls).toContain("default");
+		expect(commandCalls("audio_set_output_device")).toContainEqual(["default"]);
 	});
 
 	test("does not touch the saved output device when it is still in the live list", async () => {
@@ -299,7 +254,7 @@ describe("useDeviceSwitchFeedback", () => {
 		expect(useSettingsStore.getState().settings.general?.outputDeviceId).toBe(
 			"bt-headset",
 		);
-		expect(settingsSaveCalls.some((call) => call.general != null)).toBe(false);
+		expect(savedSettings().some((call) => call.general != null)).toBe(false);
 	});
 
 	test("upgrades a legacy numbered selection to a named preference", async () => {
@@ -316,7 +271,7 @@ describe("useDeviceSwitchFeedback", () => {
 		expect(useSettingsStore.getState().settings.audio?.inputDeviceIndex).toBe(
 			6,
 		);
-		expect(settingsSaveCalls.at(-1)?.audio?.inputDevicePriority).toEqual([
+		expect(savedSettings().at(-1)?.audio?.inputDevicePriority).toEqual([
 			"Microphone (Some Mic)",
 		]);
 	});
@@ -343,7 +298,7 @@ describe("useDeviceSwitchFeedback", () => {
 			);
 		});
 		// Persisted immediately so the backend's live-read sees it.
-		expect(settingsSaveCalls.at(-1)?.audio?.inputDeviceIndex).toBe(9);
+		expect(savedSettings().at(-1)?.audio?.inputDeviceIndex).toBe(9);
 	});
 
 	test("falls back and reconnects by name when a different mic reuses the saved index", async () => {
@@ -364,7 +319,7 @@ describe("useDeviceSwitchFeedback", () => {
 		renderHookWithProviders();
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		act(() =>
-			onDevicesChangedCb?.({
+			emitNativeEvent(NATIVE_EVENTS.AUDIO_DEVICES_CHANGED, {
 				devices: [{ index: 1, name: "WO Mic", isDefault: true }],
 			}),
 		);
@@ -377,7 +332,7 @@ describe("useDeviceSwitchFeedback", () => {
 			useSettingsStore.getState().settings.audio?.inputDevicePriority,
 		).toEqual(["Sony Headset"]);
 		act(() =>
-			onDevicesChangedCb?.({
+			emitNativeEvent(NATIVE_EVENTS.AUDIO_DEVICES_CHANGED, {
 				devices: [
 					{ index: 1, name: "WO Mic", isDefault: true },
 					{ index: 4, name: "Sony Headset", isDefault: false },
@@ -389,7 +344,7 @@ describe("useDeviceSwitchFeedback", () => {
 				4,
 			),
 		);
-		expect(settingsSaveCalls.at(-1)?.audio?.inputDeviceIndex).toBe(4);
+		expect(savedSettings().at(-1)?.audio?.inputDeviceIndex).toBe(4);
 	});
 
 	test("system default stays automatic across Windows default changes", async () => {
@@ -408,7 +363,7 @@ describe("useDeviceSwitchFeedback", () => {
 		renderHookWithProviders();
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		act(() =>
-			onDevicesChangedCb?.({
+			emitNativeEvent(NATIVE_EVENTS.AUDIO_DEVICES_CHANGED, {
 				devices: [
 					{ index: 0, name: "WO Mic", isDefault: false },
 					{ index: 1, name: "Sony Headset", isDefault: true },
@@ -421,7 +376,7 @@ describe("useDeviceSwitchFeedback", () => {
 		expect(
 			useSettingsStore.getState().settings.audio?.inputDevicePriority,
 		).toEqual([]);
-		expect(settingsSaveCalls).toHaveLength(0);
+		expect(savedSettings()).toHaveLength(0);
 	});
 
 	test("waits for settings hydration before migrating a legacy selection", async () => {
@@ -431,10 +386,10 @@ describe("useDeviceSwitchFeedback", () => {
 		useSettingsStore.setState({ isLoaded: false });
 		renderHookWithProviders();
 		await new Promise((resolve) => setTimeout(resolve, 20));
-		expect(settingsSaveCalls).toHaveLength(0);
+		expect(savedSettings()).toHaveLength(0);
 		act(() => useSettingsStore.getState().setLoaded(true));
 		await waitFor(() =>
-			expect(settingsSaveCalls.at(-1)?.audio?.inputDevicePriority).toEqual([
+			expect(savedSettings().at(-1)?.audio?.inputDevicePriority).toEqual([
 				"Sony Headset",
 			]),
 		);
@@ -460,7 +415,7 @@ describe("useDeviceSwitchFeedback", () => {
 		expect(useSettingsStore.getState().settings.audio?.inputDeviceIndex).toBe(
 			9,
 		);
-		expect(settingsSaveCalls.length).toBe(0);
+		expect(savedSettings().length).toBe(0);
 	});
 
 	test("orphaned index resolves to the priority device, not to system default", async () => {
@@ -488,7 +443,7 @@ describe("useDeviceSwitchFeedback", () => {
 			);
 		});
 		expect(
-			settingsSaveCalls.some((call) => call.audio?.inputDeviceIndex === null),
+			savedSettings().some((call) => call.audio?.inputDeviceIndex === null),
 		).toBe(false);
 	});
 
@@ -575,6 +530,6 @@ describe("useDeviceSwitchFeedback", () => {
 		expect(useSettingsStore.getState().settings.audio?.inputDeviceIndex).toBe(
 			6,
 		);
-		expect(settingsSaveCalls.length).toBe(0);
+		expect(savedSettings().length).toBe(0);
 	});
 });

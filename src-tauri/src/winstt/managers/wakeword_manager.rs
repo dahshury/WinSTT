@@ -24,6 +24,7 @@
 
 mod download;
 
+use crate::winstt::event_names;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -35,7 +36,6 @@ use specta::Type;
 use tauri::{AppHandle, Emitter};
 
 use crate::winstt::audio_conditioning::{NormalizedFrame, StreamingRmsNormalizer};
-use crate::winstt::commands::events::WakeWordDetectedPayload;
 use crate::winstt::downloads::PauseCancelFlags;
 use crate::winstt::observability::IssueBuilder;
 use crate::winstt::wakeword::{
@@ -53,13 +53,22 @@ use download::{
     reset_download_snapshot, status_for_app, wakeword_model_root_dir,
 };
 
+/// `wakeword:detected` payload (INACTIVE → LISTENING cue). The renderer reshapes
+/// it to `{ word }`; a Rust-internal listener (lib.rs) starts a dictation cycle
+/// off the same event.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WakeWordDetectedPayload {
+    pub word: String,
+    pub word_index: i32,
+}
+
 pub(super) const KWS_MODEL_DOWNLOAD_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2";
 pub(super) const KWS_MODEL_DOWNLOAD_SHA256: &str =
     "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a";
 pub(super) const LEGACY_PORCUPINE_WHEEL_URL: &str = "https://files.pythonhosted.org/packages/49/73/56fe355fe0f124616935510fb68bb46800df343cef0996eeb0b4869745a5/pvporcupine-1.9.5-py3-none-any.whl";
 pub(super) const LEGACY_PORCUPINE_WHEEL_SHA256: &str =
     "8f4e95c966f72258b417743e13e8c571d2fb79cdf2fe59571e6766638787481d";
-pub(super) const WAKEWORD_MODEL_STATUS_EVENT: &str = "wakeword:model-status";
 pub(super) const DOWNLOAD_PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(100);
 const DEFAULT_WAKE_TIMEOUT_SECONDS: f32 = 5.0;
 const DEFAULT_WAKE_SENSITIVITY: f32 = 0.6;
@@ -248,19 +257,6 @@ impl WakeWordManager {
         result
     }
 
-    /// Re-read `general.wakeWord` / `wakeWordSensitivity` / `wakeWordTimeout` from
-    /// the settings store and rebuild. Called on construction; the command layer
-    /// also calls `set_wake_word` directly with the renderer-supplied values.
-    pub fn sync_from_settings(&self) {
-        let general = crate::winstt::settings_store::read_settings_raw(&self.app).general;
-        let name = general.wake_word;
-        let sensitivity = general.wake_word_sensitivity as f32;
-        let timeout = general.wake_word_timeout as f32;
-        if let Err(e) = self.set_wake_word(&name, sensitivity, timeout) {
-            warn!("Wake-word sync from settings failed: {e}");
-        }
-    }
-
     /// Refresh the selected phrase/runtime metadata without constructing a
     /// detector. Used by the status command while the app is not in wakeword
     /// mode, so the dialog describes the runtime that will actually be needed.
@@ -280,12 +276,6 @@ impl WakeWordManager {
             }
             Err(_) => warn!("Wake-word state poisoned during status sync"),
         }
-    }
-
-    /// The resolved `#threshold` for the current sensitivity (direction-flipped).
-    pub fn current_threshold(&self) -> f32 {
-        let s = self.state.lock().map_or(0.6, |s| s.sensitivity);
-        sensitivity_to_threshold(s)
     }
 
     pub fn current_phrase(&self) -> String {
@@ -552,7 +542,7 @@ impl WakeWordManager {
         // Emit the canonical `wakeword:detected` event so the renderer's listener
         // reads `{ word, wordIndex }` (camelCase via the struct's serde rename).
         let _ = self.app.emit(
-            crate::winstt::commands::events::names::WAKEWORD_DETECTED,
+            event_names::WAKEWORD_DETECTED,
             WakeWordDetectedPayload {
                 word: result.word.clone(),
                 word_index: result.word_index,

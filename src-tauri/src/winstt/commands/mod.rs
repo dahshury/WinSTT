@@ -7,31 +7,21 @@
 // Commands are grouped by feature; the orchestrator appends each `winstt::commands::<group>::<fn>`
 // to `collect_commands![]` in lib.rs.
 
-/// Secret-at-rest seal/open (`enc:v1:` envelope) for the three secret settings
-/// (`llm.openrouterApiKey` + the two `integrations.*.apiKey`):
-/// `winstt_patch_settings` seals on write, `read_settings` opens on read so every
-/// internal consumer (LLM / cloud-STT / verify) and the renderer see plaintext.
-pub mod secret_storage;
 pub mod settings;
 pub mod settings_transfer;
 pub mod stt;
 
 // ── slice: model catalog + picker + download ──
-/// The RICH editorial catalog (embedded catalog_data.json → CatalogModelInfo + ModelStateEntry
-/// + ModelsWithState) the detached picker renders. Pure data; no commands. Consumed by stt::stt_list_models
-///   and runtime::stt_list_models_with_state.
-pub mod catalog_data;
-/// Per-quant download commands (stt_predownload_quant / download_pause_quant / download_resume_quant /
-/// download_cancel_quant / delete_model_quantization / delete_model_cache / cancel_download) → the
+/// Per-quant download commands (stt_predownload_quant / stt_pause_quant_download / stt_resume_quant_download /
+/// stt_cancel_quant_download / stt_delete_model_quantization / delete_model_cache / cancel_download) → the
 /// DownloadManager (managers::download_manager). Registered in lib.rs collect_commands![].
 pub mod download;
 /// Encoder dictionary model download (start/pause/resume/cancel/status) for the non-LLM fallback.
 pub mod encoder_dict;
-/// Authoritative, revisioned STT acquisition + activation lifecycle shared by
-/// the download manager and atomic model-switch transaction.
+/// `stt_model_lifecycle_snapshots` — route adapter over `winstt::model_lifecycle`.
 pub mod model_lifecycle;
-/// Runtime + fitness commands (get_runtime_info / stt_list_models_with_state / assess_dictation_fit /
-/// assess_ollama_fit / gpu_get_info). Registered in lib.rs collect_commands![].
+/// Runtime + fitness commands (stt_runtime_info / stt_list_models_with_state / stt_assess_dictation_fit /
+/// ollama_assess_fit / gpu_info). Registered in lib.rs collect_commands![].
 pub mod runtime;
 /// PLAIN-event emit façade for the model-swap lifecycle + runtime-info push (stt:model-swap-started/
 /// completed/failed + stt:runtime-info). No commands — called by the engine-swap path inside
@@ -43,13 +33,15 @@ pub mod swap_events;
 /// → overlay X / Escape). Wraps the centralized `utils::cancel_current_operation`
 /// + emits `stt:session-aborted`. Registered in lib.rs collect_commands![].
 pub mod cancel;
+/// App-data usage + category / full-data / downloaded-model removal.
+pub mod cleanup;
 /// STT_SET/GET_PARAMETER + STT_CALL_METHOD command seam the reused renderer drives,
 /// plus the SttEvents lifecycle/level emit façade
 /// (recording/vad/full-sentence/no-audio/audio-level/connection/server-status/
-/// session-aborted) + `winstt_emit_ready`. Registered in lib.rs collect_commands![].
+/// session-aborted) + `app_emit_ready`. Registered in lib.rs collect_commands![].
 pub mod dictation;
 /// HOTKEY_REGISTER/UNREGISTER + key-combo capture (START/STOP_RECORDING) commands
-/// + the HotkeyEvents emit façade (hotkey:pressed/released/recording-update/done).
+/// + the HotkeyEvents emit façade (hotkey:pressed/released).
 pub mod hotkey;
 pub mod llm;
 /// Recording-mode transition PHASE (`recording:mode-transition` +
@@ -62,22 +54,20 @@ pub mod mode_transition;
 /// recording lifecycle. No commands — called
 /// from the recording pipeline (TranscribeAction + cancel) and settings live-change.
 pub mod overlay;
-/// Preview-before-pasting: confirm_paste / cancel_preview commands + the
+/// Preview-before-pasting: preview_confirm_paste / preview_cancel commands + the
 /// captured paste-target (`PreviewState`). The editable preview pill that gates
 /// the auto-paste; see `winstt::commands::overlay::enter_preview_overlay`.
 pub mod preview;
 pub mod tts;
-/// TTS voice authoring: `tts_prepare_reference_clip` (decode + trim + persist a
-/// cloning reference clip), `tts_build_reference` (the same for N clips, welded
-/// into the one path the engines load) and `tts_delete_reference_clips` (drop a
-/// deleted voice's stored clips), plus the two LLM-backed helpers that run on the
-/// configured post-processing model — `generate_voice_design_prompt` and
-/// `insert_paralinguistic_tags`.
+/// TTS voice authoring: `tts_build_reference` (decode + trim + persist N cloning
+/// reference clips, welded into the one path the engines load),
+/// `tts_transcribe_reference` (auto-fill a clip's transcript with the loaded STT
+/// model), `tts_delete_reference_clips` (drop a deleted voice's stored clips) and
+/// the LLM-backed `tts_generate_voice_design_prompt`.
 pub mod tts_voice;
 // ── slice: LLM/Ollama long-tail ──
-pub mod cloud_stt;
 /// Ollama public-library scraper: ollama_refresh_library / ollama_refresh_tags /
-/// ollama_search_library (no JSON API → HTML scrape, mirrors ollama-registry.ts).
+/// ollama_refresh_model_hit (no JSON API → HTML scrape, mirrors ollama-registry.ts).
 pub mod ollama_library;
 /// Ollama pull-cancel registry + warmup-status command: ollama_cancel_pull /
 /// llm_warmup_status (+ pull-progress/warmup payload types).
@@ -88,9 +78,6 @@ pub mod listen;
 /// saved listen-session transcript (meeting notes / summary / custom
 /// instructions) and store the result as the entry's processed text.
 pub mod listen_post_process;
-/// The ONE renderer verify seam (`INTEGRATIONS_VERIFY` → `verify_integration_credential`):
-/// unified OpenAI / ElevenLabs / OpenRouter probe returning `{ ok, code?, message? }`.
-pub mod verify;
 pub mod wakeword;
 // ── slice: loopback device list ──
 /// PLAIN-event emit helper for the listen channel (device-switch-failed). No
@@ -100,7 +87,7 @@ pub mod listen_events;
 /// listen-mode device picker. Registered in lib.rs collect_commands![].
 pub mod loopback;
 // ── slice: audio input devices ──
-/// `get_audio_devices` — enumerate audio INPUT devices in the WinSTT spec
+/// `audio_list_input_devices` — enumerate audio INPUT devices in the WinSTT spec
 /// `AudioDevice` shape for the renderer's mic pickers. Registered in lib.rs
 /// collect_commands![].
 pub mod audio_devices;
@@ -112,7 +99,7 @@ pub mod sound;
 pub mod wordts;
 
 // ── slice: custom-models folder ──
-/// `open_custom_models_folder` — return the per-user custom-models dir
+/// `stt_open_custom_models_folder` — return the per-user custom-models dir
 /// (`<appData>/models/custom`) for the opener-plugin route (CUSTOM_MODELS_OPEN_FOLDER).
 /// Registered in lib.rs collect_commands![].
 pub mod custom_models;
@@ -121,11 +108,11 @@ pub mod custom_models;
 /// History command surface: backs BOTH the dedicated history window (SQLite-store
 /// channels, NUMBER id — history_list/recent/delete_row/toggle/load_audio_by_row/
 /// add) AND the settings-panel karaoke table (legacy persisted store channels,
-/// STRING id — history_get_all/clear/delete/load_audio) with the single
+/// STRING id — history_list_all/clear/delete/load_audio) with the single
 /// `managers::history` (one on-disk source of truth, reshaped per channel group).
 /// Plus `install_history_event_bridge` (collected `HistoryUpdatePayload` →
 /// WinSTT-shaped plain events history:added/deleted + history:row-*). The
-/// align-audio channel maps to the existing `winstt::commands::wordts::align_words`.
+/// align-audio channel maps to the existing `winstt::commands::wordts::stt_align_words`.
 /// Registered in lib.rs collect_commands![] + a one-time bridge call in
 /// initialize_core_logic.
 pub mod history;
@@ -141,7 +128,7 @@ pub mod about;
 pub mod diag;
 
 // ── slice: transforms + context-playground ──
-/// Transforms apply/preview pipeline (`apply_transform` / `apply_transform_preview`)
+/// Transforms apply/preview pipeline (`transform_apply` / `transform_apply_preview`)
 /// + the `transforms:applied` / `transforms:failed` renderer feedback events.
 pub mod transforms;
 pub mod updater;
@@ -155,7 +142,7 @@ pub mod updater;
 pub mod context_playground;
 
 // ── slice: window management ──
-/// The WinSTT window topology: open_window / close_window / resize_window /
+/// The WinSTT window topology: window_open / window_close / window_resize /
 /// anchor_window. Lazy-create + hide-on-close (the reference keep-alive
 /// semantics). Registered in lib.rs collect_commands![].
 pub mod windows;
@@ -190,10 +177,6 @@ pub mod permission;
 /// `install_snippet_reload_bridge` setup hook that keeps the snippet cache warm from
 /// settings:changed. CRUD rides the settings tree (no dedicated command).
 pub mod snippets;
-
-/// The specta-typed events the WinSTT port emits (registered in
-/// `collect_events![]`). Re-exported here so lib.rs has one import site.
-pub mod events;
 
 /// Standard RFC4648 base64 (with `=` padding). Inlined to avoid pulling the
 /// `base64` crate (not in Cargo.toml; `00_cargo_additions.md` doesn't list it) —

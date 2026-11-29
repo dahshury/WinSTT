@@ -6,6 +6,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { useSeparateCleanupConfirmation } from "@/features/asr-prompting";
+import { ShortcutHint } from "@/features/shortcut-reveal";
 import { SettingSection, useSettingsStore } from "@/entities/setting";
 import { Button } from "@/shared/ui/button";
 import { FormControl } from "@/shared/ui/form-control";
@@ -45,6 +46,9 @@ import { WarmupStatusBanner } from "./WarmupStatusBanner";
  *
  * Deliberately flat: no inner tabs, no accordions.
  */
+// Matches the Shortcuts tab's (untranslated) label for the same binding.
+const PROFILE_SWAP_HINT = "Post processing profile swap";
+
 export function LlmSettingsPanel() {
 	const model = useLlmSettingsPanel();
 	const workbench = useConfigurationWorkbench();
@@ -97,7 +101,19 @@ export function LlmSettingsPanel() {
 	return (
 		<>
 			{separateCleanup.dialog}
-			<SettingSection boxed icon={BrainCircuitIcon} title={t("title")}>
+			<SettingSection
+				boxed
+				icon={BrainCircuitIcon}
+				title={t("title")}
+				// The profile-swap hotkey cycles saved profiles in picker order —
+				// the profiles every row below assigns from.
+				titleAddon={
+					<ShortcutHint
+						description={PROFILE_SWAP_HINT}
+						target="post_processing_profile_swap"
+					/>
+				}
+			>
 				{/* Provider connection inputs (Ollama endpoint, OpenRouter API key)
 				    live in the dedicated Integrations tab — every profile reads the
 				    same shared values. */}
@@ -119,6 +135,14 @@ export function LlmSettingsPanel() {
 									isListenMode ? listenModeLlmTooltip : undefined
 								}
 								key={row.feature}
+								labelAddon={
+									row.feature === "transforms" ? (
+										<ShortcutHint
+											description={t("transformHotkeyCaption")}
+											target="transforms"
+										/>
+									) : null
+								}
 								onAssign={(configurationId) =>
 									workbench.assign(row.feature, configurationId)
 								}

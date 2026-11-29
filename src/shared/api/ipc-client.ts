@@ -8,3 +8,4 @@ export * from "./ipc/models";
 export * from "./ipc/model-lifecycle";
 export * from "./ipc/history-files";
 export * from "./ipc/llm-tts";
+export * from "./ipc/app";

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { invocationLog } from "@test/native";
 import type { TtsPlaybackQueue } from "../lib/playback-queue";
 import {
 	discardTts,
@@ -31,43 +32,6 @@ interface StubQueue {
 	stop: () => void;
 }
 const asQueue = (q: StubQueue) => q as unknown as TtsPlaybackQueue;
-
-interface TauriInvokeCall {
-	args: Record<string, unknown> | undefined;
-	cmd: string;
-}
-
-interface TauriInternals {
-	invoke: (
-		cmd: string,
-		args?: Record<string, unknown>,
-		options?: unknown,
-	) => Promise<unknown>;
-}
-
-function installTauriInvokeRecorder(): {
-	calls: TauriInvokeCall[];
-	restore: () => void;
-} {
-	const internals = (
-		window as unknown as { __TAURI_INTERNALS__?: TauriInternals }
-	).__TAURI_INTERNALS__;
-	if (!internals) {
-		throw new Error("expected test Tauri internals to be installed");
-	}
-	const calls: TauriInvokeCall[] = [];
-	const originalInvoke = internals.invoke;
-	internals.invoke = (cmd, args) => {
-		calls.push({ cmd, args });
-		return Promise.resolve(undefined);
-	};
-	return {
-		calls,
-		restore: () => {
-			internals.invoke = originalInvoke;
-		},
-	};
-}
 
 function resetStore(): void {
 	useTtsPlaybackStore.setState({
@@ -180,17 +144,12 @@ describe("tts-playback queue controls", () => {
 	});
 
 	test("discardTts stops the local queue AND cancels the server run", () => {
-		const { calls: tauriCalls, restore } = installTauriInvokeRecorder();
-		try {
-			useTtsPlaybackStore.getState().markStarted("req-9");
-			discardTts();
-			expect(calls.stop).toBe(1);
-			expect(tauriCalls).toEqual([
-				{ cmd: "tts_cancel", args: { requestId: "req-9" } },
-			]);
-		} finally {
-			restore();
-		}
+		useTtsPlaybackStore.getState().markStarted("req-9");
+		discardTts();
+		expect(calls.stop).toBe(1);
+		expect(invocationLog()).toEqual([
+			{ cmd: "tts_cancel", args: { requestId: "req-9" } },
+		]);
 	});
 });
 

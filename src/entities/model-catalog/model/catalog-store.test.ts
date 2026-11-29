@@ -1,64 +1,24 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
-import { IPC } from "@test/mocks/legacy-ipc";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+	commandCalls,
+	mockCommand,
+	simulateNoNativeRuntime,
+} from "@test/native";
 import { ModelFamilySchema } from "@/shared/api/schema.zod";
 
-// ---------------------------------------------------------------------------
-// Why this test routes through `window.nativeBridge` instead of overriding
-// exports via `mock.module`:
-//
-// bun:test evaluates EVERY `mock.module()` during the module-load phase and,
-// for a given module path, the LAST-registered factory wins PROCESS-GLOBALLY
-// for all files (there is no per-file teardown). So if this file overrode
-// `fetchModelCatalog`/`onModelCatalog` with local spies, those spies would
-// leak into (or be clobbered by) every other test that imports ipc-client,
-// producing order-dependent cross-file failures (StatusBar's catalog goes
-// empty, etc.).
-//
-// Instead we install the COMPLETE, behavior-faithful `ipcClientMock()` — the
-// SAME clean fake every other partial-mock file installs, so whichever wins
-// globally is identical and harmless — and drive this suite's data through a
-// per-file `window.nativeBridge` stub that is restored in afterEach. The real
-// catalog-store routes `fetchModelCatalog` → invoke(STT_GET_MODEL_CATALOG)
-// and `onModelCatalog` → on(STT_MODEL_CATALOG), so the faithful fake honours
-// our stub exactly as the real module would.
-// ---------------------------------------------------------------------------
-
-mock.module("@/shared/api/ipc-client", () => ipcClientMock());
-
-const originalNativeBridge = window.nativeBridge;
-
+// The real catalog-store routes `fetchModelCatalog` → the generated
+// `stt_list_models` command (the STT catalog is pulled, never pushed). Serve
+// this suite's data through a fake of that command (re-installed per test — the
+// harness clears fakes).
 let catalogPayload: unknown[] = [];
-let catalogListener: ((raw: unknown[]) => void) | null = null;
-const fetchInvokes: string[] = [];
-const onSubscriptions: string[] = [];
 
-function installNativeBridgeStub(): void {
+function installCatalogCommandFake(): void {
 	catalogPayload = [];
-	catalogListener = null;
-	fetchInvokes.length = 0;
-	onSubscriptions.length = 0;
-	window.nativeBridge = {
-		getPathForFile: () => "",
-		send: () => undefined,
-		invoke: async (channel: string) => {
-			if (channel === IPC.STT_GET_MODEL_CATALOG) {
-				fetchInvokes.push(channel);
-				return catalogPayload;
-			}
-			return undefined;
-		},
-		secureInvoke: async () => undefined,
-		on: (channel: string, cb: (...args: unknown[]) => void) => {
-			if (channel === IPC.STT_MODEL_CATALOG) {
-				onSubscriptions.push(channel);
-				catalogListener = (raw: unknown[]) => cb({ models: raw });
-			}
-			return () => {
-				catalogListener = null;
-			};
-		},
-	};
+	mockCommand("stt_list_models", () => catalogPayload as never);
+}
+
+function fetchInvokeCount(): number {
+	return commandCalls("stt_list_models").length;
 }
 
 const { useCatalogStore, initCatalogStore, _resetCatalogStoreInitForTests } =
@@ -88,13 +48,12 @@ const invalidRaw = {
 
 beforeEach(() => {
 	_resetCatalogStoreInitForTests();
-	installNativeBridgeStub();
+	installCatalogCommandFake();
 	useCatalogStore.setState({ models: [], isLoaded: false });
 });
 
 afterEach(() => {
 	_resetCatalogStoreInitForTests();
-	window.nativeBridge = originalNativeBridge;
 });
 
 describe("useCatalogStore.setModels", () => {
@@ -175,12 +134,11 @@ describe("useCatalogStore selectors", () => {
 });
 
 describe("initCatalogStore", () => {
-	test("calls fetchModelCatalog and onModelCatalog to subscribe", async () => {
+	test("calls fetchModelCatalog", async () => {
 		initCatalogStore();
 		// Give the async fetchModelCatalog a chance to settle
 		await new Promise((r) => setTimeout(r, 0));
-		expect(fetchInvokes.length).toBeGreaterThan(0);
-		expect(onSubscriptions.length).toBeGreaterThan(0);
+		expect(fetchInvokeCount()).toBeGreaterThan(0);
 	});
 
 	test("populates store when fetchModelCatalog resolves with non-empty array", async () => {
@@ -232,35 +190,21 @@ describe("store initial state (mutation guards)", () => {
 	});
 });
 
-describe("catalog-store self-init block (window.nativeBridge != null)", () => {
-	test("fetchModelCatalog is invoked and onModelCatalog subscribes on init", async () => {
+describe("catalog-store self-init block (native runtime present)", () => {
+	test("fetchModelCatalog is invoked once across repeated inits", async () => {
+		initCatalogStore();
 		initCatalogStore();
 		await new Promise((r) => setTimeout(r, 0));
-		expect(onSubscriptions.length).toBeGreaterThan(0);
-		expect(fetchInvokes.length).toBeGreaterThan(0);
+		expect(fetchInvokeCount()).toBe(1);
 	});
+});
 
-	test("live catalog update via onModelCatalog callback updates the store", async () => {
+describe("catalog-store without a native runtime", () => {
+	test("initCatalogStore is a no-op in a browser preview", async () => {
+		simulateNoNativeRuntime();
 		initCatalogStore();
 		await new Promise((r) => setTimeout(r, 0));
-		expect(catalogListener).not.toBeNull();
-		catalogListener?.([validRaw]);
-		const state = useCatalogStore.getState();
-		expect(state.models.some((m) => m.id === "tiny")).toBe(true);
-	});
-
-	test("live empty catalog update does not clear the last valid catalog", async () => {
-		catalogPayload = [validRaw];
-		useCatalogStore.setState({ models: [], isLoaded: false });
-		initCatalogStore();
-		await new Promise((r) => setTimeout(r, 0));
-		expect(useCatalogStore.getState().models).toHaveLength(1);
-
-		catalogListener?.([]);
-
-		const state = useCatalogStore.getState();
-		expect(state.models).toHaveLength(1);
-		expect(state.models[0]?.id).toBe("tiny");
-		expect(state.isLoaded).toBe(true);
+		expect(fetchInvokeCount()).toBe(0);
+		expect(useCatalogStore.getState().isLoaded).toBe(false);
 	});
 });

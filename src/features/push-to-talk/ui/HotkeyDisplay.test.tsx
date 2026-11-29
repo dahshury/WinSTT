@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { resolveTone } from "../lib/hotkey-display-helpers";
 import { useHotkeyStore } from "../model/hotkey-store";
 import { HotkeyDisplay } from "./HotkeyDisplay";

@@ -4,6 +4,7 @@ import { DashboardSpeed02Icon, Target02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { performanceScoreColor } from "@/shared/lib/performance-color";
 import { Tooltip } from "@/shared/ui/tooltip";
+import { useTranslations } from "use-intl";
 
 interface PerfBarsProps {
 	accuracyScore: number;
@@ -59,14 +60,23 @@ function PerfBar({ icon, label, score }: PerfBarProps) {
  * every variant would teach the user to ignore them.
  */
 export function PerfBars({ speedScore, accuracyScore }: PerfBarsProps) {
+	const t = useTranslations("modelPicker");
 	const hasSignal = speedScore !== 0.5 || accuracyScore !== 0.5;
 	if (!hasSignal) {
 		return null;
 	}
 	return (
 		<div className="flex shrink-0 flex-col gap-1">
-			<PerfBar icon={Target02Icon} label="Accuracy" score={accuracyScore} />
-			<PerfBar icon={DashboardSpeed02Icon} label="Speed" score={speedScore} />
+			<PerfBar
+				icon={Target02Icon}
+				label={t("perfAccuracy")}
+				score={accuracyScore}
+			/>
+			<PerfBar
+				icon={DashboardSpeed02Icon}
+				label={t("perfSpeed")}
+				score={speedScore}
+			/>
 		</div>
 	);
 }

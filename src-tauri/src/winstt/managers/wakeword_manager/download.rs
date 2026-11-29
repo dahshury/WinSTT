@@ -6,18 +6,16 @@
 // thread. The manager impl in the root calls into these via `download::*`.
 
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 
 use super::{
     DOWNLOAD_PROGRESS_EMIT_INTERVAL, KWS_MODEL_DOWNLOAD_SHA256, KWS_MODEL_DOWNLOAD_URL,
-    LEGACY_PORCUPINE_WHEEL_SHA256, LEGACY_PORCUPINE_WHEEL_URL, WAKEWORD_MODEL_STATUS_EVENT,
-    WakeWordDownloadPhase, WakeWordModelDownloadSnapshot, WakeWordModelStatusPayload,
+    LEGACY_PORCUPINE_WHEEL_SHA256, LEGACY_PORCUPINE_WHEEL_URL, WakeWordDownloadPhase,
+    WakeWordModelDownloadSnapshot, WakeWordModelStatusPayload,
 };
 use crate::winstt::downloads::{PauseCancelFlags, TransferOutcome, TransferRequest, transfer_url};
 use crate::winstt::wakeword::{
@@ -284,19 +282,8 @@ pub(super) async fn download_wakeword_file(
 }
 
 pub(super) fn verify_sha256(path: &Path, expected_hex: &str) -> Result<(), String> {
-    let mut file = fs::File::open(path).map_err(|err| format!("open {}: {err}", path.display()))?;
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
-    loop {
-        let n = file
-            .read(&mut buf)
-            .map_err(|err| format!("read {} for sha256: {err}", path.display()))?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    let actual = format!("{:x}", hasher.finalize());
+    let actual = crate::helpers::hash::sha256_file_hex(path)
+        .map_err(|err| format!("sha256 {}: {err}", path.display()))?;
     if actual != expected_hex {
         return Err(format!(
             "sha256 mismatch for {}: expected {expected_hex}, got {actual}",
@@ -508,7 +495,7 @@ pub(super) fn status_for_app(
 }
 
 pub(super) fn emit_wakeword_model_status(app: &AppHandle, status: &WakeWordModelStatusPayload) {
-    let _ = app.emit(WAKEWORD_MODEL_STATUS_EVENT, status);
+    let _ = app.emit(crate::winstt::event_names::WAKEWORD_MODEL_STATUS, status);
 }
 
 pub(super) fn reset_download_snapshot(

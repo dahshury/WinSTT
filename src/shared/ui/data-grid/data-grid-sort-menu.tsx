@@ -262,7 +262,7 @@ function DataTableSortItem({
 						className="w-(--radix-popover-trigger-width) p-0"
 					>
 						<Command>
-							<CommandInput placeholder="Search fields..." />
+							<CommandInput placeholder={t("searchFields")} />
 							<CommandList>
 								<CommandEmpty>{t("noFieldsFound")}</CommandEmpty>
 								<CommandGroup>

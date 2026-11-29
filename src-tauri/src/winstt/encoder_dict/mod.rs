@@ -21,6 +21,7 @@ pub mod download;
 pub mod engine;
 pub mod index;
 
+use crate::winstt::event_names;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex as StdMutex, OnceLock};
@@ -29,13 +30,14 @@ use std::time::{Duration, Instant};
 use parking_lot::{Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter};
 
+use crate::winstt::sync_ext::MutexExt;
 pub use engine::DEFAULT_RANK_K;
 use engine::{DEFAULT_CONTEXT_BYTES, EncoderDict};
 use index::DictIndex;
 
 fn emit_model_error(app: &AppHandle, error: &str) {
     let _ = app.emit(
-        crate::winstt::commands::events::names::ENCODER_DICT_MODEL_ERROR,
+        event_names::ENCODER_DICT_MODEL_ERROR,
         serde_json::json!({ "error": error }),
     );
 }
@@ -135,26 +137,17 @@ impl IdleSignal {
     }
 
     fn generation(&self) -> u64 {
-        *self
-            .generation
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        *self.generation.lock_recover()
     }
 
     fn notify(&self) {
-        let mut generation = self
-            .generation
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut generation = self.generation.lock_recover();
         *generation = generation.wrapping_add(1);
         self.changed.notify_all();
     }
 
     fn wait_for_change(&self, observed: u64, timeout: Option<Duration>) -> u64 {
-        let generation = self
-            .generation
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let generation = self.generation.lock_recover();
         if *generation != observed {
             return *generation;
         }
@@ -324,7 +317,7 @@ pub async fn correct_vocabulary(app: &AppHandle, text: &str, terms: &[String]) -
     }
     // How much surrounding text the model reads per word (Vocabulary tab slider). Clamped to the
     // validated range so a hand-edited settings file can't feed a runaway sequence length.
-    let context_bytes = crate::winstt::commands::settings::read_settings(app)
+    let context_bytes = crate::winstt::settings_store::read_settings(app)
         .general
         .dictionary_context_chars
         .clamp(DEFAULT_CONTEXT_BYTES as i64, MAX_CONTEXT_BYTES) as usize;

@@ -1,7 +1,19 @@
-import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import {
+	afterAll,
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	mock,
+	spyOn,
+	test,
+} from "bun:test";
+import { mockCommand } from "@test/native";
 
-// Mock the IPC client before importing the store so the store sees our mocked fetcher.
+// Fakes for the real generated commands behind the ipc-client wrappers the
+// store calls (`fetchOllamaModels` → `ollama_refresh_models`, `pullOllamaModel`
+// → `ollama_pull`, …). The harness clears fakes after every test, so they are
+// re-installed in `beforeEach`; `fetchSpy` keeps its per-test configuration.
 const fetchSpy = mock(async () => {
 	// Resolve on next microtask so concurrent calls overlap.
 	await Promise.resolve();
@@ -11,42 +23,41 @@ const fetchSpy = mock(async () => {
 	};
 });
 
-const noop = () => undefined;
-
 // Per-test overrides so we can simulate failure paths (success=false) for
-// pullModel and deleteModel without re-mocking modules at runtime.
+// pullModel and deleteModel.
 const ipcOverrides = {
 	pullSuccess: true as boolean,
 	deleteSuccess: true as boolean,
 	cancelCalls: [] as string[],
 };
 
-// Spread the COMPLETE, behavior-faithful ipc-client fake, then override only
-// the exports this suite controls. bun:test's `mock.module` is process-global
-// and never torn down, so a partial shim leaks an incomplete module into
-// every later test file. `ipcClientMock()` exposes every real export and
-// routes each through `window.nativeBridge` exactly as the real module, so the
-// leak is harmless regardless of file order.
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	fetchOllamaModels: fetchSpy,
-	onLlmCatalog: () => noop,
-	onOllamaPullProgress: () => noop,
-	pullOllamaModel: async (model: string) => ({
-		success: ipcOverrides.pullSuccess,
-		model,
-		error: ipcOverrides.pullSuccess ? undefined : "pull failed",
-	}),
-	cancelOllamaModelPull: async (model: string) => {
+function installCommandFakes(): void {
+	mockCommand("ollama_refresh_models", async () => (await fetchSpy()) as never);
+	mockCommand(
+		"ollama_pull",
+		async (model) =>
+			({
+				success: ipcOverrides.pullSuccess,
+				model,
+				...(ipcOverrides.pullSuccess ? {} : { error: "pull failed" }),
+			}) as never,
+	);
+	mockCommand("ollama_cancel_pull", async (model) => {
 		ipcOverrides.cancelCalls.push(model);
 		return { cancelled: false };
-	},
-	deleteOllamaModel: async (model: string) => ({
-		success: ipcOverrides.deleteSuccess,
-		model,
-		error: ipcOverrides.deleteSuccess ? undefined : "delete failed",
-	}),
-}));
+	});
+	mockCommand(
+		"ollama_delete",
+		async (model) =>
+			({
+				success: ipcOverrides.deleteSuccess,
+				model,
+				...(ipcOverrides.deleteSuccess ? {} : { error: "delete failed" }),
+			}) as never,
+	);
+}
+
+beforeEach(installCommandFakes);
 
 const { useLlmCatalogStore, foldInterruptedActivePulls } = await import(
 	"./llm-catalog-store"
@@ -109,16 +120,20 @@ describe("useLlmCatalogStore.scanModels — concurrent-call gating", () => {
 		expect(state.isLoaded).toBe(true);
 	});
 
-	test("captures thrown errors from the fetcher and resets isScanning", async () => {
+	test("a failing scan command resets isScanning and reports unreachable", async () => {
+		// The `fetchOllamaModels` wrapper absorbs a command failure into its
+		// unreachable fallback (and warns), so the store sees that result.
+		const warn = spyOn(console, "warn").mockImplementation(() => undefined);
 		fetchSpy.mockImplementationOnce(async () => {
 			throw new Error("network down");
 		});
 		const { scanModels } = useLlmCatalogStore.getState();
 		await scanModels();
+		warn.mockRestore();
 		const state = useLlmCatalogStore.getState();
 		expect(state.isScanning).toBe(false);
 		expect(state.isReachable).toBe(false);
-		expect(state.error).toContain("network down");
+		expect(state.error).toBe("IPC unavailable");
 		expect(state.isLoaded).toBe(true);
 	});
 });
@@ -550,9 +565,8 @@ describe("useLlmCatalogStore pause/resume flow", () => {
 	// of a partial download". A partial Ollama model's percent has ONE source — the
 	// persisted pausedPulls (Ollama has no partial-cache API) — so it must round-trip
 	// through localStorage to survive a window close/reopen. The load side is gated on
-	// `hasTauriRuntime()` (always true the instant a renderer module runs), not on the
-	// separately-installed `window.nativeBridge`, so it can't lose the percent to an
-	// install-ordering race.
+	// `hasTauriRuntime()` (always true the instant a renderer module runs), so it
+	// can't lose the percent to an install-ordering race.
 	test("persists a paused pull's percent to localStorage so it survives reopen", () => {
 		window.localStorage.removeItem("winstt:ollama-paused-pulls");
 		useLlmCatalogStore.setState({

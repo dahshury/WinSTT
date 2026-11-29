@@ -3,7 +3,6 @@
 mod response;
 pub mod runtime;
 
-use std::io::Write;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -67,36 +66,7 @@ pub fn chat_body(audio: &[f32], opts: &TranscribeOptions) -> SttResult<Value> {
 }
 
 fn encode_wav(audio: &[f32]) -> SttResult<Vec<u8>> {
-    let bytes = audio
-        .len()
-        .checked_mul(2)
-        .and_then(|n| u32::try_from(n).ok())
-        .ok_or_else(|| error("audio is too long"))?;
-    let riff = bytes
-        .checked_add(36)
-        .ok_or_else(|| error("audio is too long"))?;
-    let mut wav = Vec::with_capacity(bytes as usize + 44);
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&riff.to_le_bytes());
-    wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&16000u32.to_le_bytes());
-    wav.extend_from_slice(&32000u32.to_le_bytes());
-    wav.extend_from_slice(&2u16.to_le_bytes());
-    wav.extend_from_slice(&16u16.to_le_bytes());
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&bytes.to_le_bytes());
-    for sample in audio {
-        let sample = if sample.is_finite() {
-            (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16
-        } else {
-            0
-        };
-        wav.write_all(&sample.to_le_bytes()).map_err(error)?;
-    }
-    Ok(wav)
+    crate::audio_toolkit::encode_wav_bytes(audio, 16_000, 1).map_err(error)
 }
 
 impl NemotronEngine {

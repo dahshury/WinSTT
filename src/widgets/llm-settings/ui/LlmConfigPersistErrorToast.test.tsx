@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { useConfigurationPersistenceErrorStore } from "@/widgets/llm-settings/model/configurations";
 import { LlmConfigPersistErrorToast } from "./LlmConfigPersistErrorToast";
 

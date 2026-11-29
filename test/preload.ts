@@ -1,5 +1,6 @@
 import { afterEach, mock } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { installNativeHarness } from "./native";
 
 // Register a happy-dom global document/window so @testing-library/react can mount.
 GlobalRegistrator.register();
@@ -122,14 +123,12 @@ if (typeof HTMLLabelElement !== "undefined") {
 
 // Default global stubs, installed at load AND re-installed after every test.
 //
-// `window.nativeBridge` is the renderer's native bridge surface; `__TAURI_INTERNALS__`
-// is what `@tauri-apps/api/core` invoke reads (hooks/stores that call Tauri commands
-// DIRECTLY via the typed `commands.*` bindings reach it, bypassing nativeBridge).
-// Both default to resolving `undefined`. Suites that need specific responses REPLACE
-// these per-suite; because the happy-dom `window` is shared across every test file in
-// the one bun process, a suite that replaces them and forgets to restore would poison
-// later files — so the afterEach below re-installs the defaults to keep files isolated.
-let tauriCallbackId = 0;
+// `__TAURI_INTERNALS__` is what `@tauri-apps/api/core` invoke reads: the typed
+// `commands.*` bindings and `@tauri-apps/api/event` listen/emit both bottom out
+// there. `test/native` owns it — command fakes keyed by real command names plus
+// an event-plugin fake — and is reset after every test. Because the happy-dom
+// `window` is shared across every test file in the one bun process, the
+// afterEach below re-installs the defaults to keep files isolated.
 let idleCallbackId = 0;
 
 function installDefaultIdleCallbacks(): void {
@@ -147,68 +146,7 @@ function installDefaultIdleCallbacks(): void {
 	};
 }
 
-function installDefaultNativeBridge(): void {
-	window.nativeBridge = {
-		getPathForFile: () => "",
-		send: () => {
-			/* noop mock */
-		},
-		invoke: () => Promise.resolve(undefined),
-		secureInvoke: () => Promise.resolve(undefined),
-		on: () => () => {
-			/* noop unsubscribe */
-		},
-	};
-}
-
-function installDefaultTauriInternals(): void {
-	(
-		window as unknown as {
-			__TAURI_EVENT_PLUGIN_INTERNALS__: {
-				unregisterListener: (event: string, eventId: number) => void;
-			};
-			__TAURI_INTERNALS__: {
-				invoke: (
-					cmd: string,
-					args?: unknown,
-					options?: unknown,
-				) => Promise<unknown>;
-				transformCallback: (
-					cb?: (payload: unknown) => void,
-					once?: boolean,
-				) => number;
-			};
-		}
-	).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
-		unregisterListener: () => {
-			/* noop event unregister */
-		},
-	};
-	(
-		window as unknown as {
-			__TAURI_INTERNALS__: {
-				invoke: (
-					cmd: string,
-					args?: unknown,
-					options?: unknown,
-				) => Promise<unknown>;
-				transformCallback: (
-					cb?: (payload: unknown) => void,
-					once?: boolean,
-				) => number;
-			};
-		}
-	).__TAURI_INTERNALS__ = {
-		invoke: () => Promise.resolve(undefined),
-		transformCallback: () => {
-			tauriCallbackId += 1;
-			return tauriCallbackId;
-		},
-	};
-}
-
-installDefaultNativeBridge();
-installDefaultTauriInternals();
+installNativeHarness();
 installDefaultIdleCallbacks();
 
 // Unmount React roots before resetting the shared per-window globals. Removing
@@ -221,8 +159,7 @@ afterEach(() => {
 		if (window.localStorage) {
 			window.localStorage.clear();
 		}
-		installDefaultNativeBridge();
-		installDefaultTauriInternals();
+		installNativeHarness();
 		installDefaultIdleCallbacks();
 	}
 	if (typeof document === "undefined") {
@@ -235,18 +172,3 @@ afterEach(() => {
 		}
 	}
 });
-
-declare global {
-	interface Window {
-		nativeBridge: {
-			getPathForFile: (file: File) => string;
-			send: (channel: string, ...args: unknown[]) => void;
-			invoke: (channel: string, ...args: unknown[]) => Promise<unknown>;
-			secureInvoke: (channel: string, payload?: unknown) => Promise<unknown>;
-			on: (
-				channel: string,
-				callback: (...args: unknown[]) => void,
-			) => () => void;
-		};
-	}
-}

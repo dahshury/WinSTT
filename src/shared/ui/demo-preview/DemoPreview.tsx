@@ -2,6 +2,7 @@ import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { type ReactElement, useState } from "react";
 import { type DemoName, demoPreviewUrl } from "@/shared/config/demo-preview";
 import { Z_INDEX } from "@/shared/config/z-index";
+import { useTranslations } from "use-intl";
 
 interface DemoPreviewProps {
 	/**
@@ -35,6 +36,7 @@ export function DemoPreview({
 	side = "top",
 	children,
 }: DemoPreviewProps) {
+	const t = useTranslations("common");
 	// Seed from navigator.onLine so a definitely-offline session never flashes an
 	// empty popup; the <video> onError covers the online-but-unreachable case.
 	const [failed, setFailed] = useState(startsOffline);
@@ -62,7 +64,7 @@ export function DemoPreview({
 							}`}
 						>
 							<video
-								aria-label={`${demo} demo`}
+								aria-label={t("demoPreviewAria", { demo })}
 								autoPlay
 								className="block w-[300px]"
 								loop

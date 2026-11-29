@@ -343,7 +343,7 @@ fn create_audio_recorder(
                 // WinSTT scalar level for the reused renderer's audio visualizer.
                 // useVisualizerSync (onAudioLevel) reads `{ level: number }` (a
                 // single 0..1 peak-across-vocal-bands amplitude) and feeds the rAF bar loop.
-                crate::winstt::commands::dictation::SttEvents::audio_level(&app_handle, level);
+                crate::winstt::stt_events::SttEvents::audio_level(&app_handle, level);
                 // DIAGNOSTIC: log the peak level ~once/sec so we can see whether the
                 // mic is actually delivering audio (a silent/virtual default device
                 // reads ~0.00 here → flat visualizer). Callback fires ~94 Hz.
@@ -375,7 +375,7 @@ fn create_audio_recorder(
             // generation check, and does its work on a worker thread (non-blocking here).
             let app_handle = app_handle.clone();
             move || {
-                crate::winstt::commands::dictation::SttEvents::capture_active(&app_handle);
+                crate::winstt::stt_events::SttEvents::capture_active(&app_handle);
                 if let Some(rm) = app_handle.try_state::<std::sync::Arc<AudioRecordingManager>>() {
                     // On-demand streams must be open and producing before the
                     // system input is muted. This first-frame callback is the
@@ -427,9 +427,9 @@ fn create_audio_recorder(
                 speech_active.store(speaking, Ordering::SeqCst);
                 if speaking {
                     speech_seen.store(true, Ordering::SeqCst);
-                    crate::winstt::commands::dictation::SttEvents::vad_start(&app_handle);
+                    crate::winstt::stt_events::SttEvents::vad_start(&app_handle);
                 } else {
-                    crate::winstt::commands::dictation::SttEvents::vad_stop(&app_handle);
+                    crate::winstt::stt_events::SttEvents::vad_stop(&app_handle);
                     schedule_toggle_silence_stop(
                         &app_handle,
                         Arc::clone(&speech_generation),
@@ -581,7 +581,7 @@ impl AudioRecordingManager {
         // Always-on? Open immediately unless onboarding owns the launch. The
         // post-onboarding activation path re-applies the saved microphone policy.
         if matches!(mode, MicrophoneMode::AlwaysOn) {
-            if crate::winstt::commands::onboarding::is_onboarding_active() {
+            if crate::winstt::onboarding_state::is_onboarding_active() {
                 debug!("Deferring always-on microphone stream until onboarding completes");
             } else {
                 manager.start_microphone_stream()?;
@@ -729,7 +729,7 @@ impl AudioRecordingManager {
     }
 
     pub fn preload_vad(&self) -> Result<(), anyhow::Error> {
-        if crate::winstt::commands::onboarding::is_onboarding_active() {
+        if crate::winstt::onboarding_state::is_onboarding_active() {
             debug!("VAD preload skipped while onboarding is active");
             return Ok(());
         }
@@ -779,7 +779,7 @@ impl AudioRecordingManager {
     }
 
     pub fn start_microphone_stream(&self) -> Result<(), anyhow::Error> {
-        if crate::winstt::commands::onboarding::is_onboarding_active() {
+        if crate::winstt::onboarding_state::is_onboarding_active() {
             debug!("Microphone stream start skipped while onboarding is active");
             return Ok(());
         }
@@ -875,7 +875,7 @@ impl AudioRecordingManager {
     /* ---------- mode switching --------------------------------------------- */
 
     pub fn update_mode(&self, new_mode: MicrophoneMode) -> Result<(), anyhow::Error> {
-        if crate::winstt::commands::onboarding::is_onboarding_active() {
+        if crate::winstt::onboarding_state::is_onboarding_active() {
             {
                 *self.mode.lock_recover() = new_mode;
             }
@@ -920,7 +920,7 @@ impl AudioRecordingManager {
     /* ---------- recording --------------------------------------------------- */
 
     pub fn try_start_recording(&self, binding_id: &str) -> Result<(), String> {
-        if crate::winstt::commands::onboarding::is_onboarding_active() {
+        if crate::winstt::onboarding_state::is_onboarding_active() {
             return Err("Onboarding is active; recording is disabled".to_string());
         }
 

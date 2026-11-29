@@ -29,6 +29,7 @@ import type {
 	DateRange,
 	DayState,
 } from "./types";
+import { useTranslations } from "use-intl";
 
 interface MonthGridProps {
 	caption?: string | undefined;
@@ -97,6 +98,7 @@ function DayCell({
 	onDayHover: (date: Date | null) => void;
 	onDayClick: (date: Date) => void;
 }) {
+	const t = useTranslations("common");
 	// Lift the highlighted "today" cell one step above the calendar substrate so
 	// it reads as raised. Hook stays at the top, before any early return.
 	const todayLevel = Math.min(useSurface() + 1, 8);
@@ -105,7 +107,7 @@ function DayCell({
 	if (!(inMonth || showOutsideDays)) {
 		return (
 			<td
-				aria-label="empty"
+				aria-label={t("emptyCell")}
 				className={cn("h-(--cell-size) p-0", widthClass)}
 				key={cellDate.toISOString()}
 			/>
@@ -435,13 +437,14 @@ function TimeFields({
 	mode: CalendarMode;
 	selected: Date | DateRange | null;
 }): ReactNode {
+	const t = useTranslations("common");
 	if (mode === "single") {
 		const value = isDateValue(selected) ? selected : null;
 		return (
 			<div className="flex justify-end gap-3 pt-1">
 				<TimeField
 					id="cal-time"
-					label="Time"
+					label={t("time")}
 					onChange={makeHandler("single")}
 					value={value}
 				/>
@@ -453,13 +456,13 @@ function TimeFields({
 			<div className="flex justify-end gap-3 pt-1">
 				<TimeField
 					id="cal-time-from"
-					label="Start time"
+					label={t("startTime")}
 					onChange={makeHandler("from")}
 					value={selected.from}
 				/>
 				<TimeField
 					id="cal-time-to"
-					label="End time"
+					label={t("endTime")}
 					onChange={makeHandler("to")}
 					value={selected.to}
 				/>

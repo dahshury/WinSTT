@@ -6,15 +6,15 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
-import { commands } from "@/bindings";
+import { emitNativeEvent, mockCommand, mockPluginCommand } from "@test/native";
+import { IntlProvider } from "@test/render";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
 import {
 	DEFAULT_SETTINGS,
 	useSettingsHydrationStore,
 	useSettingsStore,
 	useSettingsTabStore,
 } from "@/entities/setting";
-import { IPC } from "@test/mocks/legacy-ipc";
 import { SettingsPage } from "./SettingsPage";
 
 // Resolve the lazy chunks this suite renders before any test timeout or
@@ -48,10 +48,16 @@ async function nextAnimationFrame(): Promise<void> {
 	});
 }
 
-/** The enter replay is a double-rAF (commit closed start state, flush, open). */
+/** The enter replay commits the closed start state, flushes it, then waits for
+ *  a steady frame cadence before flipping to open. Step frames until it opens,
+ *  bounded so a replay that never comes still fails the following assertion. */
 async function settleOpenAnimation(): Promise<void> {
-	await nextAnimationFrame();
-	await nextAnimationFrame();
+	for (let frame = 0; frame < 60; frame += 1) {
+		await nextAnimationFrame();
+		if (settingsShell().className.includes("is-open")) {
+			return;
+		}
+	}
 }
 
 /** The initial reveal is gated on the lazy tab panel mounting, so the first
@@ -68,56 +74,10 @@ async function waitForOpen(): Promise<void> {
 	);
 }
 
-type BridgeListener = (...args: unknown[]) => void;
-
-/** Install a minimal nativeBridge stub that captures `on` subscriptions so a
- *  test can fire main→renderer events. The close command is stubbed because
- *  there is no Tauri runtime in this test. */
-function installNativeBridgeStub(): {
-	emit: (channel: string, ...args: unknown[]) => void;
-	closeSelfCalls: () => number;
-	restore: () => void;
-} {
-	const originalBridge = window.nativeBridge;
-	const originalCloseSelf = commands.closeSelfWindow;
-	let closeSelfCalls = 0;
-	commands.closeSelfWindow = (async () => {
-		closeSelfCalls += 1;
-		return { status: "ok", data: null };
-	}) satisfies typeof commands.closeSelfWindow;
-	const listeners = new Map<string, BridgeListener[]>();
-	window.nativeBridge = {
-		...originalBridge,
-		getPathForFile: () => "",
-		invoke: async () => undefined,
-		on: (channel, cb) => {
-			const list = listeners.get(channel) ?? [];
-			list.push(cb);
-			listeners.set(channel, list);
-			return () => {
-				listeners.set(
-					channel,
-					(listeners.get(channel) ?? []).filter((l) => l !== cb),
-				);
-			};
-		},
-		secureInvoke: async () => undefined,
-		send: () => {
-			/* no-op */
-		},
-	} satisfies typeof window.nativeBridge;
-	return {
-		emit: (channel, ...args) => {
-			for (const cb of listeners.get(channel) ?? []) {
-				cb(...args);
-			}
-		},
-		closeSelfCalls: () => closeSelfCalls,
-		restore: () => {
-			window.nativeBridge = originalBridge;
-			commands.closeSelfWindow = originalCloseSelf;
-		},
-	};
+/** Fake the self-close command (there is no Tauri runtime in this test) and
+ *  return its mock so a test can count close requests. */
+function mockCloseSelfWindow() {
+	return mockCommand("window_close_self", () => null);
 }
 
 describe("SettingsPage", () => {
@@ -125,6 +85,8 @@ describe("SettingsPage", () => {
 		useSettingsStore.setState({ settings: DEFAULT_SETTINGS, isLoaded: false });
 		useSettingsHydrationStore.getState().reset();
 		useSettingsTabStore.setState({ activeTab: "recording" });
+		// The page reveals on mount only when the native window reports visible.
+		mockPluginCommand("plugin:window|is_visible", () => true);
 	});
 
 	test("renders without crashing", () => {
@@ -248,89 +210,133 @@ describe("SettingsPage", () => {
 	test("replays the enter animation on the backend shown event even when the renderer never saw the close", async () => {
 		useSettingsStore.setState({ settings: DEFAULT_SETTINGS, isLoaded: true });
 		useSettingsHydrationStore.setState({ error: null, status: "unavailable" });
-		const bridge = installNativeBridgeStub();
+		mockCloseSelfWindow();
+
+		renderSettingsPage();
+		await waitForOpen();
+		expect(settingsShell().className).toContain("is-open");
+
+		// Age the enter past the freshness window — this models a genuinely
+		// STALE `is-open` (a native-only Alt+F4 close the renderer never saw,
+		// reopened later), not an enter that just played at show time.
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 650));
+		});
+
+		// The backend shown event on the next open must snap back to the
+		// start state...
+		act(() => {
+			emitNativeEvent(NATIVE_EVENTS.SETTINGS_WINDOW_SHOWN);
+		});
+		expect(settingsShell().className).not.toContain("is-open");
+
+		// ...and then replay the enter transition.
+		await settleOpenAnimation();
+		expect(settingsShell().className).toContain("is-open");
+	});
+
+	test("holds the enter transition through a post-show frame stall, bounded by the settle cap", async () => {
+		useSettingsStore.setState({ settings: DEFAULT_SETTINGS, isLoaded: true });
+		useSettingsHydrationStore.setState({ error: null, status: "unavailable" });
+		mockCloseSelfWindow();
+		const realRaf = window.requestAnimationFrame;
+		let queued: FrameRequestCallback[] = [];
+		// One simulated frame: run everything queued, at the given timestamp.
+		const frame = (now: number) =>
+			act(() => {
+				const callbacks = queued;
+				queued = [];
+				for (const callback of callbacks) {
+					callback(now);
+				}
+			});
+		const replayShown = async () => {
+			// Age the previous enter past the freshness window so the shown event
+			// replays it (a real reopen after the window was hidden).
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 650));
+			});
+			act(() => {
+				emitNativeEvent(NATIVE_EVENTS.SETTINGS_WINDOW_SHOWN, false);
+			});
+		};
 
 		try {
 			renderSettingsPage();
 			await waitForOpen();
+			window.requestAnimationFrame = (callback) => {
+				queued.push(callback);
+				return queued.length;
+			};
+
+			// First show after launch: one slow frame, then a steady cadence.
+			await replayShown();
+			frame(1000); // flushes the start state
+			frame(1200); // 200ms stall: the gate must not start the enter here
+			frame(1216);
+			expect(settingsShell().className).not.toContain("is-open");
+			frame(1232); // second consecutive steady interval: start now
 			expect(settingsShell().className).toContain("is-open");
 
-			// Age the enter past the freshness window — this models a genuinely
-			// STALE `is-open` (a native-only Alt+F4 close the renderer never saw,
-			// reopened later), not an enter that just played at show time.
-			await act(async () => {
-				await new Promise((resolve) => setTimeout(resolve, 650));
-			});
-
-			// The backend shown event on the next open must snap back to the
-			// start state...
-			act(() => {
-				bridge.emit(IPC.SETTINGS_WINDOW_SHOWN);
-			});
+			// A cadence that never settles still opens once the cap elapses.
+			await replayShown();
+			frame(5000);
+			frame(5100);
+			frame(5200);
 			expect(settingsShell().className).not.toContain("is-open");
-
-			// ...and then replay the enter transition.
-			await settleOpenAnimation();
+			frame(5300);
 			expect(settingsShell().className).toContain("is-open");
 		} finally {
-			bridge.restore();
+			window.requestAnimationFrame = realRaf;
 		}
 	});
 
 	test("does not double-play the enter animation when the shown event lands right after the enter started (first open)", async () => {
 		useSettingsStore.setState({ settings: DEFAULT_SETTINGS, isLoaded: true });
 		useSettingsHydrationStore.setState({ error: null, status: "unavailable" });
-		const bridge = installNativeBridgeStub();
+		mockCloseSelfWindow();
 
-		try {
-			renderSettingsPage();
-			// The mount-time cold-open reveal just played (in the real app the
-			// window is already visible when the lazily-created renderer mounts).
-			// The shown event arrives a few ms later — it must YIELD to the
-			// in-flight/fresh enter instead of restarting it, or the half-faded
-			// card snaps invisible and fades in again (the first-open
-			// double-animation flicker).
-			await waitForOpen();
-			act(() => {
-				bridge.emit(IPC.SETTINGS_WINDOW_SHOWN, false);
-			});
-			// No restart: the class never leaves "is-open", not even for a frame.
-			expect(settingsShell().className).toContain("is-open");
-			await settleOpenAnimation();
-			expect(settingsShell().className).toContain("is-open");
-		} finally {
-			bridge.restore();
-		}
+		renderSettingsPage();
+		// The mount-time cold-open reveal just played (in the real app the
+		// window is already visible when the lazily-created renderer mounts).
+		// The shown event arrives a few ms later — it must YIELD to the
+		// in-flight/fresh enter instead of restarting it, or the half-faded
+		// card snaps invisible and fades in again (the first-open
+		// double-animation flicker).
+		await waitForOpen();
+		act(() => {
+			emitNativeEvent(NATIVE_EVENTS.SETTINGS_WINDOW_SHOWN, false);
+		});
+		// No restart: the class never leaves "is-open", not even for a frame.
+		expect(settingsShell().className).toContain("is-open");
+		await settleOpenAnimation();
+		expect(settingsShell().className).toContain("is-open");
 	});
 
 	test("does not restart the animation when open is re-invoked on an already-open window", async () => {
 		useSettingsStore.setState({ settings: DEFAULT_SETTINGS, isLoaded: true });
 		useSettingsHydrationStore.setState({ error: null, status: "unavailable" });
-		const bridge = installNativeBridgeStub();
+		mockCloseSelfWindow();
 
-		try {
-			renderSettingsPage();
-			await waitForOpen();
-			expect(settingsShell().className).toContain("is-open");
+		renderSettingsPage();
+		await waitForOpen();
+		expect(settingsShell().className).toContain("is-open");
 
-			// wasVisible=true + steady open (tray click while open) → no replay:
-			// the class must never leave "is-open", not even for a frame.
-			act(() => {
-				bridge.emit(IPC.SETTINGS_WINDOW_SHOWN, true);
-			});
-			expect(settingsShell().className).toContain("is-open");
-			await settleOpenAnimation();
-			expect(settingsShell().className).toContain("is-open");
-		} finally {
-			bridge.restore();
-		}
+		// wasVisible=true + steady open (tray click while open) → no replay:
+		// the class must never leave "is-open", not even for a frame.
+		act(() => {
+			emitNativeEvent(NATIVE_EVENTS.SETTINGS_WINDOW_SHOWN, true);
+		});
+		expect(settingsShell().className).toContain("is-open");
+		await settleOpenAnimation();
+		expect(settingsShell().className).toContain("is-open");
 	});
 
 	test("re-opening mid-close-fade cancels the pending hide and repairs to open", async () => {
 		useSettingsStore.setState({ settings: DEFAULT_SETTINGS, isLoaded: true });
 		useSettingsHydrationStore.setState({ error: null, status: "unavailable" });
 		document.documentElement.style.setProperty("--modal-close-dur", "100ms");
-		const bridge = installNativeBridgeStub();
+		const closeSelf = mockCloseSelfWindow();
 
 		try {
 			renderSettingsPage();
@@ -344,7 +350,7 @@ describe("SettingsPage", () => {
 			// timer MUST be cancelled — otherwise it fires right after and hides
 			// the window the user just asked for.
 			act(() => {
-				bridge.emit(IPC.SETTINGS_WINDOW_SHOWN, true);
+				emitNativeEvent(NATIVE_EVENTS.SETTINGS_WINDOW_SHOWN, true);
 			});
 			await settleOpenAnimation();
 			expect(settingsShell().className).toContain("is-open");
@@ -352,10 +358,9 @@ describe("SettingsPage", () => {
 			await act(async () => {
 				await new Promise((resolve) => setTimeout(resolve, 120));
 			});
-			expect(bridge.closeSelfCalls()).toBe(0);
+			expect(closeSelf.mock.calls.length).toBe(0);
 			expect(settingsShell().className).toContain("is-open");
 		} finally {
-			bridge.restore();
 			document.documentElement.style.removeProperty("--modal-close-dur");
 		}
 	});
@@ -364,7 +369,7 @@ describe("SettingsPage", () => {
 		useSettingsStore.setState({ settings: DEFAULT_SETTINGS, isLoaded: true });
 		useSettingsHydrationStore.setState({ error: null, status: "unavailable" });
 		document.documentElement.style.setProperty("--modal-close-dur", "100ms");
-		const bridge = installNativeBridgeStub();
+		const closeSelf = mockCloseSelfWindow();
 
 		try {
 			renderSettingsPage();
@@ -372,18 +377,17 @@ describe("SettingsPage", () => {
 
 			fireEvent.click(screen.getByRole("button", { name: "Close" }));
 			expect(settingsShell().className).toContain("is-closing");
-			expect(bridge.closeSelfCalls()).toBe(0);
+			expect(closeSelf.mock.calls.length).toBe(0);
 
 			fireEvent.transitionEnd(settingsShell(), { propertyName: "opacity" });
-			expect(bridge.closeSelfCalls()).toBe(1);
+			expect(closeSelf.mock.calls.length).toBe(1);
 			expect(settingsShell().className).not.toContain("is-closing");
 
 			// Transform completion and duplicate browser events are harmless.
 			fireEvent.transitionEnd(settingsShell(), { propertyName: "transform" });
 			fireEvent.transitionEnd(settingsShell(), { propertyName: "opacity" });
-			expect(bridge.closeSelfCalls()).toBe(1);
+			expect(closeSelf.mock.calls.length).toBe(1);
 		} finally {
-			bridge.restore();
 			document.documentElement.style.removeProperty("--modal-close-dur");
 		}
 	});
@@ -392,7 +396,7 @@ describe("SettingsPage", () => {
 		useSettingsStore.setState({ settings: DEFAULT_SETTINGS, isLoaded: true });
 		useSettingsHydrationStore.setState({ error: null, status: "unavailable" });
 		document.documentElement.style.setProperty("--modal-close-dur", "1ms");
-		const bridge = installNativeBridgeStub();
+		const closeSelf = mockCloseSelfWindow();
 
 		try {
 			renderSettingsPage();
@@ -402,10 +406,9 @@ describe("SettingsPage", () => {
 			await act(async () => {
 				await new Promise((resolve) => setTimeout(resolve, 120));
 			});
-			expect(bridge.closeSelfCalls()).toBe(1);
+			expect(closeSelf.mock.calls.length).toBe(1);
 			expect(settingsShell().className).not.toContain("is-closing");
 		} finally {
-			bridge.restore();
 			document.documentElement.style.removeProperty("--modal-close-dur");
 		}
 	});
@@ -415,32 +418,29 @@ describe("SettingsPage", () => {
 		// window must NOT reveal an empty shell.
 		useSettingsStore.setState({ settings: DEFAULT_SETTINGS, isLoaded: false });
 		useSettingsHydrationStore.setState({ error: null, status: "loading" });
-		const bridge = installNativeBridgeStub();
+		mockCloseSelfWindow();
 
-		try {
-			renderSettingsPage();
-			act(() => {
-				bridge.emit(IPC.SETTINGS_WINDOW_SHOWN);
-			});
-			await settleOpenAnimation();
-			await settleOpenAnimation();
-			expect(settingsShell().className).not.toContain("is-open");
-
-			// Content becomes ready (settings loaded + panel chunk mounts) → the
-			// deferred reveal fires on its own, no further event needed.
-			act(() => {
-				useSettingsStore.setState({
-					settings: DEFAULT_SETTINGS,
-					isLoaded: true,
-				});
-				useSettingsHydrationStore.setState({
-					error: null,
-					status: "unavailable",
-				});
-			});
-			await waitForOpen();
-		} finally {
-			bridge.restore();
+		renderSettingsPage();
+		act(() => {
+			emitNativeEvent(NATIVE_EVENTS.SETTINGS_WINDOW_SHOWN);
+		});
+		for (let frame = 0; frame < 6; frame += 1) {
+			await nextAnimationFrame();
 		}
+		expect(settingsShell().className).not.toContain("is-open");
+
+		// Content becomes ready (settings loaded + panel chunk mounts) → the
+		// deferred reveal fires on its own, no further event needed.
+		act(() => {
+			useSettingsStore.setState({
+				settings: DEFAULT_SETTINGS,
+				isLoaded: true,
+			});
+			useSettingsHydrationStore.setState({
+				error: null,
+				status: "unavailable",
+			});
+		});
+		await waitForOpen();
 	});
 });

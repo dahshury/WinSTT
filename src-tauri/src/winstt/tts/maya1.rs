@@ -26,8 +26,8 @@
 use std::borrow::Cow;
 use std::path::Path;
 
+use super::sampling::fnv1a_seed;
 use half::f16;
-use ndarray::{Array2, Array4};
 use ort::session::{Session, SessionInputValue};
 use ort::value::{DynValue, Tensor, TensorElementType};
 use tokenizers::Tokenizer;
@@ -476,19 +476,9 @@ fn empty_kv(
     head_dim: usize,
     f16_kv: bool,
 ) -> Maya1Result<SessionInputValue<'static>> {
-    let shape = (1, heads, 0, head_dim);
-    let err = |e: &dyn std::fmt::Display| Maya1Error::Inference(format!("empty kv: {e}"));
-    if f16_kv {
-        let arr = Array4::<f16>::from_shape_vec(shape, Vec::new()).map_err(|e| err(&e))?;
-        Ok(SessionInputValue::from(
-            Tensor::from_array(arr).map_err(|e| err(&e))?,
-        ))
-    } else {
-        let arr = Array4::<f32>::from_shape_vec(shape, Vec::new()).map_err(|e| err(&e))?;
-        Ok(SessionInputValue::from(
-            Tensor::from_array(arr).map_err(|e| err(&e))?,
-        ))
-    }
+    crate::helpers::onnx::empty_kv([1, heads, 0, head_dim], f16_kv)
+        .map(SessionInputValue::from)
+        .map_err(|e| Maya1Error::Inference(format!("empty kv: {e}")))
 }
 
 /// A degenerate cycle found at the tail of the generated stream.
@@ -537,9 +527,8 @@ fn tensor_i64(shape: (usize, usize), data: Vec<i64>) -> Maya1Result<SessionInput
 }
 
 fn tensor_val_i64(shape: (usize, usize), data: Vec<i64>) -> Maya1Result<Tensor<i64>> {
-    let arr = Array2::from_shape_vec(shape, data)
-        .map_err(|e| Maya1Error::Inference(format!("i64 arr: {e}")))?;
-    Tensor::from_array(arr).map_err(|e| Maya1Error::Inference(format!("i64 tensor: {e}")))
+    crate::helpers::onnx::tensor_i64([shape.0, shape.1], data)
+        .map_err(|e| Maya1Error::Inference(format!("i64 tensor: {e}")))
 }
 
 enum IoKind {
@@ -592,15 +581,6 @@ fn kv_shape(sess: &Session, name: &str) -> Maya1Result<(usize, usize, bool)> {
 }
 
 // ── sampling (self-contained: temperature + top-p + xorshift rng) ──────────────────
-
-fn fnv1a_seed(prompt: &[i64]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &t in prompt {
-        h ^= t as u64;
-        h = h.wrapping_mul(0x100_0000_01b3);
-    }
-    h | 1
-}
 
 /// The sampler seed for one attempt: attempt 0 is the plain prompt hash (deterministic per
 /// sentence + description), each retry salts it with a golden-ratio step. Never zero, which

@@ -5,7 +5,7 @@ import {
 	screen,
 	type RenderResult,
 } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import type { PermissionPreflightStatus } from "@/bindings";
 import { PermissionPreflightPanel } from "./PermissionPreflightPanel";
 

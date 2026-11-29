@@ -15,6 +15,9 @@
 
 export const SUPERTONIC_TTS_MODEL_ID = "supertonic-3";
 
+/** Default read-aloud speed (matches the `tts.speed` schema default). */
+export const DEFAULT_TTS_SPEED = 1;
+
 export interface TtsSpeedRange {
 	min: number;
 	max: number;
@@ -29,11 +32,15 @@ export function ttsSpeedRange(model: string | undefined): TtsSpeedRange {
 
 /** Clamp a speed into a local model's supported range (so a stale persisted value
  *  above the new ceiling displays/cycles as the clamped value, matching the
- *  engine which clamps too). */
+ *  engine which clamps too). A non-finite speed (NaN / ±Infinity from a corrupt
+ *  value) falls back to the default speed rather than propagating NaN. */
 export function clampTtsSpeed(
 	model: string | undefined,
 	speed: number,
 ): number {
+	if (!Number.isFinite(speed)) {
+		return DEFAULT_TTS_SPEED;
+	}
 	const { min, max } = ttsSpeedRange(model);
 	return Math.min(max, Math.max(min, speed));
 }

@@ -18,6 +18,7 @@ import { focusNavRow, focusViewInitialTarget } from "./focus-view";
 import { NavPopoverHeader } from "./NavPopoverHeader";
 import { NavPopoverStage } from "./NavPopoverStage";
 import { useViewStack } from "./use-view-stack";
+import { useTranslations } from "use-intl";
 
 export interface NavPopoverView {
 	/** Matches the `viewId` of the row that opens it. */
@@ -91,6 +92,7 @@ export function NavPopover({
 	views: readonly NavPopoverView[];
 	widthPx: number;
 }) {
+	const t = useTranslations("common");
 	const level = Math.min(useSurface() + 1, 8);
 	const [open, setOpen] = useState(false);
 	const nav = useViewStack();
@@ -220,7 +222,7 @@ export function NavPopover({
 								) : (
 									<div className="p-1">
 										<NavPopoverHeader
-											backLabel={`Back to ${rootTitle}`}
+											backLabel={t("backTo", { title: rootTitle })}
 											onBack={nav.back}
 											title={activeView.title}
 										/>

@@ -19,10 +19,11 @@
 //     totalBytes, unavailable? })
 //   - cancel / cancel_all / handleSetSpeed → cancel / cancel_all / set_speed
 
+use crate::winstt::event_names;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
 use tokio_util::sync::CancellationToken;
@@ -31,7 +32,9 @@ use crate::winstt::cancel_registry::CancelRegistry;
 use crate::winstt::cloud_stt::{
     CloudSttProvider, classify_cloud_failure_message, emit_cloud_failure,
 };
-use crate::winstt::managers::tts_download_manager::{TtsDownloadErr, TtsDownloadManager};
+use crate::winstt::managers::tts_download_manager::{
+    TtsDownloadErr, TtsDownloadManager, emit_model_cache_changed,
+};
 use crate::winstt::model_swap::ModelSwapCoordinator;
 use crate::winstt::settings_schema::{
     DeviceType, TtsCloudProvider, TtsSource as SettingsTtsSource, WinsttSettings,
@@ -66,7 +69,7 @@ use crate::winstt::tts::{
 mod chunk_sink;
 mod payloads;
 
-use chunk_sink::{CapturedTtsAudio, EmitChunkSink, TtsAudioCapture, chunk_payload};
+use chunk_sink::{CapturedTtsAudio, EmitChunkSink, TtsAudioCapture, emit_tts_chunk};
 pub use payloads::*;
 
 /// Live engine + the source it was built for + the settings it was built from.
@@ -108,13 +111,6 @@ pub struct TtsManager {
     lifecycle: ModelSwapCoordinator,
     /// Shared reqwest client for the cloud catalog / subscription GETs.
     http: reqwest::Client,
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
 }
 
 const OPENROUTER_PREVIEW_TEXT: &str = "This is a WinSTT voice preview.";
@@ -217,10 +213,6 @@ fn espeak_cli_available() -> bool {
     EspeakCliPhonemizer::default().is_available()
 }
 
-/// Plain-string event (mirrors `tts:failed`): cloud TTS is unreachable AND no local voice pack is
-/// installed to fall back to. The renderer localizes `reason` and surfaces an offline notice.
-pub const TTS_UNAVAILABLE: &str = "tts:unavailable";
-
 /// The smallest fully-cached local TTS model to fall back to when cloud is offline, or `None` when
 /// no local voice pack is installed. Synchronous — TTS cache state is a plain on-disk file check
 /// (`TtsDownloadManager::is_present`), no HF scan needed.
@@ -233,7 +225,7 @@ fn write_tts_capture(
     captured: CapturedTtsAudio,
 ) -> Option<String> {
     // Millis + payload size disambiguates back-to-back runs without a counter.
-    let stamp = now_ms();
+    let stamp = crate::helpers::time::now_ms();
     let (file_name, write_result) = match captured.format {
         crate::winstt::tts::Format::F32le => {
             let name = format!("tts-{stamp}-{}.wav", captured.pcm.len());
@@ -307,7 +299,7 @@ impl TtsManager {
         let engine: Arc<dyn TtsEngine> =
             Arc::new(KokoroLocalEngine::new(LocalTtsConfig::default()));
         let persisted = read_settings_raw(app);
-        let idle_unload_timeout = crate::winstt::commands::settings::core_timeout_from_winstt(
+        let idle_unload_timeout = crate::winstt::settings_store::core_timeout_from_winstt(
             persisted.global.model_unload_timeout,
         );
         let current_speed =
@@ -778,16 +770,16 @@ impl TtsManager {
         }
         if emit_install_events {
             self.emit_event(
-                "tts:install-status",
+                event_names::TTS_INSTALL_STATUS,
                 serde_json::json!({ "phase": "engine" }),
             );
-            self.emit_event("tts:model-download-start", serde_json::json!({}));
+            self.emit_event(event_names::TTS_MODEL_DOWNLOAD_START, serde_json::json!({}));
         }
         let app = self.app.clone();
         let result = ensure_espeak_runtime(|progress, downloaded, total| {
             if emit_install_events {
                 let _ = app.emit(
-                    "tts:model-download-progress",
+                    event_names::TTS_MODEL_DOWNLOAD_PROGRESS,
                     serde_json::json!({
                         "progress": progress,
                         "downloadedBytes": downloaded,
@@ -800,7 +792,7 @@ impl TtsManager {
             Ok(_) => {
                 if emit_install_events {
                     self.emit_event(
-                        "tts:model-download-complete",
+                        event_names::TTS_MODEL_DOWNLOAD_COMPLETE,
                         serde_json::json!({ "cancelled": false }),
                     );
                 }
@@ -810,11 +802,11 @@ impl TtsManager {
                 let reason = format!("eSpeak NG runtime install failed: {e}");
                 if emit_install_events {
                     self.emit_event(
-                        "tts:model-download-complete",
+                        event_names::TTS_MODEL_DOWNLOAD_COMPLETE,
                         serde_json::json!({ "cancelled": false }),
                     );
                     self.emit_event(
-                        "tts:install-failed",
+                        event_names::TTS_INSTALL_FAILED,
                         serde_json::json!({
                             "reason": reason,
                             "category": "INSTALL_REQUIRED",
@@ -849,10 +841,7 @@ impl TtsManager {
                 TtsDownloadErr::Paused => TtsError::Paused,
                 other => TtsError::Download(other.to_string()),
             })?;
-        let _ = self.app.emit(
-            "tts:model-cache-changed",
-            serde_json::json!({ "modelId": model_id }),
-        );
+        emit_model_cache_changed(&self.app, &model_id);
         Ok(())
     }
 
@@ -1261,12 +1250,12 @@ impl TtsManager {
             if matches!(source, TtsSource::Local) {
                 // Download the selected model's assets (with progress) before loading.
                 self.emit_event(
-                    "tts:install-status",
+                    event_names::TTS_INSTALL_STATUS,
                     serde_json::json!({ "phase": "model" }),
                 );
                 if let Err(e) = self.ensure_local_model_assets_for(&settings) {
                     self.emit_event(
-                        "tts:install-failed",
+                        event_names::TTS_INSTALL_FAILED,
                         serde_json::json!({ "reason": e.to_string(), "category": "NETWORK" }),
                     );
                     return Err(e);
@@ -1284,7 +1273,7 @@ impl TtsManager {
                         TtsError::Engine("tts synth lock poisoned during warm-up".to_string());
                     if matches!(source, TtsSource::Local) {
                         self.emit_event(
-                            "tts:install-failed",
+                            event_names::TTS_INSTALL_FAILED,
                             serde_json::json!({ "reason": err.to_string(), "category": "ENGINE" }),
                         );
                     }
@@ -1317,7 +1306,7 @@ impl TtsManager {
                     crate::log_model_duration("tts warm-up", warm_started);
                     if matches!(source, TtsSource::Local) {
                         self.emit_event(
-                            "tts:install-status",
+                            event_names::TTS_INSTALL_STATUS,
                             serde_json::json!({ "phase": "ready" }),
                         );
                     }
@@ -1327,7 +1316,7 @@ impl TtsManager {
                     crate::log_model_duration("tts warm-up failed", warm_started);
                     if matches!(source, TtsSource::Local) {
                         self.emit_event(
-                            "tts:install-failed",
+                            event_names::TTS_INSTALL_FAILED,
                             serde_json::json!({ "reason": e.to_string(), "category": "ENGINE" }),
                         );
                     }
@@ -1379,7 +1368,7 @@ impl TtsManager {
     pub fn cancel(&self, request_id: &str) {
         self.cancelled.cancel(request_id);
         self.emit_event(
-            "tts:completed",
+            event_names::TTS_COMPLETED,
             serde_json::json!({ "requestId": request_id, "cancelled": true, "elapsedMs": null }),
         );
     }
@@ -1395,14 +1384,14 @@ impl TtsManager {
         self.cancelled.cancel_all();
         for id in ids {
             self.emit_event(
-                "tts:completed",
+                event_names::TTS_COMPLETED,
                 serde_json::json!({ "requestId": id, "cancelled": true, "elapsedMs": null }),
             );
         }
         // Wildcard fallback for the case where no id was ever tracked (the stop
         // gesture fires before the first `tts:started`).
         self.emit_event(
-            "tts:completed",
+            event_names::TTS_COMPLETED,
             serde_json::json!({ "requestId": "", "cancelled": true, "elapsedMs": null }),
         );
     }
@@ -1422,7 +1411,7 @@ impl TtsManager {
             None,
         );
         self.emit_event(
-            "tts:failed",
+            event_names::TTS_FAILED,
             serde_json::json!({ "requestId": request_id, "reason": reason }),
         );
     }
@@ -1464,7 +1453,7 @@ impl TtsManager {
     /// fall back to. The renderer localizes `reason` and shows an offline notice on the island.
     fn emit_tts_unavailable(&self, provider: CloudSttProvider, reason: &str) {
         let _ = self.app.emit(
-            TTS_UNAVAILABLE,
+            event_names::TTS_UNAVAILABLE,
             serde_json::json!({
                 "pipeline": "tts",
                 "reason": reason,
@@ -1519,11 +1508,11 @@ impl TtsManager {
                 None,
             );
             self.emit_event(
-                "tts:started",
+                event_names::TTS_STARTED,
                 serde_json::json!({ "requestId": request_id }),
             );
             self.emit_event(
-                "tts:failed",
+                event_names::TTS_FAILED,
                 serde_json::json!({ "requestId": request_id, "reason": "TTS is disabled in settings" }),
             );
             return;
@@ -1557,7 +1546,7 @@ impl TtsManager {
                     None => {
                         self.drop_request(request_id);
                         self.emit_event(
-                            "tts:started",
+                            event_names::TTS_STARTED,
                             serde_json::json!({ "requestId": request_id }),
                         );
                         self.emit_tts_unavailable(provider, "offline_no_local");
@@ -1570,7 +1559,7 @@ impl TtsManager {
                             None,
                         );
                         self.emit_event(
-                            "tts:failed",
+                            event_names::TTS_FAILED,
                             serde_json::json!({ "requestId": request_id, "reason": "offline_no_local" }),
                         );
                         return;
@@ -1581,7 +1570,7 @@ impl TtsManager {
 
         let started = std::time::Instant::now();
         self.emit_event(
-            "tts:started",
+            event_names::TTS_STARTED,
             serde_json::json!({ "requestId": request_id }),
         );
 
@@ -1598,7 +1587,7 @@ impl TtsManager {
                 Some(started.elapsed().as_millis() as u64),
             );
             self.emit_event(
-                "tts:failed",
+                event_names::TTS_FAILED,
                 serde_json::json!({ "requestId": request_id, "reason": e.to_string() }),
             );
             return;
@@ -1628,7 +1617,7 @@ impl TtsManager {
                 Some(started.elapsed().as_millis() as u64),
             );
             self.emit_event(
-                "tts:failed",
+                event_names::TTS_FAILED,
                 serde_json::json!({ "requestId": request_id, "reason": e.to_string() }),
             );
             return;
@@ -1679,7 +1668,7 @@ impl TtsManager {
                     Some(started.elapsed().as_millis() as u64),
                 );
                 self.emit_event(
-                    "tts:failed",
+                    event_names::TTS_FAILED,
                     serde_json::json!({ "requestId": request_id, "reason": format!("voice download failed: {e}") }),
                 );
                 return;
@@ -1704,7 +1693,7 @@ impl TtsManager {
                     Some(started.elapsed().as_millis() as u64),
                 );
                 self.emit_event(
-                    "tts:failed",
+                    event_names::TTS_FAILED,
                     serde_json::json!({ "requestId": request_id, "reason": "tts synth lock poisoned" }),
                 );
                 return;
@@ -1731,7 +1720,7 @@ impl TtsManager {
         // land. These are the FINAL sentences — post-modifiers, post-inline-tags —
         // so what is displayed is exactly what is spoken.
         self.emit_event(
-            "tts:script",
+            event_names::TTS_SCRIPT,
             serde_json::json!({ "requestId": request_id, "sentences": sentences }),
         );
         let mut result: TtsResult<()> = Ok(());
@@ -1781,12 +1770,12 @@ impl TtsManager {
             Ok(()) => {
                 self.lifecycle.mark_warm(engine_key);
                 self.emit_event(
-                    "tts:completed",
+                    event_names::TTS_COMPLETED,
                     serde_json::json!({ "requestId": request_id, "cancelled": false, "elapsedMs": elapsed_ms }),
                 );
             }
             Err(TtsError::Cancelled) => self.emit_event(
-                "tts:completed",
+                event_names::TTS_COMPLETED,
                 serde_json::json!({ "requestId": request_id, "cancelled": true, "elapsedMs": elapsed_ms }),
             ),
             Err(e) => {
@@ -1806,7 +1795,7 @@ impl TtsManager {
                     Some(elapsed_ms),
                 );
                 self.emit_event(
-                    "tts:failed",
+                    event_names::TTS_FAILED,
                     serde_json::json!({ "requestId": request_id, "reason": e.to_string() }),
                 );
             }
@@ -1939,7 +1928,7 @@ impl TtsManager {
         let cancel = self.cancel_flag(request_id);
         let started = std::time::Instant::now();
         self.emit_event(
-            "tts:started",
+            event_names::TTS_STARTED,
             serde_json::json!({ "requestId": request_id }),
         );
 
@@ -1958,40 +1947,20 @@ impl TtsManager {
         let was_cancelled = cancel.is_cancelled();
         self.drop_request(request_id);
         let elapsed_ms = started.elapsed().as_millis() as u64;
-        match result {
-            Ok(bytes) if !was_cancelled && !bytes.is_empty() => {
-                // Previews emit no `tts:script`, so the island shows no text for them — the
-                // sentence index is a placeholder the renderer never resolves.
-                let payload = chunk_payload(request_id, &SynthesisChunk::mp3(bytes, 0, true), 0);
-                let _ = self.app.emit("tts:chunk", payload);
-                self.emit_event(
-                    "tts:completed",
-                    serde_json::json!({ "requestId": request_id, "cancelled": false, "elapsedMs": elapsed_ms }),
-                );
-            }
-            Ok(_) => self.emit_event(
-                "tts:completed",
-                serde_json::json!({ "requestId": request_id, "cancelled": was_cancelled, "elapsedMs": elapsed_ms }),
-            ),
-            Err(e) => {
-                self.emit_cloud_tts_failure(
-                    CloudSttProvider::OpenRouter,
-                    "OpenRouter TTS preview",
-                    &e,
-                );
-                self.record_failure(
-                    "openrouter_preview",
-                    "OpenRouter TTS preview failed",
-                    request_id,
-                    &e.to_string(),
-                    Some("cloud"),
-                    Some(elapsed_ms),
-                );
-                self.emit_event(
-                    "tts:failed",
-                    serde_json::json!({ "requestId": request_id, "reason": e.to_string() }),
-                );
-            }
+        if let Some(e) = self.finish_preview_clip(request_id, result, was_cancelled, elapsed_ms) {
+            self.emit_cloud_tts_failure(CloudSttProvider::OpenRouter, "OpenRouter TTS preview", &e);
+            self.record_failure(
+                "openrouter_preview",
+                "OpenRouter TTS preview failed",
+                request_id,
+                &e.to_string(),
+                Some("cloud"),
+                Some(elapsed_ms),
+            );
+            self.emit_event(
+                event_names::TTS_FAILED,
+                serde_json::json!({ "requestId": request_id, "reason": e.to_string() }),
+            );
         }
     }
 
@@ -2005,7 +1974,7 @@ impl TtsManager {
         let cancel = self.cancel_flag(request_id);
         let started = std::time::Instant::now();
         self.emit_event(
-            "tts:started",
+            event_names::TTS_STARTED,
             serde_json::json!({ "requestId": request_id }),
         );
 
@@ -2020,35 +1989,56 @@ impl TtsManager {
         let was_cancelled = cancel.is_cancelled();
         self.drop_request(request_id);
         let elapsed_ms = started.elapsed().as_millis() as u64;
+        if let Some(e) = self.finish_preview_clip(request_id, result, was_cancelled, elapsed_ms) {
+            self.record_failure(
+                "cloud_preview",
+                "TTS cloud preview clip failed",
+                request_id,
+                &e.to_string(),
+                Some("cloud"),
+                Some(elapsed_ms),
+            );
+            self.emit_event(
+                event_names::TTS_FAILED,
+                serde_json::json!({ "requestId": request_id, "reason": e.to_string() }),
+            );
+        }
+    }
+
+    /// Shared tail of the one-clip previews: forward the clip as ONE mp3
+    /// `tts:chunk` and complete the request, or hand the error back so the caller
+    /// can report its own failure kind.
+    fn finish_preview_clip(
+        &self,
+        request_id: &str,
+        result: TtsResult<Vec<u8>>,
+        was_cancelled: bool,
+        elapsed_ms: u64,
+    ) -> Option<TtsError> {
+        let completed = |cancelled: bool| {
+            self.emit_event(
+                event_names::TTS_COMPLETED,
+                serde_json::json!({ "requestId": request_id, "cancelled": cancelled, "elapsedMs": elapsed_ms }),
+            );
+        };
         match result {
             Ok(bytes) if !was_cancelled && !bytes.is_empty() => {
                 // Previews emit no `tts:script`, so the island shows no text for them — the
                 // sentence index is a placeholder the renderer never resolves.
-                let payload = chunk_payload(request_id, &SynthesisChunk::mp3(bytes, 0, true), 0);
-                let _ = self.app.emit("tts:chunk", payload);
-                self.emit_event(
-                    "tts:completed",
-                    serde_json::json!({ "requestId": request_id, "cancelled": false, "elapsedMs": elapsed_ms }),
-                );
-            }
-            Ok(_) => self.emit_event(
-                "tts:completed",
-                serde_json::json!({ "requestId": request_id, "cancelled": was_cancelled, "elapsedMs": elapsed_ms }),
-            ),
-            Err(e) => {
-                self.record_failure(
-                    "cloud_preview",
-                    "TTS cloud preview clip failed",
+                emit_tts_chunk(
+                    &self.app,
                     request_id,
-                    &e.to_string(),
-                    Some("cloud"),
-                    Some(elapsed_ms),
+                    &SynthesisChunk::mp3(bytes, 0, true),
+                    0,
                 );
-                self.emit_event(
-                    "tts:failed",
-                    serde_json::json!({ "requestId": request_id, "reason": e.to_string() }),
-                );
+                completed(false);
+                None
             }
+            Ok(_) => {
+                completed(was_cancelled);
+                None
+            }
+            Err(e) => Some(e),
         }
     }
 

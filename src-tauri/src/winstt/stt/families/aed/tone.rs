@@ -36,36 +36,6 @@ fn tone_device(providers: &[Accelerator]) -> (AllocationDevice, i32) {
     }
 }
 
-/// 16 kHz → 8 kHz one-shot resample via rubato `Fft` (the same resampler `FrameResampler`
-/// uses; the task allows reusing it). onnx-asr resamples with an ONNX polyphase graph, but a quality
-/// 2:1 FFT downsample is numerically close enough for CTC phoneme decoding (validated by the spike).
-/// Processes in fixed chunks, zero-padding the final partial chunk (matches `FrameResampler::finish`).
-fn resample_16k_to_8k(audio: &[f32]) -> Vec<f32> {
-    use rubato::{Fft, FixedSync, Resampler as _, audioadapter_buffers::direct::InterleavedSlice};
-    const CHUNK_IN: usize = 1024;
-    let mut resampler = match Fft::<f32>::new(16_000, 8_000, CHUNK_IN, 1, FixedSync::Input) {
-        Ok(r) => r,
-        // If the resampler can't be built, fall back to naive 2:1 decimation (still 8 kHz).
-        Err(_) => return audio.iter().step_by(2).copied().collect(),
-    };
-    let mut out: Vec<f32> = Vec::with_capacity(audio.len() / 2 + CHUNK_IN);
-    let mut idx = 0usize;
-    while idx < audio.len() {
-        let end = (idx + CHUNK_IN).min(audio.len());
-        let mut buf: Vec<f32> = audio[idx..end].to_vec();
-        if buf.len() < CHUNK_IN {
-            buf.resize(CHUNK_IN, 0.0);
-        }
-        if let Ok(input) = InterleavedSlice::new(buf.as_slice(), 1, CHUNK_IN)
-            && let Ok(o) = resampler.process(&input, None)
-        {
-            out.extend(o.take_data());
-        }
-        idx = end;
-    }
-    out
-}
-
 /// T-One streaming-CTC engine. Single ONNX graph: per-chunk `(signal int32, state f16)` →
 /// `(logprobs f32, state_next f16)`. Vocab + blank come from `config.json` (no tokens.txt).
 pub struct ToneEngine {
@@ -350,7 +320,7 @@ impl Transcriber for ToneEngine {
         }
 
         // 1. Resample 16 kHz → 8 kHz (the model's native rate; `_get_sample_rate() == 8000`).
-        let wav8 = resample_16k_to_8k(audio);
+        let wav8 = crate::audio_toolkit::resample_mono(audio, 16_000, 8_000);
         if wav8.is_empty() {
             return Ok(Transcription::default());
         }
@@ -403,7 +373,7 @@ impl Transcriber for ToneEngine {
         if self.stream.is_none() {
             self.stream_reset();
         }
-        let w8 = resample_16k_to_8k(pcm);
+        let w8 = crate::audio_toolkit::resample_mono(pcm, 16_000, 8_000);
         let chunk_size = self.chunk_size;
         let state_size = self.state_size;
         let (dev_mem, cpu_mem) = self.chunk_mem()?;

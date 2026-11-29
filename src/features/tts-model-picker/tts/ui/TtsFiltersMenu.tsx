@@ -37,6 +37,7 @@ import {
 	type TtsSortKey,
 	type TtsSortValue,
 } from "../lib/sort-state";
+import { useTranslations } from "use-intl";
 
 export interface TtsFiltersMenuProps {
 	availableLanguages: string[];
@@ -89,6 +90,7 @@ export function TtsFiltersMenu({
 	showSuggestedFilter = false,
 	sort,
 }: TtsFiltersMenuProps) {
+	const t = useTranslations("modelPicker");
 	const flags = showSuggestedFilter
 		? FILTER_FLAGS
 		: FILTER_FLAGS.filter((flag) => flag.key !== "suggestedOnly");
@@ -118,7 +120,7 @@ export function TtsFiltersMenu({
 			label: "Sort by",
 			render: () => (
 				<SortChipsSection
-					hint="Show all makers in one ordered list."
+					hint={t("ttsSortHint")}
 					icons={SORT_ICON}
 					keys={TTS_SORT_KEYS}
 					labels={TTS_SORT_CHIP_LABEL}
@@ -153,16 +155,16 @@ export function TtsFiltersMenu({
 			label: "Language",
 			render: () => (
 				<FilterMultiSelectView
-					ariaLabel="Filter by language"
-					emptyLabel="No languages found"
-					hint="Show models that support any selected language."
+					ariaLabel={t("filterByLanguage")}
+					emptyLabel={t("noLanguagesFound")}
+					hint={t("ttsLanguageHint")}
 					onChange={(languages) => onFiltersChange({ ...filters, languages })}
 					options={languageOptions}
-					placeholder="Select languages"
-					removeLabel={(value) => `Remove ${value}`}
+					placeholder={t("selectLanguages")}
+					removeLabel={(value) => t("removeLanguage", { language: value })}
 					selected={filters.languages}
-					selectedCountLabel={(count) => `${count} selected`}
-					selectedHeading="Selected languages"
+					selectedCountLabel={(count) => t("selectedCount", { count })}
+					selectedHeading={t("selectedLanguages")}
 				/>
 			),
 		});
@@ -176,18 +178,18 @@ export function TtsFiltersMenu({
 			label: "Precision",
 			render: () => (
 				<FilterMultiSelectView
-					ariaLabel="Filter by quantization"
-					emptyLabel="No precisions found"
-					hint="Show models offering any selected precision."
+					ariaLabel={t("filterByQuantization")}
+					emptyLabel={t("noPrecisionsFound")}
+					hint={t("precisionHint")}
 					onChange={(quantizations) =>
 						onFiltersChange({ ...filters, quantizations })
 					}
 					options={quantizationOptions}
-					placeholder="Select precisions"
-					removeLabel={(value) => `Remove ${value}`}
+					placeholder={t("selectPrecisions")}
+					removeLabel={(value) => t("removePrecision", { precision: value })}
 					selected={filters.quantizations}
-					selectedCountLabel={(count) => `${count} selected`}
-					selectedHeading="Selected precisions"
+					selectedCountLabel={(count) => t("selectedCount", { count })}
+					selectedHeading={t("selectedPrecisions")}
 				/>
 			),
 		});
@@ -197,9 +199,9 @@ export function TtsFiltersMenu({
 		<FilterNavMenu
 			activeFilterCount={activeFilters + (sort === null ? 0 : 1)}
 			canClear={activeFilters > 0 || sort !== null}
-			clearLabel="Clear all"
+			clearLabel={t("clearAll")}
 			dataSlot="tts-filters-menu-content"
-			label="Sort & filter"
+			label={t("sortAndFilter")}
 			onClearAll={() => {
 				onFiltersChange(EMPTY_TTS_FILTER_STATE);
 				onSortChange(null);

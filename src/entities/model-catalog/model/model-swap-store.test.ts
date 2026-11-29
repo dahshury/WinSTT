@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import { emitNativeEvent, nativeListenerCount } from "@test/native";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
 import type {
 	ModelSwapKind,
 	RuntimeInfoPayload,
@@ -15,21 +16,9 @@ interface SwapFailedPayload extends SwapPayload {
 	reason: string;
 }
 
-// Per-test capture of the lifecycle callbacks that initModelSwapStore wires
-// up. Bun's `mock.module` cache is process-global, so we route through the
-// real `ipc-client` fake plus the four swap-event overrides this suite needs.
-const ipcOverrides: {
-	startedCb: ((p: SwapPayload) => void) | null;
-	completedCb: ((p: SwapPayload) => void) | null;
-	failedCb: ((p: SwapFailedPayload) => void) | null;
-	runtimeCb: ((info: RuntimeInfoPayload | null) => void) | null;
-} = {
-	startedCb: null,
-	completedCb: null,
-	failedCb: null,
-	runtimeCb: null,
-};
-
+// `initModelSwapStore` subscribes through the real ipc-client wrappers; this
+// suite drives them by emitting the real `stt:model-swap-*` / runtime-info
+// events through the native harness.
 // Count `markSwapFailed()` invocations so we can assert the failed-event
 // handler stamps the failure BEFORE clearing (the load-bearing ordering the
 // source comment calls out — see shared/lib/swap-failure-timing.ts).
@@ -41,34 +30,6 @@ mock.module("@/shared/lib/swap-failure-timing", () => ({
 	recentSwapFailedAt: () => 0,
 	_resetSwapFailureTimingForTests: () => {
 		markSwapFailedCalls = 0;
-	},
-}));
-
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	onModelSwapStarted: (cb: (p: SwapPayload) => void) => {
-		ipcOverrides.startedCb = cb;
-		return () => {
-			ipcOverrides.startedCb = null;
-		};
-	},
-	onModelSwapCompleted: (cb: (p: SwapPayload) => void) => {
-		ipcOverrides.completedCb = cb;
-		return () => {
-			ipcOverrides.completedCb = null;
-		};
-	},
-	onModelSwapFailed: (cb: (p: SwapFailedPayload) => void) => {
-		ipcOverrides.failedCb = cb;
-		return () => {
-			ipcOverrides.failedCb = null;
-		};
-	},
-	onRuntimeInfo: (cb: (info: RuntimeInfoPayload | null) => void) => {
-		ipcOverrides.runtimeCb = cb;
-		return () => {
-			ipcOverrides.runtimeCb = null;
-		};
 	},
 }));
 
@@ -206,55 +167,38 @@ describe("useModelSwapStore.setActive / clear", () => {
 });
 
 function emitStarted(payload: SwapPayload): void {
-	const cb = ipcOverrides.startedCb;
-	if (cb === null) {
-		throw new Error(
-			"startedCb not registered — call initModelSwapStore() first",
-		);
-	}
-	cb(payload);
+	emitNativeEvent(NATIVE_EVENTS.STT_MODEL_SWAP_STARTED, payload);
 }
 
 function emitCompleted(payload: SwapPayload): void {
-	const cb = ipcOverrides.completedCb;
-	if (cb === null) {
-		throw new Error(
-			"completedCb not registered — call initModelSwapStore() first",
-		);
-	}
-	cb(payload);
+	emitNativeEvent(NATIVE_EVENTS.STT_MODEL_SWAP_COMPLETED, payload);
 }
 
 function emitFailed(payload: SwapFailedPayload): void {
-	const cb = ipcOverrides.failedCb;
-	if (cb === null) {
-		throw new Error(
-			"failedCb not registered — call initModelSwapStore() first",
-		);
-	}
-	cb(payload);
+	emitNativeEvent(NATIVE_EVENTS.STT_MODEL_SWAP_FAILED, payload);
 }
 
 function emitRuntime(info: RuntimeInfoPayload | null): void {
-	const cb = ipcOverrides.runtimeCb;
-	if (cb === null) {
-		throw new Error(
-			"runtimeCb not registered — call initModelSwapStore() first",
-		);
-	}
-	cb(info);
+	emitNativeEvent(NATIVE_EVENTS.STT_RUNTIME_INFO, info);
+}
+
+function swapListenerCounts(): number[] {
+	return [
+		nativeListenerCount(NATIVE_EVENTS.STT_MODEL_SWAP_STARTED),
+		nativeListenerCount(NATIVE_EVENTS.STT_MODEL_SWAP_COMPLETED),
+		nativeListenerCount(NATIVE_EVENTS.STT_MODEL_SWAP_FAILED),
+	];
+}
+
+async function flushUnlisten(): Promise<void> {
+	await new Promise((r) => setTimeout(r, 0));
 }
 
 describe("initModelSwapStore", () => {
-	test("started → completed flips active flag on and back off", () => {
+	test("started → completed flips active flag on and back off", async () => {
 		resetStore();
-		ipcOverrides.startedCb = null;
-		ipcOverrides.completedCb = null;
-		ipcOverrides.failedCb = null;
 		const unsub = initModelSwapStore();
-		expect(ipcOverrides.startedCb).not.toBeNull();
-		expect(ipcOverrides.completedCb).not.toBeNull();
-		expect(ipcOverrides.failedCb).not.toBeNull();
+		expect(swapListenerCounts()).toEqual([1, 1, 1]);
 
 		emitStarted({ kind: "main", name: "large-v2" });
 		expect(useModelSwapStore.getState().activeMain).toBe("large-v2");
@@ -263,9 +207,8 @@ describe("initModelSwapStore", () => {
 		expect(useModelSwapStore.getState().activeMain).toBeNull();
 
 		unsub();
-		expect(ipcOverrides.startedCb).toBeNull();
-		expect(ipcOverrides.completedCb).toBeNull();
-		expect(ipcOverrides.failedCb).toBeNull();
+		await flushUnlisten();
+		expect(swapListenerCounts()).toEqual([0, 0, 0]);
 	});
 
 	test("failed event also clears the active flag (swap aborts but UI must unstick)", () => {
@@ -293,13 +236,13 @@ describe("initModelSwapStore", () => {
 		unsub();
 	});
 
-	test("registers and tears down the runtime-info subscription", () => {
+	test("registers and tears down the runtime-info subscription", async () => {
 		resetStore();
-		ipcOverrides.runtimeCb = null;
 		const unsub = initModelSwapStore();
-		expect(ipcOverrides.runtimeCb).not.toBeNull();
+		expect(nativeListenerCount(NATIVE_EVENTS.STT_RUNTIME_INFO)).toBe(1);
 		unsub();
-		expect(ipcOverrides.runtimeCb).toBeNull();
+		await flushUnlisten();
+		expect(nativeListenerCount(NATIVE_EVENTS.STT_RUNTIME_INFO)).toBe(0);
 	});
 
 	test("failed event stamps the swap-failure timestamp before clearing", () => {

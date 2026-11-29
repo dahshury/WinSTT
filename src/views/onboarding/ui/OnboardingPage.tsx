@@ -2,7 +2,7 @@ import { Button as BaseButton } from "@base-ui/react/button";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect } from "react";
-import { commands } from "@/bindings";
+import { windowQuitApp } from "@/shared/api/ipc-client";
 import {
 	type SettingsHydrationStatus,
 	useSettingsHydrationStore,
@@ -20,9 +20,10 @@ import {
 	useOnboardingWizardStore,
 } from "@/widgets/onboarding-wizard";
 import { usePermissionPreflight } from "./use-permission-preflight";
+import { useTranslations } from "use-intl";
 
 function quitWinStt(): void {
-	void commands.quitApp();
+	windowQuitApp();
 }
 
 /**
@@ -45,6 +46,7 @@ function quitWinStt(): void {
  * only in this window's zustand store and disappear when the wizard closes.
  */
 export function OnboardingPage() {
+	const t = useTranslations("onboarding");
 	useSyncSettings();
 	useDownloadListener();
 	useTransparentBody();
@@ -87,7 +89,7 @@ export function OnboardingPage() {
 							shadowLevel={5}
 						>
 							<BaseButton
-								aria-label="Quit WinSTT"
+								aria-label={t("quitApp")}
 								className="titlebar-no-drag group absolute end-1.5 top-1.5 z-titlebar flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-4 text-foreground-muted outline-none transition-colors duration-150 hover:bg-error/85 hover:text-on-error focus-visible:ring-2 focus-visible:ring-accent"
 								type="button"
 								{...quitActivation}

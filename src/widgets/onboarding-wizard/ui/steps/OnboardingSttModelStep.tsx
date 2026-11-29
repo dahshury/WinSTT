@@ -42,6 +42,7 @@ import { useOnboardingWizardStore } from "../../model/wizard-store";
  * by OnboardingPage).
  */
 export function OnboardingSttModelStep() {
+	const tOnboarding = useTranslations("onboarding");
 	const t = useTranslations("download");
 	const catalogLoaded = useCatalogStore((s) => s.isLoaded);
 	const getModel = useCatalogStore((s) => s.getModel);
@@ -121,8 +122,8 @@ export function OnboardingSttModelStep() {
 	return (
 		<div className="flex flex-col gap-3">
 			<FormControl
-				caption="One small download and dictation works. You can switch to a larger, more accurate model anytime in Settings."
-				label="Starter speech model"
+				caption={tOnboarding("starterSpeechModelCaption")}
+				label={tOnboarding("starterSpeechModel")}
 				layout="stacked"
 			>
 				{/* The card paints surface-2 explicitly; re-anchor the surface context

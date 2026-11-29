@@ -14,10 +14,11 @@ use serde::Serialize;
 use serde_json::json;
 use tauri::{AppHandle, Emitter};
 
-use crate::winstt::commands::events::names;
 use crate::winstt::downloads::{PauseCancelFlags, TransferOutcome, TransferRequest, transfer_url};
+use crate::winstt::event_names;
 
 use super::{MODEL_FILENAME, TOKENIZER_FILENAME, model_dir};
+use crate::winstt::sync_ext::MutexExt;
 
 const REPO: &str = "onnx-community/mmBERT-base-ONNX";
 /// (repo path, local filename) — small file first so the big model dominates the visible bar.
@@ -84,8 +85,7 @@ impl EncoderModelDownloader {
     fn speed_eta(&self, downloaded: u64, total: u64) -> (u64, u64) {
         let elapsed = self
             .started_at
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .lock_recover()
             .map(|t| t.elapsed().as_secs_f64())
             .unwrap_or(0.0)
             .max(0.001);
@@ -99,10 +99,10 @@ impl EncoderModelDownloader {
     }
 
     fn set_phase(&self, p: Phase) {
-        *self.phase.lock().unwrap_or_else(|e| e.into_inner()) = p;
+        *self.phase.lock_recover() = p;
     }
     fn phase(&self) -> Phase {
-        *self.phase.lock().unwrap_or_else(|e| e.into_inner())
+        *self.phase.lock_recover()
     }
 
     /// Bytes physically present for the model: fully-downloaded files at their final name plus any
@@ -162,7 +162,7 @@ impl EncoderModelDownloader {
             };
         }
         let (mem_downloaded, mem_total, error) = {
-            let prog = self.progress.lock().unwrap_or_else(|e| e.into_inner());
+            let prog = self.progress.lock_recover();
             (prog.downloaded, prog.total, prog.error.clone())
         };
         let downloaded = mem_downloaded.max(self.bytes_on_disk());
@@ -202,7 +202,7 @@ impl EncoderModelDownloader {
 
     fn emit_progress(&self, downloaded: u64, total: u64, paused: bool) {
         {
-            let mut p = self.progress.lock().unwrap_or_else(|e| e.into_inner());
+            let mut p = self.progress.lock_recover();
             p.downloaded = downloaded;
             p.total = total;
         }
@@ -218,7 +218,7 @@ impl EncoderModelDownloader {
             self.speed_eta(downloaded, total)
         };
         let _ = self.app.emit(
-            names::ENCODER_DICT_DOWNLOAD_PROGRESS,
+            event_names::ENCODER_DICT_DOWNLOAD_PROGRESS,
             json!({
                 "state": if paused { "paused" } else { "downloading" },
                 "downloadedBytes": downloaded,
@@ -232,12 +232,9 @@ impl EncoderModelDownloader {
     }
 
     fn emit_complete(&self, present: bool, cancelled: bool, error: Option<String>) {
-        self.progress
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .error = error.clone();
+        self.progress.lock_recover().error = error.clone();
         let _ = self.app.emit(
-            names::ENCODER_DICT_DOWNLOAD_COMPLETE,
+            event_names::ENCODER_DICT_DOWNLOAD_COMPLETE,
             json!({ "present": present, "cancelled": cancelled, "error": error }),
         );
     }
@@ -252,10 +249,7 @@ impl EncoderModelDownloader {
             return;
         }
         self.control.reset();
-        self.progress
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .error = None;
+        self.progress.lock_recover().error = None;
         self.set_phase(Phase::Downloading);
         let this = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
@@ -309,8 +303,8 @@ impl EncoderModelDownloader {
     /// Reset the progress aggregate + the start clock (called on a terminal outcome — NOT on pause,
     /// which must preserve both so a resume keeps its byte count and speed baseline).
     fn clear_progress(&self) {
-        *self.progress.lock().unwrap_or_else(|e| e.into_inner()) = Inner::default();
-        *self.started_at.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.progress.lock_recover() = Inner::default();
+        *self.started_at.lock_recover() = None;
     }
 
     async fn run(self: Arc<Self>) {
@@ -348,7 +342,7 @@ impl EncoderModelDownloader {
 
         // Start the speed/ETA clock once (preserved across pause→resume).
         {
-            let mut s = self.started_at.lock().unwrap_or_else(|e| e.into_inner());
+            let mut s = self.started_at.lock_recover();
             if s.is_none() {
                 *s = Some(Instant::now());
             }
@@ -450,7 +444,7 @@ impl EncoderModelDownloader {
                 Err(e) => {
                     log::warn!("[encoder-dict] download {repo_path} failed: {e}");
                     self.set_phase(Phase::Idle);
-                    *self.started_at.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    *self.started_at.lock_recover() = None;
                     self.emit_complete(false, false, Some(format!("Model download failed: {e}")));
                     return;
                 }

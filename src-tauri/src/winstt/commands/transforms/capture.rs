@@ -4,6 +4,8 @@
 // by the TTS read-aloud hotkey. Extracted verbatim from the transforms module root
 // (mirrors selection-capture.ts captureSelection + the paste-plan helpers).
 
+#[cfg(target_os = "windows")]
+use crate::winstt::sync_ext::MutexExt;
 use std::sync::Arc;
 #[cfg(target_os = "windows")]
 use std::sync::{Condvar, LazyLock, Mutex, Once, PoisonError};
@@ -289,13 +291,13 @@ impl ClipboardListenerReadiness {
     }
 
     fn publish(&self, status: ClipboardListenerStatus) {
-        *self.status.lock().unwrap_or_else(PoisonError::into_inner) = status;
+        *self.status.lock_recover() = status;
         self.changed.notify_all();
     }
 
     fn wait_for_ready(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
-        let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut status = self.status.lock_recover();
         while *status == ClipboardListenerStatus::Starting {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
@@ -314,8 +316,7 @@ impl ClipboardListenerReadiness {
     }
 
     fn is_starting(&self) -> bool {
-        *self.status.lock().unwrap_or_else(PoisonError::into_inner)
-            == ClipboardListenerStatus::Starting
+        *self.status.lock_recover() == ClipboardListenerStatus::Starting
     }
 }
 
@@ -354,10 +355,7 @@ fn arm_clipboard_update_wait() -> Option<ClipboardUpdateWait> {
         }
         return None;
     }
-    let generation = *CLIPBOARD_UPDATE_SIGNAL
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let generation = *CLIPBOARD_UPDATE_SIGNAL.0.lock_recover();
     Some(ClipboardUpdateWait { generation })
 }
 
@@ -401,9 +399,7 @@ fn wait_for_windows_clipboard_update(
 ) -> String {
     let deadline = Instant::now() + Duration::from_millis(CLIPBOARD_UPDATE_TIMEOUT_MS);
     let (generation_lock, changed) = &*CLIPBOARD_UPDATE_SIGNAL;
-    let mut generation = generation_lock
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let mut generation = generation_lock.lock_recover();
     let mut observed = updates.generation;
 
     loop {
@@ -427,9 +423,7 @@ fn wait_for_windows_clipboard_update(
         if current != original && !current.is_empty() {
             return current;
         }
-        generation = generation_lock
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        generation = generation_lock.lock_recover();
     }
 }
 
@@ -483,7 +477,7 @@ fn run_clipboard_update_listener() {
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, Some(hwnd), WM_CLIPBOARDUPDATE, WM_CLIPBOARDUPDATE).0 > 0 {
             let (generation, changed) = &*CLIPBOARD_UPDATE_SIGNAL;
-            let mut generation = generation.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut generation = generation.lock_recover();
             *generation = generation.wrapping_add(1);
             changed.notify_all();
         }

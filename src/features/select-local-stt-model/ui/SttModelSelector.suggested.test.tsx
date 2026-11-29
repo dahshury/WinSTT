@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import {
-	fireEvent,
-	render,
-	screen,
-} from "@/shared/ui/model-picker/test/render-with-intl";
+import { fireEvent, render, screen } from "@test/render";
 import type { ModelInfo } from "@/entities/model-catalog";
 import type { ModelSuggestion } from "@/entities/model-suggestion";
 import { SttModelSelector } from "./SttModelSelector";

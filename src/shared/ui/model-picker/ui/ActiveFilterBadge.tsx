@@ -4,6 +4,7 @@ import { Button as BaseButton } from "@base-ui/react/button";
 import type { ComponentPropsWithoutRef } from "react";
 import { cn } from "@/shared/lib/cn";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./Tooltip";
+import { useTranslations } from "use-intl";
 
 export interface ActiveFilterBadgeProps {
 	className?: string;
@@ -22,6 +23,7 @@ export function ActiveFilterBadge({
 	onRemove,
 	className,
 }: ActiveFilterBadgeProps) {
+	const t = useTranslations("modelPicker");
 	return (
 		<div
 			className={cn(
@@ -46,7 +48,7 @@ export function ActiveFilterBadge({
 				<TooltipContent>{`${label}: ${value}`}</TooltipContent>
 			</Tooltip>
 			<BaseButton
-				aria-label={`Remove filter: ${label} ${value}`}
+				aria-label={t("removeFilterAria", { label, value })}
 				className="flex h-6 items-center justify-center border-foreground/[0.06] border-s px-1.5 text-foreground-dim transition-colors hover:bg-error/15 hover:text-error"
 				onClick={onRemove}
 				type="button"

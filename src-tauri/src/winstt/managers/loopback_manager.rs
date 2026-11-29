@@ -39,12 +39,12 @@ use crate::audio_toolkit::constants::WHISPER_SAMPLE_RATE;
 use crate::audio_toolkit::vad::{
     SileroVad, SmoothedVad, VAD_FRAME_SAMPLES, VadFrame, VoiceActivityDetector,
 };
-use crate::winstt::commands::dictation::SttEvents;
-use crate::winstt::commands::events::names;
 use crate::winstt::diarize::DiarizationManager;
+use crate::winstt::event_names;
 use crate::winstt::loopback::mic_capture::MicrophoneCapture;
 use crate::winstt::loopback::{DeviceInfo, LoopbackCapture};
 use crate::winstt::settings_store::read_settings_raw;
+use crate::winstt::stt_events::SttEvents;
 use crate::winstt::sync_ext::MutexExt;
 
 /// Silence (seconds) after speech that clears the current loopback live caption.
@@ -1238,7 +1238,7 @@ fn emit_listen_session_snapshot(app: &AppHandle, session_lines: &SessionLines, a
         (state.lines.clone(), state.live_preview.clone())
     };
     let _ = app.emit(
-        names::LISTEN_SESSION_CHANGED,
+        event_names::LISTEN_SESSION_CHANGED,
         serde_json::json!({
             "active": active,
             "lines": lines,

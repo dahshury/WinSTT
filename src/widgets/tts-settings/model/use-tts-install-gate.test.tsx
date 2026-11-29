@@ -1,74 +1,21 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import {
+	emitNativeEvent,
+	mockCommand,
+	nativeListenerCount,
+} from "@test/native";
+import { DEFAULT_SETTINGS, useSettingsStore } from "@/entities/setting";
+import { useTtsModelStateStore } from "@/entities/tts-catalog";
+import { useTtsModelPickerStore } from "@/features/tts-model-picker";
 import type {
 	TtsInstallFailedPayload,
 	TtsInstallPhase,
 	TtsInstallStatusPayload,
 	TtsModelStateEntry,
 } from "@/shared/api/ipc-client";
-
-// ── ipc-client mock surface ────────────────────────────────────────────────
-// The hook calls FOUR ipc-client exports directly:
-//   - initTts(): the retry re-trigger. We count calls.
-//   - onTtsInstallStatus / onTtsInstallFailed / onTtsModelDownloadComplete:
-//     the three useEffect subscriptions. We capture their callbacks so the
-//     test can synthesise server pings, and hand back spy unsubscribers to
-//     assert cleanup on unmount.
-let initTtsCalls = 0;
-let statusCb: ((payload: TtsInstallStatusPayload) => void) | null = null;
-let failedCb: ((payload: TtsInstallFailedPayload) => void) | null = null;
-let completeCb: ((payload: { cancelled: boolean }) => void) | null = null;
-let statusUnsub = 0;
-let failedUnsub = 0;
-let completeUnsub = 0;
-
-const initTtsSpy = (): Promise<{ ready: boolean }> => {
-	initTtsCalls += 1;
-	return Promise.resolve({ ready: false });
-};
-const onTtsInstallStatusSpy = (
-	cb: (payload: TtsInstallStatusPayload) => void,
-): (() => void) => {
-	statusCb = cb;
-	return () => {
-		statusUnsub += 1;
-		statusCb = null;
-	};
-};
-const onTtsInstallFailedSpy = (
-	cb: (payload: TtsInstallFailedPayload) => void,
-): (() => void) => {
-	failedCb = cb;
-	return () => {
-		failedUnsub += 1;
-		failedCb = null;
-	};
-};
-const onTtsModelDownloadCompleteSpy = (
-	cb: (payload: { cancelled: boolean }) => void,
-): (() => void) => {
-	completeCb = cb;
-	return () => {
-		completeUnsub += 1;
-		completeCb = null;
-	};
-};
-
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	initTts: initTtsSpy,
-	onTtsInstallStatus: onTtsInstallStatusSpy,
-	onTtsInstallFailed: onTtsInstallFailedSpy,
-	onTtsModelDownloadComplete: onTtsModelDownloadCompleteSpy,
-}));
-
-const { DEFAULT_SETTINGS, useSettingsStore } = await import(
-	"@/entities/setting"
-);
-const { useTtsModelStateStore } = await import("@/entities/tts-catalog");
-const { useTtsModelPickerStore } = await import("@/features/tts-model-picker");
-const {
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
+import {
 	buildTtsEnablePatch,
 	isTtsModelCached,
 	pickCachedTtsModel,
@@ -76,7 +23,31 @@ const {
 	resolveTtsEnabledModelPatch,
 	resolveToggleAction,
 	useTtsInstallGate,
-} = await import("./use-tts-install-gate");
+} from "./use-tts-install-gate";
+
+// ── native boundary surface ────────────────────────────────────────────────
+// The hook re-triggers the install through the real `tts_init` command (we
+// count calls) and subscribes to three backend events, which the tests
+// synthesise as server pings through the native harness.
+let initTtsCalls = 0;
+
+const INSTALL_FEEDS = [
+	NATIVE_EVENTS.TTS_INSTALL_STATUS,
+	NATIVE_EVENTS.TTS_INSTALL_FAILED,
+	NATIVE_EVENTS.TTS_MODEL_DOWNLOAD_COMPLETE,
+] as const;
+
+function pingStatus(payload: TtsInstallStatusPayload): void {
+	emitNativeEvent(NATIVE_EVENTS.TTS_INSTALL_STATUS, payload);
+}
+
+function pingFailed(payload: TtsInstallFailedPayload): void {
+	emitNativeEvent(NATIVE_EVENTS.TTS_INSTALL_FAILED, payload);
+}
+
+function pingComplete(payload: { cancelled: boolean }): void {
+	emitNativeEvent(NATIVE_EVENTS.TTS_MODEL_DOWNLOAD_COMPLETE, payload);
+}
 
 const TEST_MODEL = "test-voice-model";
 
@@ -128,12 +99,10 @@ function currentTts(): { enabled?: boolean; hotkey?: string } {
 
 beforeEach(() => {
 	initTtsCalls = 0;
-	statusCb = null;
-	failedCb = null;
-	completeCb = null;
-	statusUnsub = 0;
-	failedUnsub = 0;
-	completeUnsub = 0;
+	mockCommand("tts_init", () => {
+		initTtsCalls += 1;
+		return { ready: false } as never;
+	});
 	useTtsModelPickerStore.getState().close();
 	useTtsModelStateStore.setState({ statesById: {}, isLoaded: false });
 	// Start each test from the schema defaults (enabled: false, default hotkey),
@@ -345,36 +314,38 @@ describe("useTtsInstallGate (initial state + subscriptions)", () => {
 
 	test("subscribes to all three install feeds on mount", () => {
 		renderHook(() => useTtsInstallGate());
-		expect(statusCb).not.toBeNull();
-		expect(failedCb).not.toBeNull();
-		expect(completeCb).not.toBeNull();
+		expect(INSTALL_FEEDS.map((feed) => nativeListenerCount(feed))).toEqual([
+			1, 1, 1,
+		]);
 	});
 
-	test("unsubscribes from all three feeds on unmount", () => {
+	test("unsubscribes from all three feeds on unmount", async () => {
 		const { unmount } = renderHook(() => useTtsInstallGate());
 		unmount();
-		expect(statusUnsub).toBe(1);
-		expect(failedUnsub).toBe(1);
-		expect(completeUnsub).toBe(1);
+		await waitFor(() => {
+			expect(INSTALL_FEEDS.map((feed) => nativeListenerCount(feed))).toEqual([
+				0, 0, 0,
+			]);
+		});
 	});
 });
 
 describe("useTtsInstallGate — install-status ping effect", () => {
 	test("projects a non-ready phase and clears any stale error banner", () => {
 		const { result } = renderHook(() => useTtsInstallGate());
-		act(() => failedCb?.({ category: "network", reason: "Offline" }));
+		act(() => pingFailed({ category: "network", reason: "Offline" }));
 		expect(result.current.installError).toBe("Offline");
 
-		act(() => statusCb?.({ phase: "model" }));
+		act(() => pingStatus({ phase: "model" }));
 		expect(result.current.installPhase).toBe("model");
 		expect(result.current.installError).toBeNull();
 	});
 
 	test("'ready' phase collapses to null (idle) via projectInstallPhase", () => {
 		const { result } = renderHook(() => useTtsInstallGate());
-		act(() => statusCb?.({ phase: "engine" }));
+		act(() => pingStatus({ phase: "engine" }));
 		expect(result.current.installPhase).toBe("engine");
-		act(() => statusCb?.({ phase: "ready" as TtsInstallPhase }));
+		act(() => pingStatus({ phase: "ready" as TtsInstallPhase }));
 		expect(result.current.installPhase).toBeNull();
 	});
 });
@@ -382,17 +353,17 @@ describe("useTtsInstallGate — install-status ping effect", () => {
 describe("useTtsInstallGate — download-complete effect", () => {
 	test("CANCELLED completion clears the phase (install over)", () => {
 		const { result } = renderHook(() => useTtsInstallGate());
-		act(() => statusCb?.({ phase: "model" }));
+		act(() => pingStatus({ phase: "model" }));
 		expect(result.current.installPhase).toBe("model");
-		act(() => completeCb?.({ cancelled: true }));
+		act(() => pingComplete({ cancelled: true }));
 		expect(result.current.installPhase).toBeNull();
 	});
 
 	test("SUCCESSFUL completion does NOT clear the phase (avoids the re-enable flash)", () => {
 		const { result } = renderHook(() => useTtsInstallGate());
-		act(() => statusCb?.({ phase: "model" }));
+		act(() => pingStatus({ phase: "model" }));
 		expect(result.current.installPhase).toBe("model");
-		act(() => completeCb?.({ cancelled: false }));
+		act(() => pingComplete({ cancelled: false }));
 		expect(result.current.installPhase).toBe("model");
 	});
 });
@@ -400,9 +371,9 @@ describe("useTtsInstallGate — download-complete effect", () => {
 describe("useTtsInstallGate — install-failed effect", () => {
 	test("surfaces the classified reason and clears the progress phase", () => {
 		const { result } = renderHook(() => useTtsInstallGate());
-		act(() => statusCb?.({ phase: "engine" }));
+		act(() => pingStatus({ phase: "engine" }));
 		act(() =>
-			failedCb?.({ category: "model-not-found", reason: "Model missing" }),
+			pingFailed({ category: "model-not-found", reason: "Model missing" }),
 		);
 		expect(result.current.installPhase).toBeNull();
 		expect(result.current.installError).toBe("Model missing");
@@ -413,7 +384,7 @@ describe("useTtsInstallGate — handleEnabledToggle OFF (disable)", () => {
 	test("turning OFF is immediate: flips enabled:false and clears the phase", () => {
 		setModelState("cached");
 		const { result } = renderHook(() => useTtsInstallGate());
-		act(() => statusCb?.({ phase: "model" }));
+		act(() => pingStatus({ phase: "model" }));
 		act(() => result.current.handleEnabledToggle(true));
 		expect(currentTts().enabled).toBe(true);
 
@@ -444,9 +415,9 @@ describe("useTtsInstallGate — handleEnabledToggle ON (model already cached →
 		setModelState("cached");
 		const { result } = renderHook(() => useTtsInstallGate());
 		act(() => result.current.handleEnabledToggle(true));
-		act(() => statusCb?.({ phase: "model" }));
+		act(() => pingStatus({ phase: "model" }));
 		expect(result.current.installPhase).toBe("model");
-		act(() => statusCb?.({ phase: "ready" as TtsInstallPhase }));
+		act(() => pingStatus({ phase: "ready" as TtsInstallPhase }));
 		expect(result.current.installPhase).toBeNull();
 	});
 
@@ -465,7 +436,7 @@ describe("useTtsInstallGate — handleEnabledToggle ON (model already cached →
 		setModelState("cached");
 		const { result } = renderHook(() => useTtsInstallGate(20));
 		act(() => result.current.handleEnabledToggle(true));
-		act(() => statusCb?.({ phase: "model" }));
+		act(() => pingStatus({ phase: "model" }));
 		await act(async () => {
 			await new Promise((resolve) => setTimeout(resolve, 40));
 		});
@@ -524,7 +495,7 @@ describe("useTtsInstallGate — handleEnabledToggle ON (model NOT cached → ope
 describe("useTtsInstallGate — retryInstall", () => {
 	test("clears the error, sets phase to 'engine', and re-dispatches init_tts", () => {
 		const { result } = renderHook(() => useTtsInstallGate());
-		act(() => failedCb?.({ category: "network", reason: "Boom" }));
+		act(() => pingFailed({ category: "network", reason: "Boom" }));
 		expect(result.current.installError).toBe("Boom");
 
 		act(() => result.current.retryInstall());

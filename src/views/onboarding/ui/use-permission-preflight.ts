@@ -7,14 +7,16 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { commands, type PermissionPreflightStatus } from "@/bindings";
+import type { PermissionPreflightStatus } from "@/bindings";
+import {
+	permissionRequestAccessibility,
+	permissionRequestMicrophone,
+	permissionRunPreflight,
+} from "@/shared/api/ipc-client";
 import { hasTauriRuntime } from "@/shared/lib/tauri-runtime";
+import { errorText } from "@/shared/lib/errors";
 
 type PermissionKind = "microphone" | "accessibility";
-type PermissionCommandResult = Awaited<
-	ReturnType<typeof commands.permissionRunPreflight>
->;
-
 type PermissionOutcome =
 	| { kind: "success"; status: PermissionPreflightStatus }
 	| { kind: "error"; message: string };
@@ -57,19 +59,14 @@ function initialPermissionState(): PermissionViewState {
 	};
 }
 
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
-function permissionOutcome(result: PermissionCommandResult): PermissionOutcome {
-	if (result.status === "error") {
-		return { kind: "error", message: result.error };
-	}
-	return { kind: "success", status: result.data };
+function permissionOutcome(
+	status: PermissionPreflightStatus,
+): PermissionOutcome {
+	return { kind: "success", status };
 }
 
 function failedPermissionOutcome(error: unknown): PermissionOutcome {
-	return { kind: "error", message: errorMessage(error) };
+	return { kind: "error", message: errorText(error) };
 }
 
 function settledPermissionState(
@@ -124,9 +121,7 @@ function runPermissionPreflight(
 	}
 
 	const request = hasTauriRuntime()
-		? commands
-				.permissionRunPreflight()
-				.then(permissionOutcome, failedPermissionOutcome)
+		? permissionRunPreflight().then(permissionOutcome, failedPermissionOutcome)
 		: Promise.resolve<PermissionOutcome>({
 				kind: "success",
 				status: BROWSER_PERMISSION_STATUS,
@@ -145,8 +140,8 @@ function requestSystemPermission(
 ): Promise<PermissionOutcome> {
 	const request =
 		kind === "microphone"
-			? commands.permissionRequestMicrophone()
-			: commands.permissionRequestAccessibility();
+			? permissionRequestMicrophone()
+			: permissionRequestAccessibility();
 	return request.then(permissionOutcome, failedPermissionOutcome);
 }
 

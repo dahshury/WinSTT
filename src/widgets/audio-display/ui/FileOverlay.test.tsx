@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { render } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { useFileTranscriptionStore } from "@/features/file-transcription";
 import type { FileQueueItem } from "@/shared/api/ipc-client";
 import { FileOverlay } from "./FileOverlay";

@@ -449,17 +449,8 @@ fn extract_f32(
     outputs: &ort::session::SessionOutputs<'_>,
     name: &str,
 ) -> ChatterboxResult<ArrayD<f32>> {
-    if let Ok((shape, data)) = outputs[name].try_extract_tensor::<f32>() {
-        let dims: Vec<usize> = shape.iter().map(|&d| d as usize).collect();
-        return ArrayD::from_shape_vec(IxDyn(&dims), data.to_vec())
-            .map_err(|e| ChatterboxError::Inference(format!("shape {name}: {e}")));
-    }
-    let (shape, data) = outputs[name]
-        .try_extract_tensor::<f16>()
-        .map_err(|e| ChatterboxError::Inference(format!("extract {name}: {e}")))?;
-    let dims: Vec<usize> = shape.iter().map(|&d| d as usize).collect();
-    ArrayD::from_shape_vec(IxDyn(&dims), data.iter().map(|v| v.to_f32()).collect())
-        .map_err(|e| ChatterboxError::Inference(format!("shape {name}: {e}")))
+    crate::helpers::onnx::extract_f32(&outputs[name])
+        .map_err(|e| ChatterboxError::Inference(format!("extract {name}: {e}")))
 }
 
 /// Build a float input tensor for `name` from f32 data, narrowing to float16 when the
@@ -955,7 +946,7 @@ fn run_embed(
 /// Load a reference clip as mono f32 @ 24 kHz, capped at
 /// [`crate::winstt::tts::catalog::MAX_CLONE_REF_SECS`].
 ///
-/// The clip picker normalizes what it stores (`tts_prepare_reference_clip` writes
+/// The clip picker normalizes what it stores (`tts_build_reference` writes
 /// a 24 kHz mono WAV), so the WAV fast path below is the one that runs and its
 /// resampling behavior is unchanged. Anything else — an mp3/m4a/flac the user
 /// pointed `tts.voice` at directly, or a clip persisted before the picker

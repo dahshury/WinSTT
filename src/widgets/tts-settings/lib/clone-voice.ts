@@ -38,7 +38,7 @@ export const MIN_REF_CLIP_SECS = 1;
 /**
  * How many source clips one voice may be welded from.
  *
- * MIRROR of `tts_voice::MAX_REFERENCE_PARTS`. The backend refuses past it with
+ * MIRROR of `tts_voice::reference::MAX_REFERENCE_PARTS`. The backend refuses past it with
  * its own prose, so this exists only to refuse a 40-file drop instantly instead
  * of decoding 40 files to learn the same thing. Same rule as above: one copy,
  * next to the other cloning constants, never inside a component.
@@ -48,7 +48,7 @@ export const MAX_VOICE_CLIPS = 12;
 /**
  * Silence welded BETWEEN consecutive parts of a multi-clip voice, in seconds.
  *
- * MIRROR of `tts_voice::REFERENCE_GAP_SECS`. It costs real budget — the model's
+ * MIRROR of `tts_voice::reference::REFERENCE_GAP_SECS`. It costs real budget — the model's
  * cap applies to the parts plus the gaps between them — so anything reasoning
  * about whether a voice fits a given cap has to spend it too. Same rule as the
  * constants above: one copy, here, never inside a component.

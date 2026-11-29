@@ -1,12 +1,15 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { useTranslations } from "use-intl";
 import {
-	cleanup,
-	fireEvent,
-	render,
-	screen,
-	within,
-} from "@/shared/ui/model-picker/test/render-with-intl";
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	mock,
+	spyOn,
+	test,
+} from "bun:test";
+import { useTranslations } from "use-intl";
+import { cleanup, fireEvent, render, screen, within } from "@test/render";
+import * as dragDrop from "@/shared/api/adapter/drag-drop";
 import type {
 	SavedVoice,
 	SavedVoiceClip,
@@ -245,20 +248,17 @@ beforeEach(() => {
 		activeVoiceId: null,
 		persistFailed: null,
 	});
-	// `getFilePath` prefers the native bridge; standing one up is the smallest
-	// seam for "Tauri resolved this DOM File to an absolute path".
-	(window as unknown as { nativeBridge: unknown }).nativeBridge = {
-		getPathForFile: (file: File) => `C:\\Users\\me\\${file.name}`,
-		invoke: async () => undefined,
-		on: () => () => undefined,
-		secureInvoke: async () => undefined,
-		send: () => undefined,
-	};
+	// `getFilePath` resolves a DOM File through the paths Tauri's native
+	// drag-drop event recorded; stubbing that lookup is the smallest seam for
+	// "Tauri resolved this DOM File to an absolute path".
+	spyOn(dragDrop, "fileToTauriPath").mockImplementation(
+		(file: File) => `C:\\Users\\me\\${file.name}`,
+	);
 });
 
 afterEach(() => {
 	cleanup();
-	(window as unknown as { nativeBridge?: unknown }).nativeBridge = undefined;
+	mock.restore();
 });
 
 describe("VoiceField — one field, one voice", () => {

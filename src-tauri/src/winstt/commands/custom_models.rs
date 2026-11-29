@@ -1,5 +1,5 @@
 // The Settings → Models "Open custom-models folder" button calls the generated
-// `open_custom_models_folder` binding directly, then hands the returned absolute path
+// `stt_open_custom_models_folder` binding directly, then hands the returned absolute path
 // to `@tauri-apps/plugin-opener`'s `openPath`. So this command must RETURN THE PATH
 // (a String) rather than shelling out — the actual reveal stays inside the
 // capability-gated opener plugin.
@@ -25,13 +25,16 @@ fn is_custom_models_folder_opener_allowed(caller: &str) -> bool {
     command_auth::label_in(caller, CUSTOM_MODELS_FOLDER_ALLOWED_WINDOWS)
 }
 
-/// `open_custom_models_folder` — return the absolute path of the per-user
+/// `stt_open_custom_models_folder` — return the absolute path of the per-user
 /// custom-models directory (`<appData>/models/custom`), creating it if absent. The
 /// renderer's opener-plugin route reveals it in the OS file manager. Mirrors
 /// `getCustomModelsFolder` + `handleOpenCustomModelsFolder` in `custom-models.ts`.
 #[tauri::command]
 #[specta::specta]
-pub fn open_custom_models_folder(app: AppHandle, webview: WebviewWindow) -> Result<String, String> {
+pub fn stt_open_custom_models_folder(
+    app: AppHandle,
+    webview: WebviewWindow,
+) -> Result<String, String> {
     command_auth::authorize_webview(
         &webview,
         "custom-models",

@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { fireEvent, render } from "@testing-library/react";
+import { fireEvent, render } from "@test/render";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 function renderDialog(opts?: Partial<Parameters<typeof ConfirmDialog>[0]>) {

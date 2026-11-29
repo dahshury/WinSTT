@@ -1,38 +1,12 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { waitFor } from "@testing-library/react";
+import { emitNativeEvent, mockCommand } from "@test/native";
 import type { ModeTransitionPayload } from "@/shared/api/ipc-client";
-
-// Per-test capture of the subscription `initModeTransitionStore` wires up, plus
-// a controllable resolution for the pull command. Bun's `mock.module` cache is
-// process-global, so the real ipc-client fake is extended rather than replaced.
-const ipcOverrides: {
-	transitionCb: ((payload: ModeTransitionPayload) => void) | null;
-	pullState: ModeTransitionPayload | null;
-} = { transitionCb: null, pullState: null };
-
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	onRecordingModeTransition: (cb: (payload: ModeTransitionPayload) => void) => {
-		ipcOverrides.transitionCb = cb;
-		return () => {
-			ipcOverrides.transitionCb = null;
-		};
-	},
-	recordingModeTransitionState: () =>
-		Promise.resolve(
-			ipcOverrides.pullState ?? {
-				error: null,
-				from: "ptt",
-				generation: 0,
-				phase: "idle",
-				to: "ptt",
-			},
-		),
-}));
-
-const { initModeTransitionStore, useModeTransitionStore } = await import(
-	"./transition-store"
-);
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
+import {
+	initModeTransitionStore,
+	useModeTransitionStore,
+} from "./transition-store";
 
 function payload(
 	overrides: Partial<ModeTransitionPayload>,
@@ -57,7 +31,6 @@ function reset() {
 describe("useModeTransitionStore", () => {
 	beforeEach(() => {
 		reset();
-		ipcOverrides.pullState = null;
 	});
 
 	test("a preparing phase locks the mode controls", () => {
@@ -107,14 +80,19 @@ describe("useModeTransitionStore", () => {
 	});
 
 	test("subscribing pulls the phase for a window that mounted mid-switch", async () => {
-		ipcOverrides.pullState = payload({ generation: 3 });
+		mockCommand("recording_mode_transition_state", () =>
+			payload({ generation: 3 }),
+		);
 		const unsubscribe = initModeTransitionStore();
-		await Promise.resolve();
-		await Promise.resolve();
-		expect(useModeTransitionStore.getState().isPreparing).toBe(true);
+		await waitFor(() => {
+			expect(useModeTransitionStore.getState().isPreparing).toBe(true);
+		});
 		expect(useModeTransitionStore.getState().transition.to).toBe("listen");
 
-		ipcOverrides.transitionCb?.(payload({ generation: 3, phase: "ready" }));
+		emitNativeEvent(
+			NATIVE_EVENTS.RECORDING_MODE_TRANSITION,
+			payload({ generation: 3, phase: "ready" }),
+		);
 		expect(useModeTransitionStore.getState().isPreparing).toBe(false);
 		unsubscribe();
 	});

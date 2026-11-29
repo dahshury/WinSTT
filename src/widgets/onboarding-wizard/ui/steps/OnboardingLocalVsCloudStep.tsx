@@ -71,13 +71,14 @@ const SEGMENT_CORNERS: Record<Exclude<OnboardingTrack, "">, string> = {
  * whichever segment is selected.
  */
 export function OnboardingLocalVsCloudStep() {
+	const t = useTranslations("onboarding");
 	const track = useOnboardingWizardStore((s) => s.track);
 	const setTrack = useOnboardingWizardStore((s) => s.setTrack);
 
 	return (
 		<LayoutGroup id="onboarding-track-choice">
 			<RadioGroup
-				aria-label="Choose how WinSTT transcribes your voice"
+				aria-label={t("trackChoiceAria")}
 				className="grid divide-y divide-divider-strong overflow-hidden rounded-xl bg-surface-4 shadow-surface-3 ring-1 ring-divider-strong sm:grid-cols-2 sm:divide-x sm:divide-y-0"
 				onValueChange={(value) =>
 					setTrack(value as Exclude<OnboardingTrack, "">)

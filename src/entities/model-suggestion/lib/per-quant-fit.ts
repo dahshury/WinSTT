@@ -25,7 +25,7 @@ import type { MemoryBudgets } from "./memory-budget";
  * Pool the fit test runs against. `"either"` is Ollama's rule: GPU-preferred
  * but RAM fallback allowed (Ollama does CPU/partial offload), so the Suggested
  * filter must not hide a model a big-RAM box runs fine — the VRAM-only rule
- * stays with the warning chip (`assessOllamaFit`).
+ * stays with the warning chip (`ollamaAssessFit`).
  */
 export type FitDevice = "gpu" | "cpu" | "either";
 

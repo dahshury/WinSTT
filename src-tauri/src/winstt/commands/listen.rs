@@ -2,12 +2,12 @@
 // `_handle_start_loopback`/`_handle_stop_loopback`.
 // Wraps managers::LoopbackManager.
 //
-// Listen-mode commands. start_listen turns on WASAPI loopback capture (system
-// audio → the same recording pipeline); stop_listen turns it off.
+// Listen-mode commands. listen_start turns on WASAPI loopback capture (system
+// audio → the same recording pipeline); listen_stop turns it off.
 //
 // Generated renderer command mapping:
-//   startListen({ deviceIndex, modelId }) → start_listen
-//   stopListen() → stop_listen
+//   startListen({ deviceIndex, modelId }) → listen_start
+//   stopListen() → listen_stop
 //
 // EVENTS (plain string events, lib_wiring §4b — byte-identical to WinSTT's IPC so
 // the reused renderer's `onLoopbackStarted`/`onLoopbackStopped` listeners in
@@ -24,17 +24,18 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::winstt::catalog;
 use crate::winstt::commands::dictation::SttEvents;
-use crate::winstt::commands::events::names;
 use crate::winstt::commands::loopback::resolve_loopback_device;
-use crate::winstt::commands::runtime::{probe_cache_states, system_info_snapshot};
+use crate::winstt::commands::runtime::system_info_snapshot;
 use crate::winstt::commands::stt::picker_accelerator;
+use crate::winstt::event_names;
 use crate::winstt::managers::{DownloadManager, LoopbackManager};
 use crate::winstt::stt::cache_probe::engine_kind_for;
+use crate::winstt::stt::cache_probe::probe_cache_states;
 
 const MODE_TRANSITION_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 const MODE_TRANSITION_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-/// `start_listen` — begin loopback capture on `device_index` (the positional
+/// `listen_start` — begin loopback capture on `device_index` (the positional
 /// ordinal from `loopback_list_devices`).
 ///
 /// Emits `stt:loopback-started { deviceName }` on success so the renderer's
@@ -51,7 +52,7 @@ const MODE_TRANSITION_POLL_INTERVAL: Duration = Duration::from_millis(10);
 /// no pending phase and settles nothing.
 #[tauri::command]
 #[specta::specta]
-pub async fn start_listen(
+pub async fn listen_start(
     app: AppHandle,
     loopback: State<'_, Arc<LoopbackManager>>,
     downloads: State<'_, Arc<DownloadManager>>,
@@ -135,7 +136,7 @@ async fn start_listen_runtime(
     set_main_window_listen_mode(app, true);
     SttEvents::recording_start(app);
     let _ = app.emit(
-        names::LOOPBACK_STARTED,
+        event_names::STT_LOOPBACK_STARTED,
         serde_json::json!({ "deviceName": device_name }),
     );
     Ok(())
@@ -143,7 +144,7 @@ async fn start_listen_runtime(
 
 /// Wait for an optimistic renderer selection to be persisted and for the
 /// settings command's old-mode cleanup to finish. This closes both orderings of
-/// the race: `start_listen` arriving just before the save, and arriving after the
+/// the race: `listen_start` arriving just before the save, and arriving after the
 /// new value is visible but while its runtime boundary is still in progress.
 async fn wait_for_listen_mode_boundary(app: &AppHandle) -> Result<(), String> {
     let started = Instant::now();
@@ -198,7 +199,7 @@ async fn ensure_cached_native_streaming_model(
     }
 
     let cache_by_model = probe_cache_states(downloads).await;
-    let state = super::catalog_data::models_with_state(
+    let state = crate::winstt::catalog_data::models_with_state(
         picker_accelerator(app),
         system_info_snapshot(),
         &cache_by_model,
@@ -218,7 +219,7 @@ async fn ensure_cached_native_streaming_model(
     Ok(canonical.to_string())
 }
 
-/// `stop_listen` — stop loopback capture. Emits
+/// `listen_stop` — stop loopback capture. Emits
 /// `stt:loopback-stopped` so the renderer clears the listen pill. Idempotent
 /// (mirrors the reference server, which only emits when capture was active — but
 /// the renderer's `setListening(false)` is itself idempotent, so an extra emit on
@@ -231,7 +232,7 @@ async fn ensure_cached_native_streaming_model(
 // "switching listen → ptt makes the main window unresponsive".
 #[tauri::command]
 #[specta::specta]
-pub async fn stop_listen(app: AppHandle) {
+pub async fn listen_stop(app: AppHandle) {
     let Some(loopback) = app
         .try_state::<Arc<LoopbackManager>>()
         .map(|state| state.inner().clone())
@@ -269,14 +270,14 @@ pub fn listen_session_snapshot(loopback: State<'_, Arc<LoopbackManager>>) -> Lis
     }
 }
 
-/// `finalize_listen_session` — cut the session-so-far into its own history
+/// `listen_finalize_session` — cut the session-so-far into its own history
 /// row WITHOUT stopping the session (no silence or mode switch needed); the
 /// running session continues accumulating from empty. Returns whether a row
 /// was saved (false when idle or nothing committed yet). The row lands via
 /// the standard history `Added` event, so every history surface refreshes.
 #[tauri::command]
 #[specta::specta]
-pub async fn finalize_listen_session(
+pub async fn listen_finalize_session(
     loopback: State<'_, Arc<LoopbackManager>>,
 ) -> Result<bool, String> {
     let loopback = loopback.inner().clone();
@@ -294,5 +295,5 @@ pub(crate) fn stop_listen_runtime(app: &AppHandle, loopback: &LoopbackManager) {
         SttEvents::vad_stop(app);
         SttEvents::recording_stop(app);
     }
-    let _ = app.emit(names::LOOPBACK_STOPPED, serde_json::Value::Null);
+    let _ = app.emit(event_names::STT_LOOPBACK_STOPPED, serde_json::Value::Null);
 }

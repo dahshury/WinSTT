@@ -157,7 +157,7 @@ function ttsCommitted(input: CommittedModelsInput): CommittedModel | null {
 
 /** The local cleanup LLM's footprint: installed GGUF size plus Ollama's
  * KV-cache/activation headroom (`ollamaRequiredRuntimeBytes` — the same
- * formula as the warning chip's `assessOllamaFit`). Ollama offloads to the
+ * formula as the warning chip's `ollamaAssessFit`). Ollama offloads to the
  * GPU whenever one exists, independent of our app's accelerator. */
 function llmCommitted(input: CommittedModelsInput): CommittedModel | null {
 	const { llmCleanup } = input;

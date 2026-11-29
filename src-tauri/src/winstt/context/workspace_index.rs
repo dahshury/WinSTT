@@ -48,7 +48,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use once_cell::sync::Lazy;
+use crate::winstt::sync_ext::MutexExt;
+use std::sync::LazyLock;
 
 // ───────────────────────────── caps / knobs ─────────────────────────────
 
@@ -636,8 +637,8 @@ struct CacheSlot {
 }
 
 /// Global per-root index cache keyed by canonical (lowercased) absolute root.
-static INDEX_CACHE: Lazy<Mutex<HashMap<String, CacheSlot>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
+static INDEX_CACHE: LazyLock<Mutex<HashMap<String, CacheSlot>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn cache_key(root: &Path) -> String {
     root.to_string_lossy().to_lowercase()
@@ -651,9 +652,7 @@ fn cache_key(root: &Path) -> String {
 pub fn index_for_root(root: &Path) -> std::sync::Arc<WorkspaceIndex> {
     let key = cache_key(root);
     {
-        let cache = INDEX_CACHE
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cache = INDEX_CACHE.lock_recover();
         if let Some(slot) = cache.get(&key)
             && slot.built_at.elapsed() < CACHE_TTL
         {
@@ -663,9 +662,7 @@ pub fn index_for_root(root: &Path) -> std::sync::Arc<WorkspaceIndex> {
     // Build OUTSIDE the lock (git enumeration ~0.4 s; the non-git walk up to
     // MAX_WALK) so a concurrent cached-root read never blocks on this build.
     let index = std::sync::Arc::new(build_index(root));
-    let mut cache = INDEX_CACHE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut cache = INDEX_CACHE.lock_recover();
     cache.insert(
         key.clone(),
         CacheSlot {

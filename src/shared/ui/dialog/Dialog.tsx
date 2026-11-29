@@ -12,6 +12,7 @@ import {
 	isValidElement,
 	type ReactElement,
 	type ReactNode,
+	type RefObject,
 	use,
 } from "react";
 import { cn } from "@/shared/lib/cn";
@@ -24,6 +25,7 @@ import {
 import { Button } from "@/shared/ui/button";
 import { ButtonGroup } from "@/shared/ui/button-group";
 import { dialogAnimation } from "@/shared/ui/dialog-animation";
+import { useTranslations } from "use-intl";
 
 /** Every popup sits on ONE fixed surface rung, regardless of what opened it.
  *  Dialogs used to step +4 off their substrate, which put them at surface-5..8
@@ -145,13 +147,14 @@ export function DialogClose({
  *  Reads the popup surface (set by DialogContent's provider) and lifts the
  *  hover one level above it, matching the app's surface-elevation convention. */
 function DialogCloseButton() {
+	const t = useTranslations("common");
 	const surface = useSurface();
 	const hover = Math.min(surface + 2, MAX_SURFACE);
 	return (
 		<DialogClose
 			render={
 				<Button
-					aria-label="Close"
+					aria-label={t("close")}
 					className={cn(
 						"absolute top-4 right-4 h-7 w-7 rounded-lg p-0 text-foreground-muted transition-colors duration-150 hover:text-foreground",
 						surfaceHoverBg(hover),
@@ -170,6 +173,9 @@ export interface DialogContentProps {
 	/** Content-driven width: drop every width / max-width constraint so the
 	 *  popup sizes to its children (the free-form modal case). */
 	fluid?: boolean;
+	/** Element to focus when the dialog opens (Base UI `initialFocus`). Defaults
+	 *  to the first tabbable element. */
+	initialFocus?: RefObject<HTMLElement | null>;
 	/** `p-6` + `flex flex-col gap-4` standard dialog padding/rhythm. Turn off for
 	 *  free-form content that owns its own layout. Default `true`. */
 	padded?: boolean;
@@ -191,6 +197,7 @@ export function DialogContent({
 	children,
 	className,
 	fluid = false,
+	initialFocus,
 	padded = true,
 	showClose = false,
 	size = "sm",
@@ -237,7 +244,11 @@ export function DialogContent({
 		return (
 			<AlertDialog.Portal>
 				<AlertDialog.Backdrop className={backdropClass} />
-				<AlertDialog.Popup className={popupClass} style={popupStyle}>
+				<AlertDialog.Popup
+					className={popupClass}
+					initialFocus={initialFocus}
+					style={popupStyle}
+				>
 					{inner}
 				</AlertDialog.Popup>
 			</AlertDialog.Portal>
@@ -246,7 +257,11 @@ export function DialogContent({
 	return (
 		<VanillaDialog.Portal>
 			<VanillaDialog.Backdrop className={backdropClass} />
-			<VanillaDialog.Popup className={popupClass} style={popupStyle}>
+			<VanillaDialog.Popup
+				className={popupClass}
+				initialFocus={initialFocus}
+				style={popupStyle}
+			>
 				{inner}
 			</VanillaDialog.Popup>
 		</VanillaDialog.Portal>
@@ -273,6 +288,7 @@ export function DialogFooter({
 	className,
 	leading,
 }: DialogFooterProps) {
+	const t = useTranslations("common");
 	const actions = flattenDialogActions(children);
 
 	return (
@@ -292,7 +308,7 @@ export function DialogFooter({
 			    wrong signal for Cancel-vs-Save. The toolbar role is kept so the
 			    action row is still one stop for assistive tech. */}
 			{actions.length >= 2 ? (
-				<ButtonGroup aria-label="Dialog actions" className="gap-2">
+				<ButtonGroup aria-label={t("dialogActions")} className="gap-2">
 					{actions}
 				</ButtonGroup>
 			) : (

@@ -3,31 +3,29 @@
 // handful of regex extractors (no scraper/cheerio dep). Cached in-process with a short TTL so
 // opening/closing the picker repeatedly doesn't hammer Ollama's CDN.
 //
-// Commands (registered in lib.rs collect_commands![]):
-//   - ollama_refresh_library → LLM_FETCH_OLLAMA_LIBRARY  (full catalog, ~230 models, 1h TTL)
-//   - ollama_refresh_tags    → LLM_FETCH_OLLAMA_TAGS     (per-model tags)
-//   - ollama_search_library  → LLM_SEARCH_OLLAMA_LIBRARY (paginated search — routed but unused by v1
-//                                                         renderer; provided for parity)
+// Commands (registered in commands_registry.rs collect_commands![]):
+//   - ollama_refresh_library  (full catalog, ~230 models, 1h TTL)
+//   - ollama_refresh_tags     (per-model tags)
 //
-// Payload shapes mirror `spec/openapi.yaml` (OllamaLibraryHit / *SearchResult / *CatalogResult /
+// Payload shapes mirror `spec/openapi.yaml` (OllamaLibraryHit / *CatalogResult /
 // *Tag / *TagsResult) exactly so the reused renderer's `OllamaLibraryStore` parses them unchanged.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
-use serde::{Deserialize, Serialize};
-use specta::Type;
+use std::sync::LazyLock;
 use tauri::State;
 
 use crate::helpers::regex::static_regex;
 use crate::winstt::managers::OllamaManager;
+use crate::winstt::managers::ollama_manager::{
+    OllamaLibraryCatalogResult, OllamaLibraryHit, OllamaLibraryTag, OllamaLibraryTagsResult,
+};
 
 const OLLAMA_BASE: &str = "https://ollama.com";
 const USER_AGENT: &str = "WinSTT/1.0 (+https://github.com/dahshury/WinSTT)";
-const PAGE_SIZE: usize = 20;
 
 // ── Burst control ────────────────────────────────────────────────────────────────
 // ollama.com sits behind Cloudflare, which resets excess concurrent connections
@@ -37,68 +35,6 @@ const PAGE_SIZE: usize = 20;
 // caps concurrency; here we retry the transient drops with backoff.
 const MAX_FETCH_RETRIES: u32 = 2;
 const RETRY_BACKOFF_MS: u64 = 400;
-
-// ── Payload types (mirror spec/openapi.yaml) ────────────────────────────────────
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct OllamaLibraryHit {
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pulls: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub updated: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub capabilities: Option<Vec<String>>,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct OllamaLibrarySearchResult {
-    pub hits: Vec<OllamaLibraryHit>,
-    pub has_more: bool,
-    pub page: i32,
-    pub query: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct OllamaLibraryCatalogResult {
-    pub hits: Vec<OllamaLibraryHit>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct OllamaLibraryTag {
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub size_bytes: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub size_label: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub context_window: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub quantization: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub parameter_size: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub is_latest: Option<bool>,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct OllamaLibraryTagsResult {
-    pub model: String,
-    pub tags: Vec<OllamaLibraryTag>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
 
 // ── In-process caches (short-TTL like the reference handler) ─────────────────────
 //
@@ -174,7 +110,7 @@ fn decode_entities(s: &str) -> String {
         .replace("&nbsp;", " ")
 }
 
-static TAG_STRIP_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"<[^>]+>"));
+static TAG_STRIP_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"<[^>]+>"));
 
 fn strip_tags(s: &str) -> String {
     decode_entities(&TAG_STRIP_RE.replace_all(s, ""))
@@ -187,17 +123,17 @@ fn strip_tags(s: &str) -> String {
 // ollama.com appends utility classes after `group w-full` (e.g. `space-y-5`), so
 // match the class prefix tolerantly — the strict `group w-full">` form silently
 // matched zero models after a site markup change, emptying the library browse.
-static SEARCH_HIT_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r#"<a\s+href="/library/([^"]+)"\s+class="group w-full[^"]*">"#));
-static TITLE_ATTR_RE: Lazy<Regex> = Lazy::new(|| static_regex(r#"title="([^"]+)""#));
-static DESCRIPTION_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r#"(?s)<p[^>]*class="[^"]*max-w-lg[^"]*"[^>]*>(.*?)</p>"#));
-static PULLS_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r#"(?i)<span[^>]*>([\d.,]+[KMB]?)\s*Pulls?</span>"#));
-static UPDATED_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r#"(?i)<span[^>]*>Updated\s+([^<]+)</span>"#));
-static CAPABILITY_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r#"<span[^>]*class="[^"]*capability[^"]*"[^>]*>([^<]+)</span>"#));
+static SEARCH_HIT_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"<a\s+href="/library/([^"]+)"\s+class="group w-full[^"]*">"#));
+static TITLE_ATTR_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r#"title="([^"]+)""#));
+static DESCRIPTION_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"(?s)<p[^>]*class="[^"]*max-w-lg[^"]*"[^>]*>(.*?)</p>"#));
+static PULLS_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"(?i)<span[^>]*>([\d.,]+[KMB]?)\s*Pulls?</span>"#));
+static UPDATED_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"(?i)<span[^>]*>Updated\s+([^<]+)</span>"#));
+static CAPABILITY_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"<span[^>]*class="[^"]*capability[^"]*"[^>]*>([^<]+)</span>"#));
 
 fn parse_capabilities(block: &str) -> Option<Vec<String>> {
     let caps: Vec<String> = CAPABILITY_RE
@@ -257,18 +193,19 @@ fn parse_search_page(html: &str) -> Vec<OllamaLibraryHit> {
 
 // ── Tag-page parser ─────────────────────────────────────────────────────────────
 
-static TAG_ANCHOR_RE: Lazy<Regex> = Lazy::new(|| {
+static TAG_ANCHOR_RE: LazyLock<Regex> = LazyLock::new(|| {
     static_regex(r#"<a\s+href="/library/([^"]+:[^"]+)"\s+class="md:hidden[^"]*"[^>]*>"#)
 });
-static SIZE_RE: Lazy<Regex> = Lazy::new(|| static_regex(r#"(?i)([\d.]+)\s*(KB|MB|GB|TB)"#));
-static CONTEXT_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r#"(?i)([\d.]+[KMB])\s*context\s*window"#));
-static QUANT_TOKEN_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r#"(?i)(?:^|[-:_])(q\d[a-z0-9_]*|fp\d+|int\d+|bf\d+)($|[-:_])"#));
+static SIZE_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r#"(?i)([\d.]+)\s*(KB|MB|GB|TB)"#));
+static CONTEXT_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"(?i)([\d.]+[KMB])\s*context\s*window"#));
+static QUANT_TOKEN_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"(?i)(?:^|[-:_])(q\d[a-z0-9_]*|fp\d+|int\d+|bf\d+)($|[-:_])"#));
 // Optional `e` prefix captures Gemma 3n/4 MatFormer "effective" sizes (`e2b`).
-static PARAM_TOKEN_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r#"(?:^|[-:_])(e?\d+(?:\.\d+)?[mMbB])($|[-:_])"#));
-static LATEST_TAG_RE: Lazy<Regex> = Lazy::new(|| static_regex(r#"(?i)text-blue-600[^>]*>latest<"#));
+static PARAM_TOKEN_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"(?:^|[-:_])(e?\d+(?:\.\d+)?[mMbB])($|[-:_])"#));
+static LATEST_TAG_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"(?i)text-blue-600[^>]*>latest<"#));
 
 fn size_multiplier(unit: &str) -> u64 {
     match unit.to_uppercase().as_str() {
@@ -368,16 +305,16 @@ fn parse_tags_page(html: &str) -> Vec<OllamaLibraryTag> {
 // This lets a typed tag that isn't in the recommended catalog (e.g. `gpt-oss:20b`)
 // fill the same card fields the catalog cards show.
 
-static META_DESC_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r#"(?is)<meta\s+name="description"\s+content="([^"]*)""#));
+static META_DESC_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"(?is)<meta\s+name="description"\s+content="([^"]*)""#));
 // Capability pills render with the `bg-indigo-50` accent (size pills use blue
 // `bg-[#ddf4ff]`), so the accent class disambiguates them from other badges.
-static INDIGO_CAP_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r#"(?i)<span[^>]*bg-indigo-50[^>]*>([a-z][a-z0-9 +-]*)</span>"#));
-static PULL_COUNT_ATTR_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r#"(?i)x-test-pull-count[^>]*>\s*([\d.,]+\s*[KMB]?)"#));
-static UPDATED_ATTR_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r#"(?i)x-test-updated[^>]*>\s*([^<]+)"#));
+static INDIGO_CAP_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"(?i)<span[^>]*bg-indigo-50[^>]*>([a-z][a-z0-9 +-]*)</span>"#));
+static PULL_COUNT_ATTR_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"(?i)x-test-pull-count[^>]*>\s*([\d.,]+\s*[KMB]?)"#));
+static UPDATED_ATTR_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"(?i)x-test-updated[^>]*>\s*([^<]+)"#));
 
 // Ollama's capability vocabulary is small and stable; whitelist it so a stray
 // indigo-styled span can never masquerade as a capability.
@@ -432,77 +369,6 @@ fn describe_error(err: String) -> String {
     } else {
         err
     }
-}
-
-fn search_url(query: &str, page: i32) -> String {
-    let page_suffix = if page > 0 {
-        format!("&p={page}")
-    } else {
-        String::new()
-    };
-    format!(
-        "{OLLAMA_BASE}/search?q={}{page_suffix}",
-        encode_component(query)
-    )
-}
-
-async fn scrape_search(
-    mgr: &OllamaManager,
-    query: &str,
-    page: i32,
-    cache_key: &str,
-) -> OllamaLibrarySearchResult {
-    match fetch_html(mgr, &search_url(query, page)).await {
-        Ok(html) => {
-            let all_hits = parse_search_page(&html);
-            let start = (page.max(0) as usize) * PAGE_SIZE;
-            let hits: Vec<OllamaLibraryHit> = all_hits
-                .iter()
-                .skip(start)
-                .take(PAGE_SIZE)
-                .cloned()
-                .collect();
-            let has_more = (start + PAGE_SIZE) < all_hits.len();
-            let result = OllamaLibrarySearchResult {
-                hits,
-                has_more,
-                page,
-                query: query.to_string(),
-                error: None,
-            };
-            mgr.cache_set_search(cache_key.to_string(), result.clone());
-            result
-        }
-        Err(err) => OllamaLibrarySearchResult {
-            hits: Vec::new(),
-            has_more: false,
-            page,
-            query: query.to_string(),
-            error: Some(describe_error(err)),
-        },
-    }
-}
-
-async fn search_ollama_library(
-    mgr: &OllamaManager,
-    query: &str,
-    page: i32,
-) -> OllamaLibrarySearchResult {
-    let trimmed = query.trim();
-    if trimmed.is_empty() {
-        return OllamaLibrarySearchResult {
-            hits: Vec::new(),
-            has_more: false,
-            page,
-            query: trimmed.to_string(),
-            error: None,
-        };
-    }
-    let cache_key = format!("{}::{page}", trimmed.to_lowercase());
-    if let Some(cached) = mgr.cache_get_search(&cache_key) {
-        return cached;
-    }
-    scrape_search(mgr, trimmed, page, &cache_key).await
 }
 
 async fn fetch_ollama_library_catalog(mgr: &OllamaManager) -> OllamaLibraryCatalogResult {
@@ -621,18 +487,6 @@ pub async fn ollama_refresh_model_hit(
     model: String,
 ) -> Result<OllamaLibraryHit, String> {
     Ok(fetch_ollama_model_hit(&ollama_manager, &model).await)
-}
-
-/// `ollama_search_library` → `LLM_SEARCH_OLLAMA_LIBRARY`. Paginated search (parity; v1 renderer
-/// filters the full catalog client-side instead).
-#[tauri::command]
-#[specta::specta]
-pub async fn ollama_search_library(
-    ollama_manager: State<'_, Arc<OllamaManager>>,
-    query: String,
-    page: Option<i32>,
-) -> Result<OllamaLibrarySearchResult, String> {
-    Ok(search_ollama_library(&ollama_manager, &query, page.unwrap_or(0)).await)
 }
 
 #[cfg(test)]

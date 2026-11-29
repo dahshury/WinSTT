@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, render } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { useTtsPlaybackStore } from "../model/tts-playback-store";
 import { useTtsScriptStore } from "../model/tts-script-store";
 import { TtsIslandLayer } from "./TtsIsland";

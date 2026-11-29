@@ -86,12 +86,12 @@ export function usePushToTalk(): void {
 	// store seeds `accelerator` to the DEFAULT combo, and the previous "sync only on CHANGE"
 	// mirror left it stuck at the default whenever the persisted key was ALREADY non-default
 	// at mount (no change event fired to trigger the sync). The backend then got
-	// `change_binding(default)` and the user's custom hotkey was never registered — the
+	// `hotkey_change_binding(default)` and the user's custom hotkey was never registered — the
 	// "I set Win+Ctrl in settings but it stays Ctrl+Space (after a restart)" bug. The change
 	// took effect live (a real change DID fire) but reverted on the next launch.
 	// See memory/project_ptt_accelerator_default_divergence.md.
 	// NOTE: no cleanup `hotkeyUnregister` here ON PURPOSE. `hotkeyRegister` routes through the
-	// backend `change_binding`, which ATOMICALLY rebinds the single "transcribe" slot (unregister
+	// backend `hotkey_change_binding`, which ATOMICALLY rebinds the single "transcribe" slot (unregister
 	// the old accelerator + register the new one on the hotkey manager thread). A separate
 	// cleanup unregister was both redundant AND racy: it goes out as a fire-and-forget `send`
 	// while the re-register is an awaited `invoke`, so under React StrictMode's mount→cleanup→
@@ -140,7 +140,7 @@ export function usePushToTalk(): void {
 				// recording. That guarantee comes from the explicit-stop architecture —
 				// release stops the recorder directly, so the VAD silence endpoint never
 				// gets a chance to end a hold early. These two pushes are a structural
-				// ack of the invariant, NOT its mechanism: `winstt_set_parameter` accepts
+				// ack of the invariant, NOT its mechanism: `stt_set_parameter` accepts
 				// both keys as documented no-ops (see `apply_endpoint_flag` in
 				// src-tauri/src/winstt/commands/dictation.rs). They date from the
 				// out-of-process server port, where the flag really did gate auto-stop and

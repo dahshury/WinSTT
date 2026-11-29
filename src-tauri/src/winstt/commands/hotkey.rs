@@ -2,7 +2,8 @@
 // only registers global shortcuts and emits press/release events for the selected
 // PTT/toggle accelerator.
 
-use tauri::{AppHandle, Emitter, Manager};
+use crate::winstt::event_names;
+use tauri::{AppHandle, Emitter};
 
 /// The transcribe binding the PTT/toggle hotkey drives. The renderer registers an
 /// accelerator string against this binding so press/release fires
@@ -10,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager};
 const PTT_BINDING: &str = "transcribe";
 
 /// Register the PTT/toggle accelerator. The renderer sends WinSTT key names
-/// (`LCtrl+LMeta`, `LCtrl+Space`, etc.); `shortcut::change_binding` translates
+/// (`LCtrl+LMeta`, `LCtrl+Space`, etc.); `shortcut::hotkey_change_binding` translates
 /// normal shortcuts to Tauri's vocabulary and routes modifier-only PTT combos to
 /// the WinSTT-owned Windows modifier listener.
 #[tauri::command]
@@ -25,7 +26,7 @@ pub fn hotkey_register(app: AppHandle, accelerator: String) -> bool {
     if accel.is_empty() {
         return false;
     }
-    match crate::shortcut::change_binding(app, PTT_BINDING.to_string(), accel.to_string()) {
+    match crate::shortcut::hotkey_change_binding(app, PTT_BINDING.to_string(), accel.to_string()) {
         Ok(resp) => serde_json::to_value(&resp)
             .ok()
             .and_then(|v| v.get("success").and_then(|s| s.as_bool()))
@@ -42,16 +43,6 @@ pub fn hotkey_unregister(app: AppHandle, accelerator: String) {
     let _ = accelerator;
     let binding = crate::settings::get_stored_binding(&app, PTT_BINDING);
     let _ = crate::shortcut::unregister_shortcut(&app, binding);
-}
-
-/// Dispatch a transcribe-binding press/release as the WinSTT hotkey events the
-/// renderer's `usePushToTalk` listens for.
-pub fn dispatch_transcribe_hotkey(app: &AppHandle, is_pressed: bool) {
-    if is_pressed {
-        HotkeyEvents::pressed(app);
-    } else {
-        HotkeyEvents::released(app);
-    }
 }
 
 /// Translate WinSTT/reference accelerator names into `global-hotkey` / Tauri's
@@ -167,29 +158,11 @@ pub struct HotkeyEvents;
 
 impl HotkeyEvents {
     pub fn pressed(app: &AppHandle) {
-        let _ = app.emit("hotkey:pressed", ());
+        let _ = app.emit(event_names::HOTKEY_PRESSED, ());
     }
 
     pub fn released(app: &AppHandle) {
-        let _ = app.emit("hotkey:released", ());
-    }
-
-    pub fn recording_update(app: &AppHandle, keys: &[String]) {
-        if let Some(settings) = app.get_webview_window("settings") {
-            let _ = settings.emit(
-                "hotkey:recording-update",
-                serde_json::json!({ "keys": keys }),
-            );
-        }
-    }
-
-    pub fn recording_done(app: &AppHandle, combo: Option<&str>) {
-        if let Some(settings) = app.get_webview_window("settings") {
-            let _ = settings.emit(
-                "hotkey:recording-done",
-                serde_json::json!({ "combo": combo }),
-            );
-        }
+        let _ = app.emit(event_names::HOTKEY_RELEASED, ());
     }
 }
 

@@ -6,6 +6,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import type { ReactNode, RefObject } from "react";
 import { cn } from "@/shared/lib/cn";
 import { PulseDot } from "@/shared/ui/pulse-dot";
+import { useTranslations } from "use-intl";
 
 const SEARCH_INPUT_CLASSES = cn(
 	"h-11 flex-1 bg-transparent px-3",
@@ -82,6 +83,7 @@ export function ModelPickerPanelBody({
 	sidebarSlot,
 	compact = false,
 }: ModelPickerPanelBodyProps) {
+	const tSettings = useTranslations("settings");
 	const shellClasses = compact
 		? SEARCH_SHELL_CLASSES_COMPACT
 		: SEARCH_SHELL_CLASSES;
@@ -134,7 +136,7 @@ export function ModelPickerPanelBody({
 								<div className={iconButtonClasses}>{filtersMenuSlot}</div>
 							) : renderPanelControls && effectiveSearch.trim() !== "" ? (
 								<button
-									aria-label="Clear search"
+									aria-label={tSettings("searchClear")}
 									className={iconButtonClasses}
 									onClick={onClearSearch}
 									type="button"

@@ -1201,6 +1201,45 @@
 	}
 }
 
+/* Shortcut reveal — a settings hint's gear jumped to this recorder row. An
+   accent ring + tint that pulses twice and fades, so the eye lands on the
+   control to rebind without it staying loud. */
+.shortcut-reveal-flash {
+	/* Local layer under the row content; the anchor wrapper is `isolate`, so
+	   this never escapes into the global z-index scale. */
+	z-index: -1;
+	animation: shortcut-reveal-flash 2.2s ease-out forwards;
+}
+
+@keyframes shortcut-reveal-flash {
+	0%,
+	36%,
+	72% {
+		background-color: color-mix(in oklab, var(--color-accent) 12%, transparent);
+		box-shadow: 0 0 0 1.5px
+			color-mix(in oklab, var(--color-accent) 70%, transparent);
+	}
+	18%,
+	54% {
+		background-color: color-mix(in oklab, var(--color-accent) 5%, transparent);
+		box-shadow: 0 0 0 1.5px
+			color-mix(in oklab, var(--color-accent) 30%, transparent);
+	}
+	100% {
+		background-color: transparent;
+		box-shadow: 0 0 0 1.5px transparent;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.shortcut-reveal-flash {
+		animation: none;
+		background-color: color-mix(in oklab, var(--color-accent) 10%, transparent);
+		box-shadow: 0 0 0 1.5px
+			color-mix(in oklab, var(--color-accent) 60%, transparent);
+	}
+}
+
 /* Paused-row hairline — calm opacity breathe so a frozen progress fill never
    reads as idle. */
 @keyframes hairline-pulse {
@@ -1229,6 +1268,80 @@
 	background-clip: text;
 	background-size: 300% 100%;
 	animation: shimmer 1.5s ease-in-out infinite;
+}
+
+/* Loading placeholders (shared/ui/skeleton). A translucent foreground wash so
+   the bar reads one notch above whatever surface it sits on (tile, card,
+   shelf) without per-level tokens. The highlight band is attached to the
+   VIEWPORT, so every skeleton on screen is lit by one sweep travelling across
+   the window instead of each bar pulsing on its own clock. */
+.skeleton {
+	--skeleton-base: color-mix(in oklch, var(--color-foreground) 7%, transparent);
+	--skeleton-glint: color-mix(
+		in oklch,
+		var(--color-foreground) 13%,
+		transparent
+	);
+	background-color: var(--skeleton-base);
+	background-image: linear-gradient(
+		100deg,
+		transparent 0%,
+		transparent 40%,
+		var(--skeleton-glint) 50%,
+		transparent 60%,
+		transparent 100%
+	);
+	background-attachment: fixed;
+	background-repeat: no-repeat;
+	background-size: 300vw 100%;
+	animation: skeleton-sweep 1.8s ease-in-out infinite;
+}
+
+@keyframes skeleton-sweep {
+	from {
+		background-position: 100% 0;
+	}
+	to {
+		background-position: 0% 0;
+	}
+}
+
+/* Text-shaped placeholder: an inline-block holding a no-break space keeps the
+   exact line box (font size + line height) of the text it stands in for, and
+   the inner `.skeleton` bar is inset to roughly cap height — so swapping the
+   bar for the real value never moves a pixel. */
+.skeleton-text {
+	position: relative;
+	display: inline-block;
+	max-width: 100%;
+}
+
+.skeleton-text > .skeleton {
+	position: absolute;
+	inset: 0.2em 0;
+	border-radius: 0.25em;
+}
+
+/* Content that replaced a skeleton settles in with a short opacity fade (no
+   translate — the layout is already final). Never applied on warm renders. */
+.skeleton-reveal {
+	animation: skeleton-reveal 180ms ease-out both;
+}
+
+@keyframes skeleton-reveal {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.skeleton,
+	.skeleton-reveal {
+		animation: none;
+	}
 }
 
 /* ── Base layer: resets, global styles, drag regions ── */

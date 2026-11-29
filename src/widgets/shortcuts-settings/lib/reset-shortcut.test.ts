@@ -1,55 +1,42 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import { invocationLog, mockCommand, mockCommandError } from "@test/native";
 import { claimDefaultShortcutBinding } from "./reset-shortcut";
-
-type TauriInternals = {
-	invoke: (cmd: string, args?: unknown, options?: unknown) => Promise<unknown>;
-};
-
-const internals = () =>
-	(window as unknown as { __TAURI_INTERNALS__: TauriInternals })
-		.__TAURI_INTERNALS__;
-
-let savedInvoke: TauriInternals["invoke"];
-
-beforeEach(() => {
-	savedInvoke = internals().invoke;
-});
-
-afterEach(() => {
-	internals().invoke = savedInvoke;
-});
 
 describe("claimDefaultShortcutBinding", () => {
 	test("claims the default through the native reset command", async () => {
-		const calls: Array<{ args?: unknown; cmd: string }> = [];
-		internals().invoke = (cmd, args) => {
-			calls.push({ cmd, args });
-			return Promise.resolve({ success: true, binding: null, error: null });
-		};
+		mockCommand(
+			"hotkey_reset_binding",
+			() => ({ success: true, binding: null, error: null }) as never,
+		);
 
-		await claimDefaultShortcutBinding("repaste");
+		await claimDefaultShortcutBinding("repaste", "reset failed");
 
-		expect(calls).toEqual([{ cmd: "reset_binding", args: { id: "repaste" } }]);
+		expect(invocationLog()).toEqual([
+			{ cmd: "hotkey_reset_binding", args: { id: "repaste" } },
+		]);
 	});
 
 	test("rejects when the native registry cannot claim the default", async () => {
-		internals().invoke = () =>
-			Promise.resolve({
-				success: false,
-				binding: null,
-				error: "Default shortcut is already registered",
-			});
-
-		await expect(claimDefaultShortcutBinding("transcribe")).rejects.toThrow(
-			"Default shortcut is already registered",
+		mockCommand(
+			"hotkey_reset_binding",
+			() =>
+				({
+					success: false,
+					binding: null,
+					error: "Default shortcut is already registered",
+				}) as never,
 		);
+
+		await expect(
+			claimDefaultShortcutBinding("transcribe", "reset failed"),
+		).rejects.toThrow("Default shortcut is already registered");
 	});
 
 	test("rejects command-level failures", async () => {
-		internals().invoke = () => Promise.reject("shortcut service unavailable");
+		mockCommandError("hotkey_reset_binding", "shortcut service unavailable");
 
-		await expect(claimDefaultShortcutBinding("transforms")).rejects.toThrow(
-			"shortcut service unavailable",
-		);
+		await expect(
+			claimDefaultShortcutBinding("transforms", "reset failed"),
+		).rejects.toThrow("shortcut service unavailable");
 	});
 });

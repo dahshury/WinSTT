@@ -1,34 +1,10 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import { afterEach, describe, expect, test } from "bun:test";
+import { emitNativeEvent } from "@test/native";
 import type { TtsInstallStatusPayload } from "@/shared/api/ipc-client";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
 
-// Per-test capture of the install-lifecycle callbacks `initTtsSwapStore` wires
-// up. Bun's `mock.module` cache is process-global, so we route through the real
-// ipc-client fake plus the two overrides this suite drives.
-const ipcOverrides: {
-	statusCb: ((p: TtsInstallStatusPayload) => void) | null;
-	failedCb: (() => void) | null;
-} = {
-	statusCb: null,
-	failedCb: null,
-};
-
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	onTtsInstallStatus: (cb: (p: TtsInstallStatusPayload) => void) => {
-		ipcOverrides.statusCb = cb;
-		return () => {
-			ipcOverrides.statusCb = null;
-		};
-	},
-	onTtsInstallFailed: (cb: () => void) => {
-		ipcOverrides.failedCb = cb;
-		return () => {
-			ipcOverrides.failedCb = null;
-		};
-	},
-}));
-
+// `initTtsSwapStore` subscribes through the real ipc-client wrappers; this
+// suite drives them with the real `tts:install-*` events.
 const {
 	useTtsSwapStore,
 	initTtsSwapStore,
@@ -37,7 +13,11 @@ const {
 } = await import("./tts-swap-store");
 
 function emitStatus(phase: TtsInstallStatusPayload["phase"]): void {
-	ipcOverrides.statusCb?.({ phase });
+	emitNativeEvent(NATIVE_EVENTS.TTS_INSTALL_STATUS, { phase });
+}
+
+function emitFailed(): void {
+	emitNativeEvent(NATIVE_EVENTS.TTS_INSTALL_FAILED, {});
 }
 
 const SWAP = {
@@ -50,8 +30,6 @@ const SWAP = {
 afterEach(() => {
 	useTtsSwapStore.getState().clear();
 	_resetTtsSwapForTests();
-	ipcOverrides.statusCb = null;
-	ipcOverrides.failedCb = null;
 });
 
 describe("useTtsSwapStore", () => {
@@ -93,7 +71,7 @@ describe("useTtsSwapStore", () => {
 	test("install-failed clears an open swap", () => {
 		const dispose = initTtsSwapStore();
 		useTtsSwapStore.getState().begin({ ...SWAP });
-		ipcOverrides.failedCb?.();
+		emitFailed();
 		expect(useTtsSwapStore.getState().active).toBeNull();
 		dispose();
 	});
@@ -101,7 +79,7 @@ describe("useTtsSwapStore", () => {
 	test("lifecycle pushes are ignored when no swap is open", () => {
 		const dispose = initTtsSwapStore();
 		emitStatus("ready");
-		ipcOverrides.failedCb?.();
+		emitFailed();
 		expect(useTtsSwapStore.getState().active).toBeNull();
 		dispose();
 	});

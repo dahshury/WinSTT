@@ -18,7 +18,7 @@ export async function checkAndDownloadUpdate(
 	}
 
 	updaterCheckPromise = (async () => {
-		const res = await commands.winsttUpdaterCheckAndDownload(
+		const res = await commands.updaterCheckAndDownload(
 			includePrereleaseUpdates ?? null,
 		);
 		if (res.status === "error") {
@@ -35,7 +35,7 @@ export async function checkAndDownloadUpdate(
 }
 
 export async function installPendingUpdateAndRelaunch(): Promise<UpdaterCommandResult> {
-	const res = await commands.winsttUpdaterInstall();
+	const res = await commands.updaterInstall();
 	if (res.status === "error") {
 		throw new Error(res.error);
 	}

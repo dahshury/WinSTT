@@ -1,6 +1,6 @@
 import type { ModelInfo } from "@/entities/model-catalog";
 import { DEFAULT_SETTINGS } from "@/entities/setting";
-import { LANGUAGES } from "@/shared/config/defaults";
+import { STT_LANGUAGES } from "@/shared/config/defaults";
 import type { SelectOption } from "@/shared/ui/select";
 import type { LanguageControlMode, ModelSettings } from "./types";
 
@@ -11,7 +11,7 @@ export type { LanguageControlMode };
 function languageBadge(code: string): string {
 	return code.toUpperCase();
 }
-const ALL_LANG_OPTS: SelectOption[] = LANGUAGES.flatMap((l) =>
+const ALL_LANG_OPTS: SelectOption[] = STT_LANGUAGES.flatMap((l) =>
 	l.code === ""
 		? []
 		: [

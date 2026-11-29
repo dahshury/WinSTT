@@ -35,6 +35,7 @@ mod nemotron;
 // (src-tauri/examples/diarize_e2e.rs); in-app consumers go through the manager.
 pub use nemotron::{MAX_SPEAKERS, NemotronDiarizer, SpeakerSegment, StreamingProfile};
 
+use crate::winstt::event_names;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError};
@@ -393,7 +394,7 @@ fn download_models() -> Result<(PathBuf, PathBuf), String> {
 
 fn emit_started(app: &AppHandle, enabled: bool) {
     let _ = app.emit(
-        "stt:diarization-toggle-started",
+        event_names::STT_DIARIZATION_TOGGLE_STARTED,
         serde_json::json!({ "enabled": enabled }),
     );
 }
@@ -405,7 +406,7 @@ fn emit_completed(app: &AppHandle, enabled: bool) {
         "Diarization disabled"
     };
     let _ = app.emit(
-        "stt:diarization-toggle-completed",
+        event_names::STT_DIARIZATION_TOGGLE_COMPLETED,
         serde_json::json!({ "enabled": enabled, "message": message }),
     );
 }
@@ -421,7 +422,7 @@ fn emit_failed(app: &AppHandle, enabled: bool, err: &str) {
         _ => ("network", err.to_string()),
     };
     let _ = app.emit(
-        "stt:diarization-toggle-failed",
+        event_names::STT_DIARIZATION_TOGGLE_FAILED,
         serde_json::json!({
             "enabled": enabled,
             "category": category,

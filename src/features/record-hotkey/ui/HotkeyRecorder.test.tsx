@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 import {
 	act,
 	fireEvent,
@@ -6,9 +6,8 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { commands } from "@/bindings";
-import { IntlProvider } from "@/app/providers/IntlProvider";
-import { IPC } from "@test/mocks/legacy-ipc";
+import { IntlProvider } from "@test/render";
+import { commandCalls, mockCommand } from "@test/native";
 import {
 	type ForbiddenCombo,
 	findConflict,
@@ -17,116 +16,28 @@ import {
 } from "../lib/hotkey-recorder-helpers";
 import { HotkeyRecorder } from "./HotkeyRecorder";
 
-const startCalls: number[] = [];
-const stopCalls: number[] = [];
-const changeBindingCalls: Array<{ id: string; binding: string }> = [];
-const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
-let savedApi: typeof window.nativeBridge;
 let changeBindingResult: {
 	success: boolean;
 	binding: null;
 	error: string | null;
 };
 
-type TauriInternals = {
-	invoke: (cmd: string, args?: unknown, options?: unknown) => Promise<unknown>;
-	transformCallback: (
-		cb?: (payload: unknown) => void,
-		once?: boolean,
-	) => number;
-};
-function tauriInternals(): TauriInternals {
-	return (window as unknown as { __TAURI_INTERNALS__: TauriInternals })
-		.__TAURI_INTERNALS__;
-}
-let savedTauriInvoke: TauriInternals["invoke"];
-let savedChangeBinding: typeof commands.changeBinding;
-let savedStartRecording: typeof commands.hotkeyStartRecording;
-
-function fireListener(channel: string, ...args: unknown[]): void {
-	for (const cb of listeners.get(channel) ?? []) {
-		cb(...args);
-	}
-}
-
 beforeEach(() => {
-	savedApi = window.nativeBridge;
-	savedTauriInvoke = tauriInternals().invoke;
-	savedChangeBinding = commands.changeBinding;
-	savedStartRecording = commands.hotkeyStartRecording;
-	// A process-global core mock can bypass __TAURI_INTERNALS__ entirely.
-	// Observe the generated command directly, like changeBinding below.
-	commands.hotkeyStartRecording = async () => {
-		startCalls.push(1);
-		return false;
-	};
-	startCalls.length = 0;
-	stopCalls.length = 0;
-	changeBindingCalls.length = 0;
 	changeBindingResult = { success: true, binding: null, error: null };
-	// Bun's module mocks are process-global, so another feature test that
-	// partially mocks `@/bindings` can otherwise replace this generated command
-	// when the whole feature suite runs. Stub only the command under test here;
-	// this keeps the recorder test order-independent while preserving the exact
-	// tauri-specta Result contract consumed by HotkeyRecorder.
-	commands.changeBinding = async (id: string, binding: string) => {
-		changeBindingCalls.push({ id, binding });
-		return { status: "ok", data: changeBindingResult };
-	};
-	listeners.clear();
-	window.nativeBridge = {
-		getPathForFile: () => "",
-		secureInvoke: () => Promise.resolve(undefined),
-		on: (channel: string, cb: (...args: unknown[]) => void) => {
-			const list = listeners.get(channel) ?? [];
-			list.push(cb);
-			listeners.set(channel, list);
-			return () => {
-				listeners.set(
-					channel,
-					(listeners.get(channel) ?? []).filter((x) => x !== cb),
-				);
-			};
-		},
-		// Record the LEAKED-fake seam too. When `mock.module("@/shared/api/ipc-client")`
-		// from another file leaks its behaviour-faithful fake into this one,
-		// `hotkeyStartRecording` routes through `nativeBridge.invoke` on the
-		// `hotkey:start-recording` channel (IPC.HOTKEY_START_RECORDING) instead of
-		// the typed `__TAURI_INTERNALS__` seam below — so observe BOTH with the same
-		// `startCalls` recorder to stay order-independent.
-		invoke: (channel: string) => {
-			if (channel === IPC.HOTKEY_START_RECORDING) {
-				startCalls.push(1);
-				return Promise.resolve(false);
-			}
-			return Promise.resolve(undefined);
-		},
-		send: (channel: string) => {
-			if (channel === "hotkey:stop-recording") {
-				stopCalls.push(1);
-			}
-		},
-	};
-	// `hotkeyStartRecording` calls the typed `commands.hotkeyStartRecording()` directly,
-	// which calls
-	// `@tauri-apps/api/core` invoke → `window.__TAURI_INTERNALS__.invoke("hotkey_start_recording")`.
-	// With the REAL module this is the seam that fires (the leaked-fake seam is
-	// the nativeBridge.invoke above) — instrument both so either routing counts.
-	tauriInternals().invoke = (cmd: string) => {
-		if (cmd === "hotkey_start_recording") {
-			startCalls.push(1);
-			return Promise.resolve(false);
-		}
-		return Promise.resolve(undefined);
-	};
+	mockCommand("hotkey_start_recording", () => false);
+	mockCommand("hotkey_change_binding", () => changeBindingResult as never);
 });
 
-afterEach(() => {
-	window.nativeBridge = savedApi;
-	tauriInternals().invoke = savedTauriInvoke;
-	commands.changeBinding = savedChangeBinding;
-	commands.hotkeyStartRecording = savedStartRecording;
-});
+function startCallCount(): number {
+	return commandCalls("hotkey_start_recording").length;
+}
+
+function changeBindingCalls(): Array<{ id: string; binding: string }> {
+	return commandCalls("hotkey_change_binding").map(([id, binding]) => ({
+		id,
+		binding,
+	}));
+}
 
 function renderIt(
 	currentKey = "LCtrl+LMeta",
@@ -210,7 +121,7 @@ describe("HotkeyRecorder", () => {
 		renderIt();
 		const recBtn = screen.getByRole("button", { name: /record/i });
 		fireEvent.click(recBtn);
-		expect(startCalls.length).toBe(1);
+		expect(startCallCount()).toBe(1);
 	});
 });
 
@@ -252,15 +163,45 @@ describe("HotkeyRecorder conflict gating", () => {
 	};
 	const tts: ForbiddenCombo = { combo: "LCtrl+Space", label: "Text-to-speech" };
 
-	function startThenRecord(combo: string | null): void {
-		// Mirror what the real flow does: user clicks Record, the recorder hook
-		// flips into recording mode, then the main-process emits recording-done.
+	const MODIFIER_CODES: Record<string, string> = {
+		LCtrl: "ControlLeft",
+		LAlt: "AltLeft",
+		LShift: "ShiftLeft",
+		LMeta: "MetaLeft",
+	};
+
+	function startThenRecord(combo: string): void {
+		// Mirror the real flow: the user clicks Record, holds the combo (the
+		// recorder captures DOM keydowns in the settings window), then clicks Stop.
 		const recBtn = screen.getByRole("button", { name: /record/i });
 		act(() => {
 			fireEvent.click(recBtn);
 		});
+		const modifiers = { ctrlKey: false, altKey: false, shiftKey: false };
+		for (const token of combo.split("+")) {
+			if (token === "LCtrl") {
+				modifiers.ctrlKey = true;
+			}
+			if (token === "LAlt") {
+				modifiers.altKey = true;
+			}
+			if (token === "LShift") {
+				modifiers.shiftKey = true;
+			}
+			const code = MODIFIER_CODES[token] ?? `Key${token}`;
+			act(() => {
+				window.dispatchEvent(
+					new KeyboardEvent("keydown", {
+						bubbles: true,
+						cancelable: true,
+						code,
+						...modifiers,
+					}),
+				);
+			});
+		}
 		act(() => {
-			fireListener(IPC.HOTKEY_RECORDING_DONE, { combo });
+			fireEvent.click(screen.getByRole("button", { name: /stop/i }));
 		});
 	}
 
@@ -292,7 +233,7 @@ describe("HotkeyRecorder conflict gating", () => {
 		const { onKeyRecorded } = renderIt("LCtrl+LMeta", [repaste, tts]);
 		// Adding LAlt to the repaste combo makes it a superset → pressing this
 		// would also satisfy the repaste matcher → forbidden.
-		startThenRecord("LCtrl+LShift+V+LAlt");
+		startThenRecord("LCtrl+LAlt+LShift+V");
 		await waitFor(() => {
 			expect(screen.getByRole("alert").textContent).toContain("Re-paste");
 		});
@@ -360,7 +301,7 @@ describe("HotkeyRecorder conflict gating", () => {
 		const { onKeyRecorded } = renderIt("LCtrl+LMeta", undefined, "transcribe");
 		startThenRecord("LCtrl+LAlt+R");
 		await waitFor(() => {
-			expect(changeBindingCalls).toEqual([
+			expect(changeBindingCalls()).toEqual([
 				{ id: "transcribe", binding: "LCtrl+LAlt+R" },
 			]);
 			expect(onKeyRecorded).toHaveBeenCalledWith("LCtrl+LAlt+R");

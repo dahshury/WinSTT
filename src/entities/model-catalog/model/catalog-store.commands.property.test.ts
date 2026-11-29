@@ -1,14 +1,9 @@
-import { afterEach, beforeEach, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import { test } from "bun:test";
 import fc from "fast-check";
 import { ModelFamilySchema } from "@/shared/api/schema.zod";
 
-// Stub ipc-client so module-load init doesn't blow up — catalog-store.test.ts
-// uses the same pattern.
-mock.module("@/shared/api/ipc-client", () => ipcClientMock());
-
-const originalNativeBridge = window.nativeBridge;
-
+// Module-load init runs against the preload's native harness, whose unfaked
+// `stt_list_models` resolves undefined (→ the wrapper's `[]` fallback).
 const { useCatalogStore } = await import("./catalog-store");
 
 const FAMILIES = ModelFamilySchema.options;
@@ -39,20 +34,6 @@ type Real = typeof useCatalogStore;
 function resetStore(): void {
 	useCatalogStore.setState({ models: [], isLoaded: false });
 }
-
-beforeEach(() => {
-	window.nativeBridge = {
-		getPathForFile: () => "",
-		send: () => undefined,
-		invoke: async () => undefined,
-		secureInvoke: async () => undefined,
-		on: () => () => undefined,
-	};
-});
-
-afterEach(() => {
-	window.nativeBridge = originalNativeBridge;
-});
 
 function freshModel(): Model {
 	return { expectedValidIds: [] };

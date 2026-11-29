@@ -1,25 +1,23 @@
-import { commands } from "@/bindings";
+import { hotkeyResetBinding } from "@/shared/api/ipc-client";
+import type { ShortcutTargetId } from "@/features/shortcut-reveal";
 
-export type ShortcutBindingId =
-	| "post_processing_profile_swap"
-	| "read_aloud"
-	| "repaste"
-	| "transcribe"
-	| "transforms";
+export type ShortcutBindingId = ShortcutTargetId;
 
 /**
  * Ask the native shortcut registry to claim a binding's default before the
  * renderer mirrors that default into the WinSTT settings tree. The backend's
  * reset path is transactional: a collision leaves the previous binding armed.
+ * `failureMessage` is the caller's localized text for an error the backend
+ * returned without detail.
  */
 export async function claimDefaultShortcutBinding(
 	id: ShortcutBindingId,
+	failureMessage: string,
 ): Promise<void> {
-	const result = await commands.resetBinding(id);
-	if (result.status === "error") {
-		throw new Error(String(result.error || "Shortcut reset failed"));
-	}
-	if (!result.data.success) {
-		throw new Error(result.data.error ?? "Shortcut reset failed");
+	const result = await hotkeyResetBinding(id).catch((error: unknown) => {
+		throw new Error(String(error || failureMessage));
+	});
+	if (!result.success) {
+		throw new Error(result.error ?? failureMessage);
 	}
 }

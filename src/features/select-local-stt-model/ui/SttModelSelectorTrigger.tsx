@@ -714,6 +714,7 @@ interface TriggerButtonProps extends SttModelSelectorTriggerProps {
 // readable transition view that lasts the full swap. All three pieces come
 // from `@/shared/ui/switching-trigger` so the Ollama picker reads identically.
 function TriggerButton({ buttonProps, ...rest }: TriggerButtonProps) {
+	const t = useTranslations("modelPicker");
 	const {
 		kind,
 		catalog,
@@ -828,8 +829,8 @@ function TriggerButton({ buttonProps, ...rest }: TriggerButtonProps) {
 				<SwitchingPill
 					label={
 						isDownloadingTarget || isBackgroundDownload
-							? "Downloading"
-							: "Switching"
+							? t("statusDownloading")
+							: t("statusSwitching")
 					}
 				/>
 			) : (

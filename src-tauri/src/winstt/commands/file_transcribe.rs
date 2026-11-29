@@ -13,7 +13,7 @@
 //   file:queue-pause       → file_transcribe_pause     { id? }   (no id = PTT whole-queue)
 //   file:queue-resume      → file_transcribe_resume    { id? }   (no id = PTT whole-queue)
 //   file:queue-discard-all → file_transcribe_discard_all {}
-//   file:queue-get-active  → file_transcribe_get_active {}  -> bool
+//   file:queue-get-active  → file_transcribe_active {}  -> bool
 //
 // Progress + structural updates are EMITTED by the manager as the three plain
 // `file:queue-*` events the reused renderer listener subscribes to. Every payload
@@ -191,7 +191,7 @@ fn enqueue_prepared(
 /// preserved; repeated calls accumulate). Returns the assigned row ids (the
 /// renderer correlates these with the `file:queue-*` events). The shared STT
 /// model is single-threaded, so files transcribe one at a time.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn file_transcribe_enqueue(
     file_tx: State<'_, Arc<FileTranscribeManager>>,
@@ -207,7 +207,7 @@ pub fn file_transcribe_enqueue(
 
 /// Open a backend-owned native picker and enqueue only selected supported media
 /// files. This keeps local/UNC paths out of renderer-controlled IPC.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn file_transcribe_pick_and_enqueue(
     app: AppHandle,
@@ -283,20 +283,6 @@ pub fn file_transcribe_copy(
     file_tx.copy(&id);
 }
 
-/// `file_transcribe_clear` — remove every terminal row (the auto-clear path).
-#[tauri::command]
-#[specta::specta]
-pub fn file_transcribe_clear(
-    file_tx: State<'_, Arc<FileTranscribeManager>>,
-    webview: tauri::WebviewWindow,
-) {
-    if authorize_file_transcribe_operation(&webview, FileTranscribeOperation::ControlQueue).is_err()
-    {
-        return;
-    }
-    file_tx.inner().clone().clear_finished();
-}
-
 /// `file_transcribe_pause` — optional `{id}`.
 ///   • with `id` → per-row manual pause.
 ///   • no `id`   → PTT whole-queue auto-pause (the model is busy dictating).
@@ -343,11 +329,11 @@ pub fn file_transcribe_discard_all(
     file_tx.inner().clone().discard_all();
 }
 
-/// `file_transcribe_get_active` — one-shot busy-flag read for windows mounted
+/// `file_transcribe_active` — one-shot busy-flag read for windows mounted
 /// AFTER the edge-triggered `file:queue-active` broadcast.
 #[tauri::command]
 #[specta::specta]
-pub fn file_transcribe_get_active(
+pub fn file_transcribe_active(
     file_tx: State<'_, Arc<FileTranscribeManager>>,
     webview: tauri::WebviewWindow,
 ) -> bool {

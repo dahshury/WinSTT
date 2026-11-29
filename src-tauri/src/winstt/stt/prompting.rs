@@ -34,7 +34,7 @@ pub fn instruction(settings: &WinsttSettings, model: &str) -> Option<String> {
     let body = match settings.model.asr_prompt_source.as_str() {
         "custom" => settings.model.asr_instruction.trim().to_string(),
         "cleanupPresets" if supports_cleanup(model) => {
-            crate::winstt::commands::llm::asr_cleanup_prompt(settings)
+            crate::winstt::llm::settings_conversions::asr_cleanup_prompt(settings)
         }
         _ => return None,
     };

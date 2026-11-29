@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { DEFAULT_SETTINGS, useSettingsStore } from "@/entities/setting";
 import { HotkeyShortcutsLegend } from "./HotkeyShortcutsLegend";
 

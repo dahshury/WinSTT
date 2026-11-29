@@ -1,69 +1,69 @@
-use once_cell::sync::Lazy;
 use regex::{Captures, Regex};
+use std::sync::LazyLock;
 
 use crate::helpers::regex::static_regex;
 use crate::winstt::catalog::{Family, find};
 use crate::winstt::settings_schema::WinsttSettings;
 
-static QUOTE_RE: Lazy<Regex> = Lazy::new(|| {
+static QUOTE_RE: LazyLock<Regex> = LazyLock::new(|| {
     static_regex(r#"(?i)\b(?:open quote|quote)\s+(.+?)\s+(?:close quote|end quote|unquote)\b"#)
 });
-static NEW_PARAGRAPH_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"(?i)\bnew paragraph\b"));
-static NEW_LINE_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r"(?i)\b(?:new line|newline|line break)\b"));
-static QUESTION_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"(?i)\bquestion mark\b"));
-static EXCLAMATION_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r"(?i)\bexclamation (?:mark|point)\b"));
-static FULL_STOP_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"(?i)\bfull stop\b"));
-static OPEN_PAREN_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r"(?i)\b(?:open|left) parenthes(?:is|es)\b"));
-static CLOSE_PAREN_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r"(?i)\b(?:close|right) parenthes(?:is|es)\b"));
-static COMMA_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"(?i)\bcomma\b"));
-static PERIOD_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"(?i)\bperiod\b"));
-static COLON_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"(?i)\bcolon\b"));
-static SEMICOLON_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"(?i)\bsemicolon\b"));
+static NEW_PARAGRAPH_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"(?i)\bnew paragraph\b"));
+static NEW_LINE_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"(?i)\b(?:new line|newline|line break)\b"));
+static QUESTION_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"(?i)\bquestion mark\b"));
+static EXCLAMATION_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"(?i)\bexclamation (?:mark|point)\b"));
+static FULL_STOP_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"(?i)\bfull stop\b"));
+static OPEN_PAREN_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"(?i)\b(?:open|left) parenthes(?:is|es)\b"));
+static CLOSE_PAREN_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"(?i)\b(?:close|right) parenthes(?:is|es)\b"));
+static COMMA_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"(?i)\bcomma\b"));
+static PERIOD_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"(?i)\bperiod\b"));
+static COLON_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"(?i)\bcolon\b"));
+static SEMICOLON_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"(?i)\bsemicolon\b"));
 
 // The bracketed alternation covers CrisperWhisper 2.0's verbatim event tokens
 // ([UM]/[UH] fillers + vocal events like [laughter]), which decode as literal
 // bracketed text; plain-word fillers cover every other verbatim model.
-static FILLER_RE: Lazy<Regex> = Lazy::new(|| {
+static FILLER_RE: LazyLock<Regex> = LazyLock::new(|| {
     static_regex(
         r"(?i)(?:\[(?:um|uh|laughter|sniff|throatclearing|cough|sigh|breath|lipsmack|yawn|noise|crying|fart|scream|sneeze)\]|\b(?:um+|uh+|erm+|ah+|you know|i mean)\b)[,\s]*",
     )
 });
-static FLAG_LONG_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r"(?i)\bdash dash\s+([a-z][a-z0-9_-]*)\b"));
-static FLAG_SHORT_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"(?i)\bdash\s+([a-z])\b"));
-static EMAIL_LOCAL_DOT_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r"(?i)\b([a-z0-9_%+-]+)\s+dot\s+([a-z0-9_%+-]+)\s+at\b"));
-static EMAIL_RE: Lazy<Regex> = Lazy::new(|| {
+static FLAG_LONG_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"(?i)\bdash dash\s+([a-z][a-z0-9_-]*)\b"));
+static FLAG_SHORT_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"(?i)\bdash\s+([a-z])\b"));
+static EMAIL_LOCAL_DOT_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"(?i)\b([a-z0-9_%+-]+)\s+dot\s+([a-z0-9_%+-]+)\s+at\b"));
+static EMAIL_RE: LazyLock<Regex> = LazyLock::new(|| {
     static_regex(r"(?i)\b([a-z0-9._%+-]+)\s+at\s+([a-z0-9-]+(?:\s+dot\s+[a-z0-9-]+)+)\b")
 });
-static DOMAIN_TLD_RE: Lazy<Regex> = Lazy::new(|| {
+static DOMAIN_TLD_RE: LazyLock<Regex> = LazyLock::new(|| {
     static_regex(r"(?i)\b([a-z0-9-]+)\s+dot\s+(com|org|net|io|ai|dev|app|edu|gov|co|uk)\b")
 });
-static DOMAIN_SLASH_RE: Lazy<Regex> = Lazy::new(|| {
+static DOMAIN_SLASH_RE: LazyLock<Regex> = LazyLock::new(|| {
     static_regex(
         r"(?i)\b([a-z0-9.-]+\.(?:com|org|net|io|ai|dev|app|edu|gov|co|uk))\s+slash\s+([a-z0-9._~/-]+)\b",
     )
 });
-static ABSOLUTE_SLASH_PATH_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r"(?i)\bslash\s+([a-z0-9_.-]+(?:\s+slash\s+[a-z0-9_.-]+)+)\b"));
-static DRIVE_BACKSLASH_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r"(?i)\b([a-z])\s+colon\s+backslash\s+"));
-static PATH_BACKSLASH_RE: Lazy<Regex> = Lazy::new(|| {
+static ABSOLUTE_SLASH_PATH_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"(?i)\bslash\s+([a-z0-9_.-]+(?:\s+slash\s+[a-z0-9_.-]+)+)\b"));
+static DRIVE_BACKSLASH_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"(?i)\b([a-z])\s+colon\s+backslash\s+"));
+static PATH_BACKSLASH_RE: LazyLock<Regex> = LazyLock::new(|| {
     static_regex(
         r"(?i)([A-Za-z]:\\(?:[A-Za-z0-9_.-]+\\)*[A-Za-z0-9_.-]+)\s+backslash\s+([A-Za-z0-9_.-]+)",
     )
 });
-static SPACE_BEFORE_PUNCT_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"\s+([,.;:!?])"));
-static SPACE_AFTER_PUNCT_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r#"([,;:!?])([^\s\\\]\)}"'])"#));
-static OPEN_PAREN_SPACE_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"\(\s+"));
-static SPACE_CLOSE_PAREN_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"\s+\)"));
-static MULTISPACE_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"[ \t]{2,}"));
-static NEWLINE_SPACE_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"[ \t]*\n[ \t]*"));
+static SPACE_BEFORE_PUNCT_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"\s+([,.;:!?])"));
+static SPACE_AFTER_PUNCT_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r#"([,;:!?])([^\s\\\]\)}"'])"#));
+static OPEN_PAREN_SPACE_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"\(\s+"));
+static SPACE_CLOSE_PAREN_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"\s+\)"));
+static MULTISPACE_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"[ \t]{2,}"));
+static NEWLINE_SPACE_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"[ \t]*\n[ \t]*"));
 
 pub(crate) fn model_has_native_basic_formatting(model_id: &str) -> bool {
     if model_id == super::prompting::NEMOTRON_TRANSCRIBE_ID {

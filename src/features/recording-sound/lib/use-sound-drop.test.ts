@@ -1,18 +1,25 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
+import { emitTauriEvent } from "@test/native";
+import { wireDragDrop } from "@/shared/api/adapter/drag-drop";
 import { useSoundDrop } from "./use-sound-drop";
 
 // happy-dom has no Web Audio API; useSoundDrop decodes the dropped file to
-// measure its duration. Install a controllable fake AudioContext and a
-// per-file `window.nativeBridge` stub for the native path lookup.
+// measure its duration. Install a controllable fake AudioContext. The native
+// path lookup is the real one: Tauri announces the dragged paths on
+// `tauri://drag-enter` before the DOM drop, keyed by file name.
 
-const originalApi = window.nativeBridge;
+/** Announce a native drag the way the Tauri webview does. */
+async function announceNativeDrag(paths: string[]): Promise<void> {
+	await wireDragDrop();
+	emitTauriEvent("tauri://drag-enter", { paths, position: { x: 0, y: 0 } });
+}
+
 const OriginalAudioContext = (globalThis as { AudioContext?: unknown })
 	.AudioContext;
 
 let decodeDuration = 1;
 let decodeShouldThrow = false;
-let nativePath = "/native/drop.wav";
 
 class FakeAudioContext {
 	close(): Promise<void> {
@@ -53,19 +60,10 @@ const t = ((key: string, values?: Record<string, unknown>) =>
 beforeEach(() => {
 	decodeDuration = 1;
 	decodeShouldThrow = false;
-	nativePath = "/native/drop.wav";
 	(globalThis as { AudioContext?: unknown }).AudioContext = FakeAudioContext;
-	window.nativeBridge = {
-		...originalApi,
-		getPathForFile: () => nativePath,
-		send: () => undefined,
-		on: () => () => undefined,
-		invoke: async () => undefined,
-	};
 });
 
 afterEach(() => {
-	window.nativeBridge = originalApi;
 	(globalThis as { AudioContext?: unknown }).AudioContext =
 		OriginalAudioContext;
 });
@@ -133,7 +131,7 @@ describe("useSoundDrop", () => {
 	});
 
 	test("reports unreadable when the native path cannot be resolved", async () => {
-		nativePath = "";
+		// No native drag announced a path for "ok.wav".
 		const { result } = renderHook(() =>
 			useSoundDrop({ onAdd: async () => undefined, t }),
 		);
@@ -144,6 +142,7 @@ describe("useSoundDrop", () => {
 	});
 
 	test("valid drop calls onAdd with the native path and extension-stripped name", async () => {
+		await announceNativeDrag(["/native/My Clip.wav"]);
 		const calls: [string, string | undefined][] = [];
 		const { result } = renderHook(() =>
 			useSoundDrop({
@@ -156,7 +155,7 @@ describe("useSoundDrop", () => {
 		await act(async () => {
 			await result.current.handlers.onDrop(dropEvent(makeFile("My Clip.wav")));
 		});
-		expect(calls).toEqual([["/native/drop.wav", "My Clip"]]);
+		expect(calls).toEqual([["/native/My Clip.wav", "My Clip"]]);
 		expect(result.current.dropError).toBe("");
 	});
 

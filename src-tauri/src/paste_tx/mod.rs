@@ -80,7 +80,7 @@ pub(crate) struct TxState {
     pub cancelled: bool,
     /// The post-paste Enter (auto-submit) has been sent for this transaction.
     /// (Read on Windows; the macOS path settles via `MacPending::settled`.)
-    #[allow(dead_code)]
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub auto_submit_sent: bool,
     /// First post-injection receipt has been logged.
     pub logged_receipt: bool,

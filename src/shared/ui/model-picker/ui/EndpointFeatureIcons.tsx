@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentPropsWithoutRef } from "react";
-import type { OpenRouterEndpoint, OpenRouterModel } from "@/shared/api/models";
+import type { OpenRouterEndpoint } from "@/shared/api/models";
 import { cn } from "@/shared/lib/cn";
 import {
 	buildFeatures,
@@ -19,15 +19,6 @@ interface EndpointFeatureIconsProps {
 	endpoint: OpenRouterEndpoint;
 	flat?: boolean;
 	maxIcons?: number;
-	showLabels?: boolean;
-	size?: "sm" | "md";
-}
-
-interface ModelFeatureIconsProps {
-	className?: string;
-	flat?: boolean;
-	maxIcons?: number;
-	model: OpenRouterModel;
 	showLabels?: boolean;
 	size?: "sm" | "md";
 }
@@ -164,24 +155,6 @@ export function EndpointFeatureIcons({
 			flat={flat}
 			showLabels={showLabels}
 			size={size}
-		/>
-	);
-}
-
-export function ModelFeatureIcons({
-	model,
-	showLabels = false,
-	size = "sm",
-	flat = false,
-	className,
-}: ModelFeatureIconsProps) {
-	return (
-		<FeatureSourceIcons
-			className={className}
-			flat={flat}
-			showLabels={showLabels}
-			size={size}
-			source={model}
 		/>
 	);
 }

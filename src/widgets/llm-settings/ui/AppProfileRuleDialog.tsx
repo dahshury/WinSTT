@@ -65,7 +65,7 @@ export function AppProfileRuleDialog({
 						<ContextAppSingleCombobox
 							apps={apps}
 							ariaLabel={t("appProfileAppExe")}
-							emptyLabel="No matching apps. Type an executable name instead."
+							emptyLabel={t("appProfileAppExeEmpty")}
 							onChange={setAppExe}
 							placeholder={t("appProfileAppExePlaceholder")}
 							value={appExe}

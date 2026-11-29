@@ -1,220 +1,190 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { nativeEventName } from "./native-boundary";
 import { NATIVE_EVENTS } from "./native-events";
 
 // ── Emit-coverage guard (the test that would have caught the prefix-drift bugs) ──
 //
 // Backend events cross the IPC boundary as raw STRINGS: Rust emits `app.emit(name,
-// …)` and the renderer listens directly through Tauri's event API. tsc
-// CANNOT see across this boundary — twice in this repo's history the renderer
-// listened on one spelling (`stt:vad-sensitivity-adapted`) while the backend
-// emitted another, and the event silently never arrived. There was no test.
+// …)` and the renderer listens through Tauri's event API. tsc CANNOT see across
+// this boundary — twice in this repo's history the renderer listened on one
+// spelling (`stt:vad-sensitivity-adapted`) while the backend emitted another, and
+// the event silently never arrived.
 //
-// This test asserts BOTH directions of the contract:
-//   A) Every event the renderer listens on is actually emitted by the
-//      backend (a string literal in `src-tauri/src/**`, OR a value of a const in
-//      the canonical `names` module) — or it is an explicitly-allowlisted dead
-//      route (documented below).
-//   B) Every canonical backend event name (`names::*` in events.rs) has a
-//      frontend listener (a declared event channel or direct `listen("…")` call)
-//      — or it is an explicitly-allowlisted Rust-internal event.
-//
-// New prefix drift (rename one side, forget the other) fails this test instead of
-// shipping a silently-dead event. The allowlists FREEZE today's known dead/internal
-// edges so the guard stays green now and goes red only on NEW drift.
+// The contract this test enforces:
+//   1. Every backend event name is a `pub const NAME: &str = "ns:kebab"` in
+//      `src-tauri/src/winstt/event_names.rs`, with NAME = the value upper-snaked.
+//   2. No other Rust source spells an event name as a string literal — emit and
+//      listen sites go through the consts, so a rename happens in ONE place.
+//   3. `NATIVE_EVENTS` mirrors the consts key-for-key: every renderer channel is
+//      a backend const (so it is emitted), and every backend const has a
+//      renderer channel — or is allowlisted below as Rust-internal / unconsumed.
+//   4. Every const is referenced by some Rust source (no dead names).
+//   5. Renderer code never listens on a raw string literal; it goes through
+//      `NATIVE_EVENTS`.
 
 const HERE = import.meta.dir; // …/src/shared/api
-const SRC_TAURI = join(HERE, "..", "..", "..", "src-tauri", "src");
+const SRC = join(HERE, "..", "..");
+const SRC_TAURI = join(SRC, "..", "src-tauri", "src");
+const EVENT_NAMES_RS = join(SRC_TAURI, "winstt", "event_names.rs");
 
-function read(relPath: string): string {
-	return readFileSync(join(HERE, relPath), "utf8");
-}
-
-/** Recursively collect every `.rs` file under `dir`. */
-function rustFiles(dir: string): string[] {
+function filesUnder(dir: string, keep: (name: string) => boolean): string[] {
 	const out: string[] = [];
 	for (const entry of readdirSync(dir)) {
 		const full = join(dir, entry);
 		if (statSync(full).isDirectory()) {
-			out.push(...rustFiles(full));
-		} else if (entry.endsWith(".rs")) {
+			out.push(...filesUnder(full, keep));
+		} else if (keep(entry)) {
 			out.push(full);
 		}
 	}
 	return out;
 }
 
-/** Collect capture-group-1 of every match of `re` in `source` into a Set. */
-function collectCaptures(source: string, re: RegExp): Set<string> {
-	const out = new Set<string>();
-	for (const match of source.matchAll(re)) {
-		const captured = match[1];
-		if (captured !== undefined) {
-			out.add(captured);
-		}
-	}
-	return out;
+/** Drop `//` line comments (incl. `///` / `//!` docs) so prose may name events. */
+function stripRustComments(source: string): string {
+	return source
+		.split("\n")
+		.map((line) => {
+			const idx = line.indexOf("//");
+			if (idx === -1) {
+				return line;
+			}
+			// A `//` inside a string literal (URLs) is not a comment start.
+			const quotesBefore = (line.slice(0, idx).match(/"/g) ?? []).length;
+			return quotesBefore % 2 === 0 ? line.slice(0, idx) : line;
+		})
+		.join("\n");
 }
 
-// ── Frontend side ───────────────────────────────────────────────────────────────
-const runtimeSource = read("native-runtime.ts");
-
-/** Canonical event strings declared as renderer subscriptions. */
-function routeEventNames(): Set<string> {
-	return new Set(
-		Object.values(NATIVE_EVENTS).map((channel) => nativeEventName(channel)),
-	);
-}
-
-/** Event strings the runtime bootstrap listens on directly. */
-function adapterListenNames(): Set<string> {
-	return collectCaptures(runtimeSource, /listen(?:<[^>]+>)?\(\s*"([^"]+)"/g);
-}
+const upperSnake = (value: string): string =>
+	value.replace(/[:-]/g, "_").toUpperCase();
 
 // ── Backend side ─────────────────────────────────────────────────────────────────
-const rustSources = rustFiles(SRC_TAURI).map((f) => readFileSync(f, "utf8"));
-const allRust = rustSources.join("\n");
+const eventNamesSource = readFileSync(EVENT_NAMES_RS, "utf8");
+/** const NAME → event value, from the canonical names module. */
+const backendConsts = new Map<string, string>(
+	[
+		...eventNamesSource.matchAll(
+			/pub const ([A-Z0-9_]+):\s*&str\s*=\s*"([^"]+)";/g,
+		),
+	].map((m) => [m[1] ?? "", m[2] ?? ""]),
+);
+const backendValues = new Set(backendConsts.values());
 
-/**
- * Every event-name string the backend can emit: a) `namespace:kebab` (or legacy
- * `snake_case`) quoted literals anywhere in the Rust source (helper bodies hold
- * the literal even when the call site is a wrapper), PLUS b) the VALUES of the
- * consts in the canonical `names` module (events emitted via `names::CONST` carry
- * no literal at the emit site).
- */
-function backendEmittableNames(): Set<string> {
-	const out = new Set<string>([...namesModuleValues()]);
-	// Quoted strings shaped like an event name (contains a `:` or a `-`/`_`
-	// kebab/snake separator, lowercase). Broad on purpose: a string that merely
-	// LOOKS like an event name is a harmless extra in the haystack; the assertion
-	// only checks ROUTE membership, so over-collection can't cause a false PASS of
-	// a genuinely-missing emit, only avoid a false FAIL.
-	for (const m of allRust.matchAll(/"([a-z][a-z0-9-]*(?::[a-z0-9-]+)+)"/g)) {
-		if (m[1] !== undefined) {
-			out.add(m[1]);
-		}
-	}
-	return out;
-}
+const rustSources = filesUnder(SRC_TAURI, (n) => n.endsWith(".rs"))
+	.filter((f) => f !== EVENT_NAMES_RS)
+	.map((f) => ({
+		path: relative(SRC_TAURI, f).replaceAll("\\", "/"),
+		code: stripRustComments(readFileSync(f, "utf8")),
+	}));
 
-/** Values of the `pub const NAME: &str = "value";` entries in the names module. */
-function namesModuleValues(): Set<string> {
-	const eventsRs = readFileSync(
-		join(SRC_TAURI, "winstt", "commands", "events.rs"),
-		"utf8",
-	);
-	const start = eventsRs.indexOf("pub mod names");
-	if (start === -1) {
-		throw new Error("Could not find the `names` module in events.rs");
-	}
-	// The module body ends at its closing brace; the next top-level item is the
-	// `emit_paste_error` fn doc comment. Slice to there to stay inside the module.
-	const end = eventsRs.indexOf("/// Emit the shared", start);
-	const slice =
-		end > start ? eventsRs.slice(start, end) : eventsRs.slice(start);
-	return collectCaptures(
-		slice,
-		/pub const [A-Z0-9_]+:\s*&str\s*=\s*"([^"]+)"/g,
-	);
-}
+// ── Frontend side ───────────────────────────────────────────────────────────────
+const nativeEntries = Object.entries(NATIVE_EVENTS);
+const renderedValues = new Set<string>(Object.values(NATIVE_EVENTS));
 
-// ── Allowlists ───────────────────────────────────────────────────────────────────
-//
-// A) ROUTE events the renderer listens on that the backend never emits — known
-//    dead/vestigial routes (NOT new drift). Each is a candidate for removal but is
-//    pre-existing; freezing them here keeps the guard green while still catching a
-//    NEW unmatched ROUTE event.
-const ROUTE_EVENTS_WITHOUT_BACKEND_EMITTER = new Set<string>([
-	// File transcription uses the `file:queue-*` channels; these `file:transcription-*`
-	// ROUTE entries are vestigial (no backend emitter).
-	"file:transcription-progress",
-	"file:transcription-complete",
-	"file:transcription-error",
-	// The STT catalog is pulled via invoke commands, not pushed as an event.
-	// (`llm:catalog` left this list 2026-07: `ollama_refresh_models` now
-	// broadcasts it so every window converges after a scan/delete/pull.)
-	"stt:model-catalog",
-	// (`stt:diarization-toggle-failed` left this list 2026-07: the diarization
-	// runtime now emits it on download/build failures — winstt/diarize/mod.rs.)
+// ── Allowlist ────────────────────────────────────────────────────────────────────
+// Backend consts with no renderer channel. Each entry needs a reason.
+const BACKEND_EVENTS_WITHOUT_FRONTEND_LISTENER = new Map<string, string>([
+	[
+		"model:state-changed",
+		"consumed by a Rust listener (lib.rs) that refreshes the tray menu",
+	],
+	[
+		"history:update",
+		"Rust-internal: HistoryManager → install_history_event_bridge, which fans it out as history:* renderer events",
+	],
+	[
+		"realtime:stabilized",
+		"stabilizer output published next to realtime:update; the live-preview pane reads realtime:update only",
+	],
+	[
+		"output:paste-error",
+		"real failure signal (every paste path) with no renderer toast yet",
+	],
+	[
+		"recording:error",
+		"real failure signal (mic denied / no device) with no renderer surface yet",
+	],
 ]);
-
-// B) Canonical backend event names with no frontend listener — Rust-internal
-//    events (consumed by another Rust listener) or splash-window-direct pushes.
-const BACKEND_EVENTS_WITHOUT_FRONTEND_LISTENER = new Set<string>([
-	// model:state-changed is consumed by a Rust listener (lib.rs) to refresh the
-	// tray menu; the renderer doesn't subscribe.
-	"model:state-changed",
-	// realtime:stabilized is emitted for parity but the renderer currently consumes
-	// only realtime:update (the live-preview pane).
-	"realtime:stabilized",
-	// Paste/recording errors and overlay show are emitted for parity; the renderer
-	// paints overlay state from its stores and has no dedicated listener.
-	"output:paste-error",
-	"recording:error",
-	"overlay:show",
-	// Startup progress drives the splash window via direct JS eval (splash.rs); the
-	// emitted event is a parity broadcast with no React listener.
-	"startup:progress",
-	"startup:complete",
-]);
-
-// ── Tests ─────────────────────────────────────────────────────────────────────────
-const route = routeEventNames();
-const emittable = backendEmittableNames();
-const names = namesModuleValues();
-const listened = new Set<string>([...route, ...adapterListenNames()]);
 
 describe("native event coverage (renderer listeners ↔ backend emits)", () => {
 	test("the extractors find a non-trivial set (guards against a broken regex / moved file)", () => {
-		expect(route.size).toBeGreaterThan(50);
-		expect(emittable.size).toBeGreaterThan(50);
-		expect(names.size).toBeGreaterThan(5);
+		expect(backendConsts.size).toBeGreaterThan(50);
+		expect(nativeEntries.length).toBeGreaterThan(50);
 		expect(rustSources.length).toBeGreaterThan(100);
 	});
 
-	test("every renderer event listener is emitted by the backend (or allowlisted)", () => {
-		const missing = [...route]
-			.filter(
-				(ev) =>
-					!(emittable.has(ev) || ROUTE_EVENTS_WITHOUT_BACKEND_EMITTER.has(ev)),
-			)
-			.sort();
-		// A non-empty list = the renderer listens on a string the backend never
-		// emits → the event silently never arrives (the historical prefix-drift bug).
-		// Either fix the spelling on one side, or (if intentionally dead) add it to
-		// ROUTE_EVENTS_WITHOUT_BACKEND_EMITTER with a reason.
-		expect(missing).toEqual([]);
+	test("every backend const is named after its value (NAME = value upper-snaked)", () => {
+		const misnamed = [...backendConsts]
+			.filter(([name, value]) => name !== upperSnake(value))
+			.map(([name, value]) => `${name} = "${value}"`);
+		expect(misnamed).toEqual([]);
 	});
 
-	test("every canonical backend event name has a frontend listener (or is allowlisted)", () => {
-		const orphaned = [...names]
+	test("no Rust source spells an event name as a literal outside event_names.rs", () => {
+		const offenders: string[] = [];
+		for (const { path, code } of rustSources) {
+			for (const m of code.matchAll(/"([a-z][a-z0-9-]*:[a-z0-9-]+)"/g)) {
+				if (m[1] !== undefined && backendValues.has(m[1])) {
+					offenders.push(`${path}: "${m[1]}"`);
+				}
+			}
+			// A brand-new event spelled inline at the emit/listen site.
+			for (const m of code.matchAll(
+				/\.(?:emit|listen|listen_any|once)\(\s*"([a-z][a-z0-9-]*:[a-z0-9-]+)"|\.emit_to\(\s*[^,]+,\s*"([a-z][a-z0-9-]*:[a-z0-9-]+)"/g,
+			)) {
+				offenders.push(`${path}: inline event "${m[1] ?? m[2]}"`);
+			}
+		}
+		// Use (or add) a const in winstt/event_names.rs instead.
+		expect(offenders).toEqual([]);
+	});
+
+	test("every backend const is referenced by some Rust source", () => {
+		const unused = [...backendConsts.keys()].filter(
+			(name) =>
+				!rustSources.some(({ code }) => new RegExp(`\\b${name}\\b`).test(code)),
+		);
+		expect(unused).toEqual([]);
+	});
+
+	test("every renderer channel is a backend const with the same key", () => {
+		const drift = nativeEntries
+			.filter(([key, value]) => backendConsts.get(key) !== value)
+			.map(([key, value]) => `${key}: "${value}"`);
+		// Non-empty = the renderer listens on a name the backend never emits (the
+		// historical prefix-drift bug) or the key diverged from the Rust const.
+		expect(drift).toEqual([]);
+	});
+
+	test("every backend const has a renderer channel (or is allowlisted)", () => {
+		const orphaned = [...backendValues]
 			.filter(
 				(ev) =>
 					!(
-						listened.has(ev) || BACKEND_EVENTS_WITHOUT_FRONTEND_LISTENER.has(ev)
+						renderedValues.has(ev) ||
+						BACKEND_EVENTS_WITHOUT_FRONTEND_LISTENER.has(ev)
 					),
 			)
 			.sort();
-		// A non-empty list = the backend emits a canonical event no renderer route
-		// listens on → dead emit. Wire a ROUTE/listen, or (if Rust-internal) add it
-		// to BACKEND_EVENTS_WITHOUT_FRONTEND_LISTENER with a reason.
 		expect(orphaned).toEqual([]);
 	});
 
-	test("allowlists are not stale (every entry still applies)", () => {
-		// A ROUTE allowlist entry is stale if the backend now DOES emit it (drift
-		// resolved → remove the entry).
-		const staleRoute = [...ROUTE_EVENTS_WITHOUT_BACKEND_EMITTER].filter((ev) =>
-			emittable.has(ev),
+	test("the allowlist is not stale (every entry is a const without a renderer channel)", () => {
+		const stale = [...BACKEND_EVENTS_WITHOUT_FRONTEND_LISTENER.keys()].filter(
+			(ev) => !backendValues.has(ev) || renderedValues.has(ev),
 		);
-		expect(staleRoute).toEqual([]);
-		// A backend allowlist entry is stale if it's no longer a canonical name, or
-		// a frontend listener was added.
-		const staleBackend = [...BACKEND_EVENTS_WITHOUT_FRONTEND_LISTENER].filter(
-			(ev) => !names.has(ev) || listened.has(ev),
-		);
-		expect(staleBackend).toEqual([]);
+		expect(stale).toEqual([]);
+	});
+
+	test("renderer code never listens on a raw event-name literal", () => {
+		const offenders = filesUnder(SRC, (n) => /\.tsx?$/.test(n))
+			.filter((f) => !(/\.test\.tsx?$/.test(f) || f.endsWith("bindings.ts")))
+			.filter((f) =>
+				/\blisten(?:<[^>]+>)?\(\s*["'`]/.test(readFileSync(f, "utf8")),
+			)
+			.map((f) => relative(SRC, f).replaceAll("\\", "/"));
+		expect(offenders).toEqual([]);
 	});
 });

@@ -1,18 +1,10 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { IntlProvider } from "@/app/providers/IntlProvider";
+import { commandCalls } from "@test/native";
 import { TitleBar } from "./TitleBar";
 
-const tauriCalls: Array<{ args: unknown; cmd: string }> = [];
 const windowCalls: string[] = [];
-
-mock.module("@tauri-apps/api/core", () => ({
-	invoke: (cmd: string, args?: Record<string, unknown>) => {
-		tauriCalls.push({ cmd, args });
-		return Promise.resolve(undefined);
-	},
-	Channel: class {},
-}));
 
 mock.module("@tauri-apps/api/window", () => ({
 	getCurrentWindow: () => ({
@@ -28,7 +20,6 @@ mock.module("@tauri-apps/api/window", () => ({
 }));
 
 beforeEach(() => {
-	tauriCalls.length = 0;
 	windowCalls.length = 0;
 });
 
@@ -83,14 +74,10 @@ describe("TitleBar", () => {
 	test("clicking the settings button opens the settings window", () => {
 		renderWithIntl();
 		fireEvent.click(screen.getByRole("button", { name: /settings/i }));
-		// Typed command path: `open_window("settings")`, not a nativeBridge.send.
-		expect(
-			tauriCalls.some(
-				(c) =>
-					c.cmd === "open_window" &&
-					(c.args as { name?: string }).name === "settings",
-			),
-		).toBe(true);
+		// Typed command path: `window_open("settings", …)`.
+		expect(commandCalls("window_open").map(([name]) => name)).toContain(
+			"settings",
+		);
 	});
 
 	test("clicking minimize and close uses native window operations", async () => {

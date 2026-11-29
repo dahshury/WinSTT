@@ -1,7 +1,7 @@
 // Model-download command surface. Reference:
 //   frontend/src/shared/api/ipc-client.ts (predownloadModelQuant / pauseModelDownload /
 //     resumeModelDownload / cancelModelDownloadQuant / deleteModelQuantization /
-//     deleteModelCache / cancelDownload — the exact arg shapes)
+//     deleteModelCache — the exact arg shapes)
 //
 // The per-quant download command surface. Each command pulls the `DownloadManager` from Tauri
 // state and forwards the call. The manager owns the keyed in-flight registry + the four
@@ -9,10 +9,10 @@
 //
 // Generated renderer command mapping:
 //   sttPredownloadQuant({ modelId, quantization }) → stt_predownload_quant
-//   downloadPauseQuant({ modelId, quantization }) → download_pause_quant
-//   IPC.STT_DOWNLOAD_RESUME         (`stt:download-resume`,          { modelId, quantization }) → download_resume_quant
-//   IPC.STT_DOWNLOAD_CANCEL_QUANT   (`stt:download-cancel-quant`,    { modelId, quantization }) → download_cancel_quant
-//   IPC.STT_DELETE_MODEL_QUANTIZATION (`stt:delete-model-quantization`, { modelId, quantization }) → delete_model_quantization
+//   downloadPauseQuant({ modelId, quantization }) → stt_pause_quant_download
+//   IPC.STT_DOWNLOAD_RESUME         (`stt:download-resume`,          { modelId, quantization }) → stt_resume_quant_download
+//   IPC.STT_DOWNLOAD_CANCEL_QUANT   (`stt:download-cancel-quant`,    { modelId, quantization }) → stt_cancel_quant_download
+//   IPC.STT_DELETE_MODEL_QUANTIZATION (`stt:delete-model-quantization`, { modelId, quantization }) → stt_delete_model_quantization
 //   IPC.STT_DELETE_MODEL_CACHE      (`stt:delete-model-cache`,       { modelId })               → delete_model_cache
 //   IPC.STT_CANCEL_DOWNLOAD         (`stt:cancel-download`)                                      → cancel_download
 //
@@ -145,11 +145,11 @@ pub fn stt_predownload_quant(
     Ok(())
 }
 
-/// `download_pause_quant` — pause the in-flight per-quant download (.partial preserved on disk for
+/// `stt_pause_quant_download` — pause the in-flight per-quant download (.partial preserved on disk for
 /// the next Range-resume). The renderer flips the badge optimistically; this confirms it.
 #[tauri::command]
 #[specta::specta]
-pub fn download_pause_quant(
+pub fn stt_pause_quant_download(
     downloads: State<'_, Arc<DownloadManager>>,
     webview: tauri::WebviewWindow,
     model_id: String,
@@ -167,10 +167,10 @@ pub fn download_pause_quant(
     Ok(())
 }
 
-/// `download_resume_quant` — resume a paused per-quant download (skips already-cached files).
+/// `stt_resume_quant_download` — resume a paused per-quant download (skips already-cached files).
 #[tauri::command]
 #[specta::specta]
-pub fn download_resume_quant(
+pub fn stt_resume_quant_download(
     downloads: State<'_, Arc<DownloadManager>>,
     webview: tauri::WebviewWindow,
     model_id: String,
@@ -188,11 +188,11 @@ pub fn download_resume_quant(
     Ok(())
 }
 
-/// `download_cancel_quant` — cancel an in-flight per-quant download; the current file's `.partial`
-/// is unlinked, previously-completed files are kept (delete_model_quantization wipes those too).
+/// `stt_cancel_quant_download` — cancel an in-flight per-quant download; the current file's `.partial`
+/// is unlinked, previously-completed files are kept (stt_delete_model_quantization wipes those too).
 #[tauri::command]
 #[specta::specta]
-pub fn download_cancel_quant(
+pub fn stt_cancel_quant_download(
     downloads: State<'_, Arc<DownloadManager>>,
     webview: tauri::WebviewWindow,
     model_id: String,
@@ -210,14 +210,14 @@ pub fn download_cancel_quant(
     Ok(())
 }
 
-/// `delete_model_quantization` — drop just the weight files matching `quantization` from the HF
+/// `stt_delete_model_quantization` — drop just the weight files matching `quantization` from the HF
 /// cache of `model_id` (other quants intact). Re-broadcasts `stt:model-cache-changed`.
 ///
 /// `async` so the blocking HF-cache scan + unlink runs on the blocking pool instead of stalling
 /// the main thread (async commands register identically to sync ones).
 #[tauri::command]
 #[specta::specta]
-pub async fn delete_model_quantization(
+pub async fn stt_delete_model_quantization(
     downloads: State<'_, Arc<DownloadManager>>,
     webview: tauri::WebviewWindow,
     model_id: String,
@@ -236,7 +236,7 @@ pub async fn delete_model_quantization(
         downloads.delete_quantization(&model_id, &quantization);
     })
     .await
-    .map_err(|e| format!("delete_model_quantization task panicked: {e}"))
+    .map_err(|e| format!("stt_delete_model_quantization task panicked: {e}"))
 }
 
 /// `delete_model_cache` — wipe the entire HF snapshot directory for `model_id`.
@@ -246,7 +246,7 @@ pub async fn delete_model_quantization(
 /// stalling the main thread (async commands register identically to sync ones).
 #[tauri::command]
 #[specta::specta]
-pub async fn delete_model_cache(
+pub async fn stt_delete_model_cache(
     downloads: State<'_, Arc<DownloadManager>>,
     webview: tauri::WebviewWindow,
     model_id: String,
@@ -265,29 +265,6 @@ pub async fn delete_model_cache(
     })
     .await
     .map_err(|e| format!("delete_model_cache task panicked: {e}"))
-}
-
-/// `cancel_download` — cancel the legacy single-slot whole-model swap-download (no quantization).
-/// The renderer's `cancelDownload()` sends no args, so this stays a distinct arg-less command
-/// rather than sharing the per-model/per-quantization cancel routes.
-#[tauri::command]
-#[specta::specta]
-pub fn winstt_cancel_download(
-    downloads: State<'_, Arc<DownloadManager>>,
-    webview: tauri::WebviewWindow,
-) {
-    if command_auth::authorize_webview(
-        &webview,
-        "download",
-        "cancel STT download",
-        STT_CACHE_MUTATION_ALLOWED_WINDOWS,
-        " through STT model cache",
-    )
-    .is_err()
-    {
-        return;
-    }
-    downloads.cancel_download();
 }
 
 #[cfg(test)]

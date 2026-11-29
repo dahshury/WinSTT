@@ -1,4 +1,5 @@
 import { listen as tauriListen } from "@tauri-apps/api/event";
+import type { Result } from "@/bindings";
 import { hasTauriRuntime } from "@/shared/lib/tauri-runtime";
 import { fileToTauriPath } from "./adapter/drag-drop";
 import { NATIVE_EVENTS as IPC } from "./native-events";
@@ -50,6 +51,17 @@ export async function waitForPendingNativeListeners(
 	}
 }
 
+/**
+ * Unwrap a generated command's `Result`: the data on success, otherwise throw
+ * the command's error value (usually the backend's `String` error) unchanged.
+ */
+export function unwrapResult<T, E>(result: Result<T, E>): T {
+	if (result.status === "ok") {
+		return result.data;
+	}
+	throw result.error;
+}
+
 export type FallbackValue<T> = T | (() => T);
 
 function resolveFallback<T>(fallback: FallbackValue<T>): T {
@@ -58,10 +70,7 @@ function resolveFallback<T>(fallback: FallbackValue<T>): T {
 
 /** True when generated commands and Tauri events are available. */
 export function hasNativeRuntime(): boolean {
-	return (
-		hasTauriRuntime() ||
-		(typeof window !== "undefined" && window.nativeBridge != null)
-	);
+	return hasTauriRuntime();
 }
 
 export function hasSettingsBackend(): boolean {
@@ -98,40 +107,6 @@ export async function commandOrDefault<T>(
 	}
 }
 
-const CLOUD_ERROR_CODES: Readonly<Record<string, string>> = {
-	[IPC.STT_CLOUD_AUTH_FAILED]: "auth_failed",
-	[IPC.STT_CLOUD_NETWORK_ERROR]: "network_error",
-	[IPC.STT_CLOUD_KEY_MISSING]: "key_missing",
-	[IPC.STT_CLOUD_RATE_LIMITED]: "rate_limited",
-	[IPC.STT_CLOUD_PROVIDER_ERROR]: "provider_error",
-};
-
-export function nativeEventName(channel: string): string {
-	if (channel === IPC.STT_REALTIME_TEXT) {
-		return "realtime:update";
-	}
-	if (channel === IPC.STT_WAKEWORD_DETECTED) {
-		return "wakeword:detected";
-	}
-	if (channel in CLOUD_ERROR_CODES) {
-		return "stt:cloud-error";
-	}
-	return channel;
-}
-
-function shouldDeliver(channel: string, payload: unknown): boolean {
-	const expectedCode = CLOUD_ERROR_CODES[channel];
-	if (expectedCode === undefined) {
-		return true;
-	}
-	return (
-		payload !== null &&
-		typeof payload === "object" &&
-		"code" in payload &&
-		payload.code === expectedCode
-	);
-}
-
 type Uint8ArrayBase64Constructor = Uint8ArrayConstructor & {
 	fromBase64?: (source: string) => Uint8Array;
 };
@@ -151,7 +126,7 @@ function decodeBase64ToArrayBuffer(encoded: string): ArrayBuffer {
 
 export function reshapeNativeEvent(channel: string, payload: unknown): unknown {
 	if (
-		channel === IPC.STT_WAKEWORD_DETECTED &&
+		channel === IPC.WAKEWORD_DETECTED &&
 		payload !== null &&
 		typeof payload === "object"
 	) {
@@ -187,24 +162,19 @@ export function on(
 	channel: string,
 	callback: (...args: unknown[]) => void,
 ): () => void {
-	// Unit-test compatibility only. Production no longer installs this bridge.
-	if (typeof window !== "undefined" && window.nativeBridge != null) {
-		return window.nativeBridge.on(channel, callback);
-	}
 	if (!hasTauriRuntime()) {
 		return noop;
 	}
-	const eventName = nativeEventName(channel);
 	let active = true;
 	const pending = trackNativeListenerRegistration(
-		tauriListen<unknown>(eventName, (event) => {
-			if (active && shouldDeliver(channel, event.payload)) {
+		tauriListen<unknown>(channel, (event) => {
+			if (active) {
 				callback(reshapeNativeEvent(channel, event.payload));
 			}
 		}),
 	);
 	void pending.catch((error) => {
-		console.warn(`[events] failed to listen for "${eventName}":`, error);
+		console.warn(`[events] failed to listen for "${channel}":`, error);
 	});
 	return () => {
 		active = false;
@@ -224,18 +194,12 @@ export async function ipcOnReady(
 	channel: string,
 	callback: (...args: unknown[]) => void,
 ): Promise<() => void> {
-	if (typeof window !== "undefined" && window.nativeBridge != null) {
-		return window.nativeBridge.on(channel, callback);
-	}
 	if (!hasTauriRuntime()) {
 		return noop;
 	}
-	const eventName = nativeEventName(channel);
 	return trackNativeListenerRegistration(
-		tauriListen<unknown>(eventName, (event) => {
-			if (shouldDeliver(channel, event.payload)) {
-				callback(reshapeNativeEvent(channel, event.payload));
-			}
+		tauriListen<unknown>(channel, (event) => {
+			callback(reshapeNativeEvent(channel, event.payload));
 		}),
 	);
 }
@@ -257,8 +221,5 @@ export function onCast<T>(
 
 /** Resolve a dropped DOM File to the path captured by Tauri drag/drop. */
 export function getFilePath(file: File): string {
-	if (window.nativeBridge != null) {
-		return window.nativeBridge.getPathForFile(file);
-	}
 	return fileToTauriPath(file);
 }

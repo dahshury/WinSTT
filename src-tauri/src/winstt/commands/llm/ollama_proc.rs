@@ -1,12 +1,10 @@
 // Ollama executable detection + spawn (mirrors detectOllama / startOllama) plus
-// the pull-name validation + progress emit helpers. Split out of the `llm`
+// the pull-name validation helper. Split out of the `llm`
 // command root; `detect_ollama_executable` / `spawn_ollama_serve` are re-exported
 // there to keep the `winstt::commands::llm::*` paths the manager calls.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-
-use tauri::{AppHandle, Emitter};
 
 use super::payloads::OllamaDetectResultPayload;
 use crate::command_auth;
@@ -286,12 +284,6 @@ pub(crate) fn authorize_ollama_model_management_label(
         OLLAMA_MODEL_MANAGEMENT_ALLOWED_WINDOWS,
         " through Ollama model management",
     )
-}
-
-/// Broadcast an `llm:pull-progress` event to all renderers (the plain channel the
-/// reused `onOllamaPullProgress` listener parses).
-pub(super) fn emit_pull_progress(app: &AppHandle, payload: serde_json::Value) {
-    let _ = app.emit("llm:pull-progress", payload);
 }
 
 #[cfg(test)]

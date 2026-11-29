@@ -10,6 +10,7 @@ import type { OllamaThinkingMode } from "@/entities/llm-catalog";
 import { cn } from "@/shared/lib/cn";
 import { Switcher, type SwitcherOption } from "@/shared/ui/switcher";
 import type { OllamaThinkingEffort } from "./types";
+import { useTranslations } from "use-intl";
 
 type ThinkingToggle = "off" | "on";
 type ThinkingLevel = "low" | "medium" | "high";
@@ -79,6 +80,7 @@ export function OllamaThinkingControl({
 	onChange: (value: OllamaThinkingEffort) => void;
 	value: OllamaThinkingEffort;
 }) {
+	const tLlm = useTranslations("llm");
 	if (mode === "none") {
 		return null;
 	}
@@ -100,7 +102,7 @@ export function OllamaThinkingControl({
 	if (mode === "levels") {
 		return (
 			<fieldset
-				aria-label="Thinking effort"
+				aria-label={tLlm("ollamaThinkingEffort")}
 				className={cn("m-0 w-full min-w-0 border-0 p-0")}
 				data-slot="ollama-thinking-levels"
 			>
@@ -115,7 +117,7 @@ export function OllamaThinkingControl({
 	}
 	return (
 		<fieldset
-			aria-label="Thinking"
+			aria-label={tLlm("ollamaThinking")}
 			className={cn("m-0 w-full min-w-0 border-0 p-0")}
 			data-slot="ollama-thinking-toggle"
 		>

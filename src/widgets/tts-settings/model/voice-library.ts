@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { create } from "zustand";
-import { commands } from "@/bindings";
+import {
+	ttsReadVoiceLibrary,
+	ttsWriteVoiceLibrary,
+} from "@/shared/api/ipc-client";
 import { onAppDataCategoryRemoved } from "@/shared/lib/app-data-events";
 import { generateId } from "@/shared/lib/generate-id";
 import {
@@ -304,14 +307,10 @@ async function persistToDisk(
 		return;
 	}
 	try {
-		const result = await commands.ttsWriteVoiceLibrary({
+		await ttsWriteVoiceLibrary({
 			version: BLOB_VERSION,
 			voices: voices.map((voice) => ({ ...voice })),
 		});
-		if (result.status === "error") {
-			console.warn("[tts] the voice library could not be saved:", result.error);
-			useVoiceLibraryStore.setState({ persistFailed: action });
-		}
 	} catch (error) {
 		console.warn("[tts] the voice library could not be saved:", error);
 		useVoiceLibraryStore.setState({ persistFailed: action });
@@ -346,11 +345,8 @@ async function hydrateFromDisk(): Promise<void> {
 	const seeded = useVoiceLibraryStore.getState().voices;
 	let stored: SavedVoice[];
 	try {
-		const result = await commands.ttsReadVoiceLibrary();
-		if (result.status === "error") {
-			return;
-		}
-		stored = parseVoiceList(result.data.voices);
+		const result = await ttsReadVoiceLibrary();
+		stored = parseVoiceList(result.voices);
 	} catch {
 		// No backend, or the command failed: the mirror stands.
 		return;

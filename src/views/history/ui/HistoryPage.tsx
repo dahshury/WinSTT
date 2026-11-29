@@ -7,7 +7,6 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
-import { commands } from "@/bindings";
 import {
 	deleteHistoryRow,
 	effectiveText,
@@ -22,6 +21,7 @@ import {
 	useHistoryViewStore,
 } from "@/entities/transcription-history";
 import {
+	historySearch,
 	onHistoryRowAdded,
 	onHistoryRowDeleted,
 	onHistoryRowToggled,
@@ -86,21 +86,22 @@ async function searchHistoryPage(
 	query: string,
 	offset: number,
 ): Promise<{ entries: HistoryEntry[]; hasMore: boolean }> {
-	const response = await commands.historySearch(
-		query,
-		PAGE_SIZE,
-		offset,
-		["transcription"],
-		null,
-		null,
-	);
-	if (response.status === "error") {
+	try {
+		const response = await historySearch(
+			query,
+			PAGE_SIZE,
+			offset,
+			["transcription"],
+			null,
+			null,
+		);
+		return {
+			entries: response.transcriptions.map((hit) => hit.row),
+			hasMore: response.hasMore,
+		};
+	} catch {
 		return { entries: [], hasMore: false };
 	}
-	return {
-		entries: response.data.transcriptions.map((hit) => hit.row),
-		hasMore: response.data.hasMore,
-	};
 }
 
 function LongPressTranscript({
@@ -217,6 +218,8 @@ function HistoryEntryItem({
 	playingId,
 	query,
 }: HistoryEntryItemProps) {
+	const tCommon = useTranslations("common");
+	const t = useTranslations("history");
 	const text = effectiveText(entry);
 	const highlights = query ? computeHighlightRanges(text, query) : undefined;
 	const tagLabel = historyTagLabel(entry.historyTag);
@@ -246,7 +249,7 @@ function HistoryEntryItem({
 						<div className="flex gap-1">
 							<Tooltip content="Play recording">
 								<Button
-									aria-label="Play recording"
+									aria-label={t("entryPlayRecording")}
 									className="flex items-center gap-1 px-2 py-1 text-xs"
 									onClick={() => onPlay(entry.id)}
 								>
@@ -259,7 +262,7 @@ function HistoryEntryItem({
 								}
 							>
 								<Button
-									aria-label={entry.saved ? "Unpin" : "Pin"}
+									aria-label={entry.saved ? t("entryUnpin") : t("entryPin")}
 									className={`flex items-center gap-1 px-2 py-1 text-xs ${
 										entry.saved ? "text-warning" : ""
 									}`}
@@ -270,7 +273,7 @@ function HistoryEntryItem({
 							</Tooltip>
 							<Tooltip content="Delete">
 								<Button
-									aria-label="Delete"
+									aria-label={tCommon("delete")}
 									className="flex items-center gap-1 px-2 py-1 text-xs hover:text-error"
 									onClick={() => onDelete(entry.id)}
 								>
@@ -286,7 +289,7 @@ function HistoryEntryItem({
 				/>
 				{playingId === entry.id && audioUrl ? (
 					<audio
-						aria-label="Transcription recording playback"
+						aria-label={t("entryPlaybackAria")}
 						autoPlay
 						controls
 						src={audioUrl}
@@ -294,7 +297,7 @@ function HistoryEntryItem({
 						<track
 							default
 							kind="captions"
-							label="No captions available"
+							label={t("entryNoCaptions")}
 							srcLang="en"
 						/>
 					</audio>

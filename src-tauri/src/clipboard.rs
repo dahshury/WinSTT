@@ -9,11 +9,17 @@ use parking_lot::MutexGuard;
 #[cfg(target_os = "linux")]
 use std::process::Command;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 #[cfg(target_os = "linux")]
 use crate::utils::{is_kde_wayland, is_wayland};
+
+/// Emit `output:paste-error` — the one signal for every failed paste path
+/// (clipboard / preview / transcribe / loopback).
+pub fn emit_paste_error(app: &AppHandle) {
+    let _ = app.emit(crate::winstt::event_names::OUTPUT_PASTE_ERROR, ());
+}
 
 const SLOW_PASTE_PHASE_MS: u128 = 2_000;
 const ENIGO_LOCK_TIMEOUT_MS: u64 = 2_000;
@@ -738,7 +744,7 @@ pub fn paste_streaming_edit(
 }
 
 fn submit_after_dictation_paste_inner(app_handle: AppHandle) -> Result<(), ClipboardError> {
-    let settings = crate::winstt::commands::settings::read_settings(&app_handle);
+    let settings = crate::winstt::settings_store::read_settings(&app_handle);
     if !should_send_auto_submit(&settings, settings.core.paste_method) {
         return Ok(());
     }
@@ -765,7 +771,7 @@ pub fn submit_after_dictation_paste_on_main_thread(app_handle: &AppHandle) -> Re
         .run_on_main_thread(move || {
             if let Err(e) = submit_after_dictation_paste(app_for_submit.clone()) {
                 log::error!("auto-submit after streaming paste failed: {e}");
-                crate::winstt::commands::events::emit_paste_error(&app_for_submit);
+                emit_paste_error(&app_for_submit);
             }
         })
         .map_err(|e| format!("failed to schedule auto-submit on main thread: {e}"))
@@ -782,7 +788,7 @@ pub fn paste_streaming_edit_on_main_thread(
         .run_on_main_thread(move || {
             if let Err(e) = paste_streaming_edit(backspace_chars, text, app_for_paste.clone()) {
                 log::error!("streaming paste on main thread failed: {e}");
-                crate::winstt::commands::events::emit_paste_error(&app_for_paste);
+                emit_paste_error(&app_for_paste);
             }
         })
         .map_err(|e| format!("failed to schedule streaming paste on main thread: {e}"))
@@ -808,7 +814,7 @@ pub fn paste_on_main_thread(
             };
             if let Err(e) = result {
                 log::error!("paste on main thread failed: {e}");
-                crate::winstt::commands::events::emit_paste_error(&app_for_paste);
+                emit_paste_error(&app_for_paste);
             }
         })
         .map_err(|e| format!("failed to schedule paste on main thread: {e}"))
@@ -823,7 +829,7 @@ pub fn paste_replace_field_on_main_thread(
         .run_on_main_thread(move || {
             if let Err(e) = paste_replace_field(text, app_for_paste.clone()) {
                 log::error!("full-field replace paste on main thread failed: {e}");
-                crate::winstt::commands::events::emit_paste_error(&app_for_paste);
+                emit_paste_error(&app_for_paste);
             }
         })
         .map_err(|e| format!("failed to schedule full-field replace paste on main thread: {e}"))
@@ -836,7 +842,7 @@ fn paste_inner(
     select_all_first: bool,
 ) -> Result<(), ClipboardError> {
     let paste_started = Instant::now();
-    let settings = crate::winstt::commands::settings::read_settings(&app_handle);
+    let settings = crate::winstt::settings_store::read_settings(&app_handle);
     let core_settings = &settings.core;
     let general_settings = &settings.general;
     let paste_method = core_settings.paste_method;

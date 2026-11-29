@@ -43,10 +43,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
 use super::caret_join::{FILE_EXTENSIONS, left_boundary_ok, right_boundary_ok};
 use super::workspace_index::WorkspaceIndex;
+use crate::winstt::sync_ext::MutexExt;
 
 // ───────────────────────────── caps / knobs ─────────────────────────────
 
@@ -397,8 +398,8 @@ struct CacheSlot {
     index: Arc<FileRefIndex>,
 }
 
-static REF_INDEX_CACHE: Lazy<Mutex<HashMap<String, CacheSlot>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
+static REF_INDEX_CACHE: LazyLock<Mutex<HashMap<String, CacheSlot>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn cache_key(root: &Path) -> String {
     root.to_string_lossy().to_lowercase()
@@ -410,9 +411,7 @@ fn cache_key(root: &Path) -> String {
 pub fn ref_index_for_root(root: &Path, source: &WorkspaceIndex) -> Arc<FileRefIndex> {
     let key = cache_key(root);
     {
-        let cache = REF_INDEX_CACHE
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cache = REF_INDEX_CACHE.lock_recover();
         if let Some(slot) = cache.get(&key)
             && slot.built_at.elapsed() < CACHE_TTL
         {
@@ -420,9 +419,7 @@ pub fn ref_index_for_root(root: &Path, source: &WorkspaceIndex) -> Arc<FileRefIn
         }
     }
     let index = Arc::new(FileRefIndex::build(source));
-    let mut cache = REF_INDEX_CACHE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut cache = REF_INDEX_CACHE.lock_recover();
     cache.insert(
         key.clone(),
         CacheSlot {

@@ -207,7 +207,7 @@ export function LiveTranscriptionDisplayControl({
 				isListenMode
 					? LISTEN_MODE_DISPLAY_TOOLTIP
 					: realtimeLanguageUnavailable
-						? "The selected realtime model cannot stream the current source language."
+						? t("liveDisplayRealtimeLanguageUnavailable")
 						: undefined
 			}
 			hideReset={isListenMode || realtimeLanguageUnavailable}

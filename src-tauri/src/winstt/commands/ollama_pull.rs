@@ -26,6 +26,9 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
 
+#[cfg(test)]
+use crate::winstt::managers::ollama_manager::LlmWarmupOutcome;
+use crate::winstt::managers::ollama_manager::LlmWarmupStatus;
 use crate::winstt::managers::ollama_manager::global as ollama_manager;
 use crate::winstt::managers::{LlmManager, OllamaManager};
 
@@ -47,89 +50,10 @@ pub fn clear_pull_cancel(model: &str) {
     ollama_manager().clear_pull_cancel(model);
 }
 
-// ── Pull-progress event payload (plain `llm:pull-progress`, mirrors spec) ────────
-
-/// Coalesced status stage from the streaming `/api/pull` response.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, Type, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum OllamaPullProgressStatus {
-    Pulling,
-    Downloading,
-    Verifying,
-    Writing,
-    Success,
-    Error,
-    Cancelled,
-}
-
-/// Streaming progress event for a model pull — emitted on the plain `llm:pull-progress` channel.
-#[derive(Clone, Debug, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct OllamaPullProgress {
-    pub model: String,
-    pub status: OllamaPullProgressStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub status_text: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub digest: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub completed: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub total: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub percent: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
-// ── Warmup status payload (mirrors frontend models.ts LlmWarmupStatus) ───────────
-
-#[derive(Clone, Debug, Serialize, Deserialize, Type, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum LlmWarmupOutcome {
-    Ok,
-    ModelNotFound,
-    LoadFailed,
-    Unreachable,
-    Skipped,
-    Loading,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct LlmWarmupModelStatus {
-    pub model: String,
-    pub outcome: LlmWarmupOutcome,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error_body: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct LlmWarmupStatus {
-    pub endpoint: String,
-    pub in_progress: bool,
-    pub models: Vec<LlmWarmupModelStatus>,
-    pub ollama_installed: bool,
-    pub reachable: bool,
-    pub timestamp: f64,
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CancelPullResult {
     pub cancelled: bool,
-}
-
-/// Publish the latest warmup snapshot. Delegates to the process-global manager so
-/// `llm_manager::warmup` keeps its context-free signature.
-pub fn set_warmup_status(status: LlmWarmupStatus) {
-    ollama_manager().set_warmup_status(status);
-}
-
-/// Clear the warmup snapshot (renderer treats `null` as "no info, hide the banner").
-pub fn clear_warmup_status() {
-    ollama_manager().clear_warmup_status();
 }
 
 // ── Commands ────────────────────────────────────────────────────────────────────
@@ -185,12 +109,6 @@ mod tests {
         assert!(mgr.is_pull_cancelled(model));
         mgr.clear_pull_cancel(model);
         assert!(!mgr.is_pull_cancelled(model));
-    }
-
-    #[test]
-    fn pull_status_serializes_lowercase() {
-        let json = serde_json::to_string(&OllamaPullProgressStatus::Downloading).unwrap();
-        assert_eq!(json, "\"downloading\"");
     }
 
     #[test]

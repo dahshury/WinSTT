@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { commands } from "@/bindings";
 import { CONTEXT_PLAYGROUND_ENABLED } from "@/shared/config/debug-flags";
 import { TrayMenu } from "./TrayMenu";
@@ -13,19 +13,19 @@ interface OpenWindowCall {
 	y: number | null;
 }
 
-const originalOpenWindow = commands.openWindow;
+const originalOpenWindow = commands.windowOpen;
 let openWindowCalls: OpenWindowCall[] = [];
 
 beforeEach(() => {
 	openWindowCalls = [];
-	commands.openWindow = (async (name, x, y, width, height) => {
+	commands.windowOpen = (async (name, x, y, width, height) => {
 		openWindowCalls.push({ name, x, y, width, height });
 		return { status: "ok", data: null };
-	}) satisfies typeof commands.openWindow;
+	}) satisfies typeof commands.windowOpen;
 });
 
 afterEach(() => {
-	commands.openWindow = originalOpenWindow;
+	commands.windowOpen = originalOpenWindow;
 });
 
 describe("TrayMenu", () => {

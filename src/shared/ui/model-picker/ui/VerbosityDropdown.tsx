@@ -6,6 +6,7 @@ import {
 	VERBOSITY_OPTIONS,
 	type Verbosity,
 } from "../config/model-selector-options";
+import { useTranslations } from "use-intl";
 
 // Label-only options (Concise / Balanced / Verbose) on the shared `Switcher` —
 // the words carry the meaning, no icons needed.
@@ -30,9 +31,10 @@ export function VerbosityDropdown({
 	onChange,
 	value,
 }: VerbosityDropdownProps) {
+	const t = useTranslations("modelPicker");
 	return (
 		<fieldset
-			aria-label="Verbosity"
+			aria-label={t("verbosity")}
 			className={cn(
 				"m-0 w-full min-w-0 border-0 p-0",
 				disabled && "pointer-events-none opacity-60",

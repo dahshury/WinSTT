@@ -6,12 +6,12 @@
 //   • `transforms:failed`  → { reason }
 //
 // The renderer calls the generated commands directly:
-//   `apply_transform`         (no args; selection + paste internal)
-//   `apply_transform_preview` ({ text, feature, config })
+//   `transform_apply`         (no args; selection + paste internal)
+//   `transform_apply_preview` ({ text, feature, config })
 //   IPC.TRANSFORMS_APPLIED → event   `transforms:applied`
 //   IPC.TRANSFORMS_FAILED  → event   `transforms:failed`
 //
-// `apply_transform` is the end-to-end runtime path the global hotkey
+// `transform_apply` is the end-to-end runtime path the global hotkey
 // (`transforms.hotkey`, default `LCtrl+LShift+T`) ALSO calls via the public
 // `run_transform_pipeline` re-export below: capture selection → run the composed
 // transforms prompt (presets + custom modifiers) over the CONFIGURED provider →
@@ -43,6 +43,7 @@
 // `run_transform_pipeline`, the preview prompt/gate helpers, emit/history helpers,
 // and the `TransformProcessingGuard`.
 
+use crate::winstt::event_names;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -81,11 +82,6 @@ pub use capture::capture_selection_text;
 
 // ── event channel names (BYTE-IDENTICAL to WinSTT's IPC strings) ───────────────
 
-const EVT_APPLIED: &str = "transforms:applied";
-const EVT_FAILED: &str = "transforms:failed";
-const EVT_PROCESSING_START: &str = "transforms:processing-start";
-const EVT_PROCESSING_END: &str = "transforms:processing-end";
-
 /// Playground previews are diagnostic and user-driven; they should fail loudly
 /// instead of leaving the modal in a spinner forever on a slow local model.
 const PLAYGROUND_PREVIEW_TIMEOUT: Duration = Duration::from_secs(60);
@@ -112,7 +108,7 @@ impl TransformSource {
     }
 }
 
-/// Returned by `apply_transform` and mirrored on the `transforms:applied` event.
+/// Returned by `transform_apply` and mirrored on the `transforms:applied` event.
 /// Field shape matches the renderer's `TransformApplyResult` exactly so the
 /// generated-command round-trip + the toast's `onTransformApplied` reshape are
 /// both identities.
@@ -263,7 +259,7 @@ fn is_transforms_enabled(settings: &WinsttSettings) -> bool {
 
 fn emit_applied(app: &AppHandle, result: &TransformApplyResult) {
     let _ = app.emit(
-        EVT_APPLIED,
+        event_names::TRANSFORMS_APPLIED,
         serde_json::json!({
             "before": result.before,
             "after": result.after,
@@ -273,7 +269,10 @@ fn emit_applied(app: &AppHandle, result: &TransformApplyResult) {
 }
 
 fn emit_failed(app: &AppHandle, reason: &str) {
-    let _ = app.emit(EVT_FAILED, serde_json::json!({ "reason": reason }));
+    let _ = app.emit(
+        event_names::TRANSFORMS_FAILED,
+        serde_json::json!({ "reason": reason }),
+    );
 }
 
 fn selected_transform_model(settings: &WinsttSettings) -> Option<String> {
@@ -364,14 +363,14 @@ impl TransformProcessingGuard {
     fn new(app: &AppHandle) -> Self {
         crate::utils::show_recording_overlay(app);
         crate::tray::on_llm_thinking_start(app);
-        let _ = app.emit(EVT_PROCESSING_START, ());
+        let _ = app.emit(event_names::TRANSFORMS_PROCESSING_START, ());
         Self { app: app.clone() }
     }
 }
 
 impl Drop for TransformProcessingGuard {
     fn drop(&mut self) {
-        let _ = self.app.emit(EVT_PROCESSING_END, ());
+        let _ = self.app.emit(event_names::TRANSFORMS_PROCESSING_END, ());
         crate::tray::on_llm_thinking_stop(&self.app);
         crate::utils::hide_recording_overlay(&self.app);
     }
@@ -386,7 +385,7 @@ impl Drop for TransformProcessingGuard {
 /// `transforms:failed` (or an empty result for the no-selection hint) and returns
 /// the empty/partial result. NEVER errors past this layer.
 ///
-/// Both the `apply_transform` command (renderer `applyTransform()`) and the
+/// Both the `transform_apply` command (renderer `applyTransform()`) and the
 /// global `transforms.hotkey` action call THIS, so the two entry points are
 /// byte-identical (mirrors `runTransformPipeline`, shared by the IPC handler and
 /// the uIOhook listener in the reference build).
@@ -526,7 +525,7 @@ pub async fn run_transform_pipeline(app: &AppHandle) -> TransformApplyResult {
 
 // ── commands ───────────────────────────────────────────────────────────────────
 
-/// `apply_transform` — end-to-end Transforms pipeline (renderer `applyTransform()`
+/// `transform_apply` — end-to-end Transforms pipeline (renderer `applyTransform()`
 /// + the `transforms.hotkey` global-hotkey path). Delegates to
 /// [`run_transform_pipeline`] so the command and the hotkey are byte-identical.
 ///
@@ -534,7 +533,7 @@ pub async fn run_transform_pipeline(app: &AppHandle) -> TransformApplyResult {
 /// and the toast would never fire.
 #[tauri::command]
 #[specta::specta]
-pub async fn apply_transform(app: AppHandle) -> Result<TransformApplyResult, String> {
+pub async fn transform_apply(app: AppHandle) -> Result<TransformApplyResult, String> {
     Ok(run_transform_pipeline(&app).await)
 }
 
@@ -566,7 +565,7 @@ pub struct LlmPreviewConfig {
     pub custom_modifiers: Vec<SettingsCustomModifier>,
 }
 
-/// `apply_transform_preview` — Playground preview (renderer `runLlmPreview`).
+/// `transform_apply_preview` — Playground preview (renderer `runLlmPreview`).
 /// Runs `text` through the chosen feature's full composed pipeline WITHOUT
 /// touching selection / clipboard / paste. `feature` is "dictation" | "transforms";
 /// an explicit `config` overrides the feature's saved presets/modifiers/model AND
@@ -575,7 +574,7 @@ pub struct LlmPreviewConfig {
 /// the selected provider exactly like the runtime path.
 #[tauri::command]
 #[specta::specta]
-pub async fn apply_transform_preview(
+pub async fn transform_apply_preview(
     app: AppHandle,
     llm_manager: State<'_, Arc<LlmManager>>,
     text: String,

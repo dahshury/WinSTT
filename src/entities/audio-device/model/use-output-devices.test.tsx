@@ -1,11 +1,16 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
 	act,
 	type RenderHookResult,
 	renderHook,
 	waitFor,
 } from "@testing-library/react";
-import { IPC } from "@test/mocks/legacy-ipc";
+import {
+	emitNativeEvent,
+	mockCommand,
+	nativeListenerCount,
+} from "@test/native";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
 import {
 	_resetOutputDevicesCacheForTests,
 	useOutputDevices,
@@ -39,8 +44,6 @@ interface FakeMediaDevices {
 
 let enumResult: FakeDevice[] = [];
 let enumCallCount = 0;
-
-type NativeBridgeListener = (...args: unknown[]) => void;
 
 function installFakeMediaDevices(): {
 	mediaDevices: FakeMediaDevices;
@@ -85,90 +88,22 @@ function removeMediaDevices(): void {
 	});
 }
 
-function installFakeNativeBridge(): Map<string, NativeBridgeListener[]> {
-	const listeners = new Map<string, NativeBridgeListener[]>();
-	const original = window.nativeBridge;
-	window.nativeBridge = {
-		...original,
-		on: (channel, cb) => {
-			const list = listeners.get(channel) ?? [];
-			list.push(cb);
-			listeners.set(channel, list);
-			return () => {
-				listeners.set(
-					channel,
-					(listeners.get(channel) ?? []).filter((listener) => listener !== cb),
-				);
-			};
-		},
-	};
-	return listeners;
-}
-
-function fireNativeBridgeEvent(
-	listeners: Map<string, NativeBridgeListener[]>,
-	channel: string,
-	...args: unknown[]
-): void {
-	for (const cb of listeners.get(channel) ?? []) {
-		cb(...args);
-	}
-}
-
 interface FakeBackendDevice {
 	index: number;
 	isDefault: boolean;
 	name: string;
 }
 
-// The `get/refresh_audio_output_devices` commands are now TYPED — their wrappers
-// call the generated `commands.*` which bottom out in `@tauri-apps/api/core`
-// `invoke` (NOT `window.nativeBridge.invoke`). `use-input-devices.test.tsx`
-// registers a PROCESS-GLOBAL `mock.module("@tauri-apps/api/core")` that never
-// tears down, so we must re-register our OWN ("last registration wins") that
-// serves the OUTPUT-device list from a shared mutable reference. The mock reads
-// `outputDeviceState.devices` live so a hot-plug mid-test is reflected. Events
-// still flow through `window.nativeBridge.on`.
-const OUTPUT_DEVICE_CMDS = new Set([
-	"get_audio_output_devices",
-	"refresh_audio_output_devices",
-]);
-
-let outputDeviceState: { devices: FakeBackendDevice[] } = { devices: [] };
-
-mock.module("@tauri-apps/api/core", () => ({
-	invoke: (cmd: string) =>
-		Promise.resolve(
-			OUTPUT_DEVICE_CMDS.has(cmd) ? outputDeviceState.devices : undefined,
-		),
-	// `bindings.ts` imports `Channel` too; an unused stub keeps the binding satisfied.
-	Channel: class {},
-}));
-
-// A native bridge that records event listeners; the backend OUTPUT-device list
-// is served from the `@tauri-apps/api/core` mock above (via the shared
-// `outputDeviceState`). Mutating `state.devices` then firing
-// `AUDIO_OUTPUT_DEVICES_CHANGED` simulates a real-time hot-plug push.
-function installFakeBackendBridge(state: { devices: FakeBackendDevice[] }): {
-	listeners: Map<string, NativeBridgeListener[]>;
-} {
-	const listeners = new Map<string, NativeBridgeListener[]>();
-	outputDeviceState = state;
-	window.nativeBridge = {
-		...window.nativeBridge,
-		on: (channel, cb) => {
-			const list = listeners.get(channel) ?? [];
-			list.push(cb);
-			listeners.set(channel, list);
-			return () => {
-				listeners.set(
-					channel,
-					(listeners.get(channel) ?? []).filter((listener) => listener !== cb),
-				);
-			};
-		},
-	};
-	return { listeners };
+// The backend OUTPUT-device list is served by faking the generated
+// `get/audio_refresh_output_devices` commands from a shared mutable reference,
+// read live so a hot-plug mid-test is reflected. Unfaked (the default), both
+// resolve `undefined` and the wrappers fall back to `[]`.
+function installFakeBackendDevices(state: {
+	devices: FakeBackendDevice[];
+}): void {
+	const serve = () => state.devices as never;
+	mockCommand("audio_list_output_devices", serve);
+	mockCommand("audio_refresh_output_devices", serve);
 }
 
 beforeEach(() => {
@@ -191,9 +126,6 @@ afterEach(async () => {
 	} catch {
 		// ignore
 	}
-	// Clear the shared device list the typed-command core mock reads, so a stale
-	// list can't leak into a later test.
-	outputDeviceState = { devices: [] };
 	_resetOutputDevicesCacheForTests();
 });
 
@@ -297,7 +229,6 @@ describe("useOutputDevices", () => {
 	});
 
 	test("re-enumerates when the app-level devicechange broadcast fires", async () => {
-		const listeners = installFakeNativeBridge();
 		installFakeMediaDevices();
 		enumResult = [
 			{ deviceId: "spk-1", kind: "audiooutput", label: "Speakers A" },
@@ -310,7 +241,7 @@ describe("useOutputDevices", () => {
 			{ deviceId: "spk-4", kind: "audiooutput", label: "Broadcast Headset" },
 		];
 		act(() => {
-			fireNativeBridgeEvent(listeners, IPC.AUDIO_DEVICECHANGE_DETECTED, {});
+			emitNativeEvent(NATIVE_EVENTS.AUDIO_DEVICECHANGE_DETECTED, {});
 		});
 		await waitFor(() => expect(result.current.devices.length).toBe(2));
 		expect(result.current.devices[1]?.label).toBe("Broadcast Headset");
@@ -387,8 +318,7 @@ describe("useOutputDevices", () => {
 	});
 
 	test("sources the device list from the backend push, joining browser deviceIds by name, and surfaces a hot-plug the browser is stale about", async () => {
-		const savedBridge = window.nativeBridge;
-		try {
+		{
 			// The browser knows the speakers (so the name→deviceId join resolves) but
 			// its enumerateDevices() stays STALE across the later hot-plug.
 			installFakeMediaDevices();
@@ -399,16 +329,16 @@ describe("useOutputDevices", () => {
 			const state: { devices: FakeBackendDevice[] } = {
 				devices: [{ index: 0, name: "Speakers A", isDefault: true }],
 			};
-			const { listeners } = installFakeBackendBridge(state);
+			installFakeBackendDevices(state);
 
 			const { result } = renderTrackedHook();
 			await waitFor(() =>
 				expect(
-					listeners.get(IPC.AUDIO_OUTPUT_DEVICES_CHANGED)?.length ?? 0,
+					nativeListenerCount(NATIVE_EVENTS.AUDIO_OUTPUT_DEVICES_CHANGED),
 				).toBe(1),
 			);
 			act(() => {
-				fireNativeBridgeEvent(listeners, IPC.AUDIO_OUTPUT_DEVICES_CHANGED, {
+				emitNativeEvent(NATIVE_EVENTS.AUDIO_OUTPUT_DEVICES_CHANGED, {
 					devices: state.devices,
 				});
 			});
@@ -426,7 +356,7 @@ describe("useOutputDevices", () => {
 			// Hot-plug a headset. The native watcher pushes the new list even though
 			// navigator.mediaDevices.enumerateDevices() (enumResult) is unchanged.
 			act(() => {
-				fireNativeBridgeEvent(listeners, IPC.AUDIO_OUTPUT_DEVICES_CHANGED, {
+				emitNativeEvent(NATIVE_EVENTS.AUDIO_OUTPUT_DEVICES_CHANGED, {
 					devices: [
 						{ index: 0, name: "Speakers A", isDefault: false },
 						{ index: 1, name: "USB Headset", isDefault: true },
@@ -444,8 +374,6 @@ describe("useOutputDevices", () => {
 			expect(headset?.deviceId).toBe("USB Headset");
 			expect(headset?.isDefault).toBe(true);
 			expect(result.current.defaultDevice?.label).toBe("USB Headset");
-		} finally {
-			window.nativeBridge = savedBridge;
 		}
 	});
 

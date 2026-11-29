@@ -2,7 +2,6 @@ import { create } from "zustand";
 import type { DownloadProgressPayload as IpcDownloadProgressPayload } from "@/shared/api/ipc-client";
 import {
 	cancelModelDownloadQuant as ipcCancelModelDownloadQuant,
-	cancelDownload as ipcCancelDownload,
 	deleteModelCache as ipcDeleteModelCache,
 	deleteModelQuantization as ipcDeleteModelQuantization,
 	pauseModelDownload as ipcPauseModelDownload,
@@ -64,7 +63,6 @@ function ownerPatch(owner: SttDownloadOwner | undefined) {
 interface DownloadState {
 	/** Apply one backend-authoritative lifecycle frame. Lower/equal revisions are ignored. */
 	applyLifecycleSnapshot: (snapshot: SttModelLifecycleSnapshot) => void;
-	cancelDownload: () => void;
 	cancelled: boolean;
 	/** Per-quant cancel — drops the in-flight download for one variant
 	 *  WITHOUT touching others. Leaves previously-completed files cached;
@@ -228,11 +226,6 @@ export const useDownloadStore = create<DownloadState>()((set) => ({
 				cancelled: false,
 			});
 		}
-	},
-	cancelDownload: () => {
-		void ipcCancelDownload().catch((e) =>
-			console.error("model download cancel failed", e),
-		);
 	},
 	discardCache: (modelId: string) => {
 		void ipcDeleteModelCache(modelId).catch((e) =>

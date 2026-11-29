@@ -55,51 +55,6 @@ fn vibevoice_device(providers: &[Accelerator]) -> (AllocationDevice, i32) {
     }
 }
 
-/// One-shot 16 kHz → 24 kHz resample via rubato `Fft` (mirrors tone.rs's 16→8 helper; the same
-/// resampler `FrameResampler` uses). Chunked `FixedSync::Input` processing with a final
-/// zero-padded flush chunk to drain the FFT overlap tail, trimmed to the exact 3:2 output length.
-fn resample_16k_to_24k(audio: &[f32]) -> Vec<f32> {
-    use rubato::{Fft, FixedSync, Resampler as _, audioadapter_buffers::direct::InterleavedSlice};
-    const CHUNK_IN: usize = 1024;
-    let mut resampler = match Fft::<f32>::new(
-        INPUT_SAMPLE_RATE,
-        MODEL_SAMPLE_RATE,
-        CHUNK_IN,
-        1,
-        FixedSync::Input,
-    ) {
-        Ok(r) => r,
-        // If the resampler can't be built, fall back to naive 2× repeat-thin (still 24 kHz-ish);
-        // structurally unreachable for these fixed rates.
-        Err(_) => {
-            return audio.iter().flat_map(|&s| [s, s, s]).step_by(2).collect();
-        }
-    };
-    let expected = audio.len() * MODEL_SAMPLE_RATE / INPUT_SAMPLE_RATE;
-    let mut out: Vec<f32> = Vec::with_capacity(expected + CHUNK_IN * 2);
-    let mut idx = 0usize;
-    // One extra zero chunk past the input end flushes the resampler's overlap tail.
-    while idx < audio.len() + CHUNK_IN {
-        let end = (idx + CHUNK_IN).min(audio.len());
-        let mut buf: Vec<f32> = if idx < audio.len() {
-            audio[idx..end].to_vec()
-        } else {
-            Vec::new()
-        };
-        if buf.len() < CHUNK_IN {
-            buf.resize(CHUNK_IN, 0.0);
-        }
-        if let Ok(input) = InterleavedSlice::new(buf.as_slice(), 1, CHUNK_IN)
-            && let Ok(o) = resampler.process(&input, None)
-        {
-            out.extend(o.take_data());
-        }
-        idx += CHUNK_IN;
-    }
-    out.truncate(expected);
-    out
-}
-
 struct VibeVoicePromptScaffold {
     system: Vec<i64>,
     newline: Vec<i64>,
@@ -359,7 +314,8 @@ impl Transcriber for VibeVoiceEngine {
         if audio.is_empty() {
             return Ok(Transcription::default());
         }
-        let audio_24k = resample_16k_to_24k(audio);
+        let audio_24k =
+            crate::audio_toolkit::resample_mono(audio, INPUT_SAMPLE_RATE, MODEL_SAMPLE_RATE);
         let duration_sec = audio_24k.len() as f32 / MODEL_SAMPLE_RATE as f32;
         let (audio_features, n_frames) = self.encode_audio(&audio_24k)?;
         if n_frames == 0 {
@@ -576,7 +532,7 @@ mod tests {
         let wave: Vec<f32> = (0..16_000)
             .map(|i| (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 16_000.0).sin())
             .collect();
-        let out = resample_16k_to_24k(&wave);
+        let out = crate::audio_toolkit::resample_mono(&wave, INPUT_SAMPLE_RATE, MODEL_SAMPLE_RATE);
         assert_eq!(out.len(), 24_000);
         let rms = (out.iter().map(|x| x * x).sum::<f32>() / out.len() as f32).sqrt();
         assert!((rms - 0.707).abs() < 0.05, "rms {rms} not sine-like");

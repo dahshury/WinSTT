@@ -1,7 +1,6 @@
 import {
 	commands,
 	type ObservabilityIssue as BindingObservabilityIssue,
-	type Result,
 } from "@/bindings";
 import { callPlugin } from "../adapter/plugins";
 import {
@@ -14,14 +13,8 @@ import {
 	hasNativeRuntime,
 	noop,
 	onCast,
+	unwrapResult,
 } from "../native-boundary";
-
-function unwrapResult<T, E>(result: Result<T, E>): T {
-	if (result.status === "ok") {
-		return result.data;
-	}
-	throw result.error;
-}
 
 async function nativeOrPreview<T>(
 	command: () => Promise<T>,
@@ -166,16 +159,6 @@ export const clipboardWriteText = (text: string) =>
 		{ operation: "writeText" },
 	);
 
-export const clipboardClear = () =>
-	commandOrDefault<ClipboardOperateResponse>(
-		"clipboard_clear",
-		async () =>
-			(await callPlugin("clipboard:operate", {
-				operation: "clear",
-			})) as ClipboardOperateResponse,
-		{ operation: "clear" },
-	);
-
 export interface UpdaterStatusEntry {
 	/** Only present when status === "downloading". Pass-through from
 	 *  the updater's `download-progress` payload. */
@@ -198,18 +181,16 @@ export interface UpdaterStatusEntry {
 
 export const updaterGetStatusHistory = () =>
 	commandOrDefault<UpdaterStatusEntry[]>(
-		"winstt_updater_get_status_history",
-		async () =>
-			(await commands.winsttUpdaterGetStatusHistory()) as UpdaterStatusEntry[],
+		"updater_status_history",
+		async () => (await commands.updaterStatusHistory()) as UpdaterStatusEntry[],
 		[],
 	);
 
 export const updaterClearStatusHistory = () =>
 	commandOrDefault<{ cleared: true }>(
-		"winstt_updater_clear_status_history",
+		"updater_clear_status_history",
 		async () => ({
-			cleared: (await commands.winsttUpdaterClearStatusHistory())
-				.cleared as true,
+			cleared: (await commands.updaterClearStatusHistory()).cleared as true,
 		}),
 		{ cleared: true },
 	);
@@ -228,7 +209,7 @@ export interface UpdaterCheckNowOptions {
 
 export const updaterCheckNow = (options?: UpdaterCheckNowOptions) =>
 	commandOrDefault<UpdaterCheckNowResult>(
-		"winstt_updater_check_and_download",
+		"updater_check_and_download",
 		async () =>
 			(await checkAndDownloadUpdate(
 				options?.includePrereleaseUpdates,
@@ -252,7 +233,7 @@ export interface UpdaterQuitAndInstallResult {
  */
 export const updaterQuitAndInstall = () =>
 	commandOrDefault<UpdaterQuitAndInstallResult>(
-		"winstt_updater_install",
+		"updater_install",
 		async () =>
 			(await installPendingUpdateAndRelaunch()) as UpdaterQuitAndInstallResult,
 		{ triggered: false },
@@ -332,10 +313,10 @@ export interface TranscriptionHistoryEntry {
 
 export const fetchTranscriptionHistory = () =>
 	commandOrDefault(
-		"history_get_all",
+		"history_list_all",
 		async () =>
 			unwrapResult(
-				await commands.historyGetAll(),
+				await commands.historyListAll(),
 			) as TranscriptionHistoryEntry[],
 		[],
 	);
@@ -362,10 +343,10 @@ export interface TransformHistoryEntry extends TranscriptionHistoryEntry {
 
 export const fetchTransformHistory = () =>
 	commandOrDefault(
-		"transform_history_get_all",
+		"history_list_transforms",
 		async () =>
 			unwrapResult(
-				await commands.transformHistoryGetAll(),
+				await commands.historyListTransforms(),
 			) as TransformHistoryEntry[],
 		[],
 	);
@@ -374,7 +355,7 @@ export const clearTransformHistory = () =>
 	nativeOrPreview(
 		async () =>
 			requireCleared(
-				unwrapResult(await commands.transformHistoryClear()),
+				unwrapResult(await commands.historyClearTransforms()),
 				"Transform history clear",
 			),
 		{ cleared: true },
@@ -382,7 +363,7 @@ export const clearTransformHistory = () =>
 
 export const deleteTransformHistoryEntry = (id: string) =>
 	nativeOrPreview(
-		async () => unwrapResult(await commands.transformHistoryDelete(id)),
+		async () => unwrapResult(await commands.historyDeleteTransform(id)),
 		{ deleted: false },
 	);
 
@@ -417,9 +398,9 @@ export interface TtsHistoryEntry {
 
 export const fetchTtsHistory = () =>
 	commandOrDefault(
-		"tts_history_get_all",
+		"history_list_tts",
 		async () =>
-			unwrapResult(await commands.ttsHistoryGetAll()) as TtsHistoryEntry[],
+			unwrapResult(await commands.historyListTts()) as TtsHistoryEntry[],
 		[],
 	);
 
@@ -427,7 +408,7 @@ export const clearTtsHistory = () =>
 	nativeOrPreview(
 		async () =>
 			requireCleared(
-				unwrapResult(await commands.ttsHistoryClear()),
+				unwrapResult(await commands.historyClearTts()),
 				"Text-to-speech history clear",
 			),
 		{ cleared: true },
@@ -435,7 +416,7 @@ export const clearTtsHistory = () =>
 
 export const deleteTtsHistoryEntry = (id: string) =>
 	nativeOrPreview(
-		async () => unwrapResult(await commands.ttsHistoryDelete(id)),
+		async () => unwrapResult(await commands.historyDeleteTts(id)),
 		{ deleted: false },
 	);
 
@@ -456,8 +437,8 @@ export const loadTranscriptionHistoryAudio = (id: string) =>
 /** Load a TTS run's saved synthesis audio as a data URI (WAV or MP3), or null. */
 export const loadTtsHistoryAudio = (id: string) =>
 	commandOrDefault(
-		"tts_history_load_audio",
-		async () => unwrapResult(await commands.ttsHistoryLoadAudio(id)),
+		"history_load_tts_audio",
+		async () => unwrapResult(await commands.historyLoadTtsAudio(id)),
 		null,
 	);
 
@@ -475,8 +456,8 @@ export interface WordTiming {
  */
 export const alignTranscriptionHistoryAudio = (id: string) =>
 	commandOrDefault(
-		"align_words",
-		async () => unwrapResult(await commands.alignWords(id)) as WordTiming[],
+		"stt_align_words",
+		async () => unwrapResult(await commands.sttAlignWords(id)) as WordTiming[],
 		[],
 	);
 
@@ -545,23 +526,6 @@ export const onTransformHistoryAdded = (
 export const onTransformHistoryDeleted = (
 	cb: (payload: { id: string }) => void,
 ) => onCast<{ id: string }>(IPC.TRANSFORM_HISTORY_DELETED, cb);
-
-export const onFileTranscriptionProgress = (
-	cb: (data: { fileName: string; progress: number; message: string }) => void,
-) => onCast(IPC.FILE_TRANSCRIPTION_PROGRESS, cb);
-
-export const onFileTranscriptionComplete = (
-	cb: (data: {
-		requestId: string;
-		fileName: string;
-		text: string;
-		outputPath: string;
-	}) => void,
-) => onCast(IPC.FILE_TRANSCRIPTION_COMPLETE, cb);
-
-export const onFileTranscriptionError = (
-	cb: (data: { requestId: string; fileName: string; error: string }) => void,
-) => onCast(IPC.FILE_TRANSCRIPTION_ERROR, cb);
 
 // Multi-file transcription queue
 export type FileQueueStatus =
@@ -667,8 +631,8 @@ export const fileQueueDiscardAll = () =>
 /** One-shot read of the busy flag — for windows mounted after the edge-triggered broadcast. */
 export const fileQueueGetActive = () =>
 	commandOrDefault(
-		"file_transcribe_get_active",
-		() => commands.fileTranscribeGetActive(),
+		"file_transcribe_active",
+		() => commands.fileTranscribeActive(),
 		false,
 	);
 
@@ -688,7 +652,11 @@ export const onFileQueueActive = (cb: (data: { active: boolean }) => void) =>
 // Resolves `true` once the text is on the clipboard, `false` when there's no
 // completed entry / it's empty / the clipboard write fails.
 export const copyLastTranscript = (): Promise<boolean> =>
-	commandOrDefault("copy_last_transcript", commands.copyLastTranscript, false);
+	commandOrDefault(
+		"history_copy_last_transcript",
+		commands.historyCopyLastTranscript,
+		false,
+	);
 
 // ── Diagnostics ──────────────────────────────────────────────────────
 // Open the log folder in the OS file explorer through the direct native helper.
@@ -756,7 +724,7 @@ export const webviewDiagLog = (
 ): void => {
 	// Fire-and-forget: a failed diag log must never throw into the caller (and
 	// outside a Tauri runtime the generated invoke rejects).
-	void commands.winsttDiag(label, level, message).catch(noop);
+	void commands.diagLogRenderer(label, level, message).catch(noop);
 };
 
 export interface OpenCustomModelsFolderResult {
@@ -768,7 +736,7 @@ export interface OpenCustomModelsFolderResult {
 export const openCustomModelsFolder =
 	(): Promise<OpenCustomModelsFolderResult> =>
 		commandOrDefault(
-			"open_custom_models_folder",
+			"stt_open_custom_models_folder",
 			async () =>
 				(await callPlugin(
 					"opener:custom-models",

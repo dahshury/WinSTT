@@ -1,25 +1,11 @@
-import { describe, expect, mock, test } from "bun:test";
-import * as realBindings from "@/shared/api/ipc-client";
-
-// picker-helpers pulls `ipcSend` (for `close()`) and a couple of pure helpers
-// from the model-picker barrel. bun's `mock.module` is process-GLOBAL and
-// persistent across files, so an INCOMPLETE stub here would drop every other
-// export of these modules (and replace `resolveEffectiveQuant` with a landmine
-// `() => ""`) for every test file that runs later in the same process —
-// stranding e.g. the STT selector trigger on a bogus "FP32" quant. Spread the
-// REAL modules and override ONLY `ipcSend`, so the mock is a harmless superset.
-mock.module("@/shared/api/ipc-client", () => ({
-	...realBindings,
-	ipcSend: () => undefined,
-}));
-
-const {
+import { describe, expect, test } from "bun:test";
+import {
 	DEFAULT_MODEL_PICKER_MODE,
 	DESIRED_HEIGHT,
 	DESIRED_WIDTH,
 	desiredSizeForMode,
 	normalizeDetachedModelPickerMode,
-} = await import("./picker-helpers");
+} from "./picker-helpers";
 
 describe("normalizeDetachedModelPickerMode", () => {
 	test("recognizes the new realtime / cloud STT and TTS modes", () => {

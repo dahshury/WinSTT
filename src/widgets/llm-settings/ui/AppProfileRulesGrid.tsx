@@ -116,7 +116,7 @@ export function ConfigurationPickerCell({
 		>
 			{showNavigation ? (
 				<Button
-					aria-label="Previous preset"
+					aria-label={t("appProfilePreviousConfiguration")}
 					className={cn(
 						navButtonClass,
 						"border-divider-strong border-e border-solid",
@@ -146,7 +146,7 @@ export function ConfigurationPickerCell({
 			/>
 			{showNavigation ? (
 				<Button
-					aria-label="Next preset"
+					aria-label={t("appProfileNextConfiguration")}
 					className={cn(
 						navButtonClass,
 						"border-divider-strong border-s border-solid",

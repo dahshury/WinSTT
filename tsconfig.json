@@ -44,7 +44,7 @@
     "allowUnreachableCode": false,
     "allowUnusedLabels": false
   },
-  "include": ["src", "spec"],
+  "include": ["src"],
   "exclude": [
     "**/*.test.ts",
     "**/*.test.tsx",

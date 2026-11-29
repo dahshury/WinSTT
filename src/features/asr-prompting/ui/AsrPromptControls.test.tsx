@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { useSettingsStore } from "@/entities/setting";
 import { AsrPromptControls } from "./AsrPromptControls";
 import { useSeparateCleanupConfirmation } from "./use-separate-cleanup-confirmation";
@@ -58,9 +58,7 @@ describe("audio instruction controls", () => {
 				<AsrPromptControls />
 			</IntlProvider>,
 		);
-		fireEvent.click(
-			screen.getByRole("button", { name: "Custom instruction", exact: true }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "Custom instruction" }));
 		expect(useSettingsStore.getState().settings.llm.dictation.enabled).toBe(
 			true,
 		);
@@ -88,9 +86,7 @@ describe("audio instruction controls", () => {
 			</IntlProvider>,
 		);
 		expect(screen.queryByText("Use cleanup presets")).toBeNull();
-		fireEvent.click(
-			screen.getByRole("button", { name: "Custom instruction", exact: true }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "Custom instruction" }));
 		expect(useSettingsStore.getState().settings.llm.dictation.enabled).toBe(
 			true,
 		);
@@ -107,7 +103,7 @@ describe("audio instruction controls", () => {
 			</IntlProvider>,
 		);
 		fireEvent.click(
-			screen.getByRole("button", { name: "Use cleanup presets", exact: true }),
+			screen.getByRole("button", { name: "Use cleanup presets" }),
 		);
 		const state = useSettingsStore.getState().settings;
 		expect(state.model.asrPromptSource).toBe("cleanupPresets");

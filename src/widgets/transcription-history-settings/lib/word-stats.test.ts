@@ -5,7 +5,7 @@ import {
 	buildHeatmap,
 	dayRangeBounds,
 	filterEntriesByDateRange,
-	formatDuration,
+	formatDurationMs,
 	formatUsd,
 	formatWpm,
 	intensityLevel,
@@ -321,19 +321,19 @@ describe("intensityLevel", () => {
 	});
 });
 
-describe("formatDuration", () => {
+describe("formatDurationMs", () => {
 	test("uses <1s sentinel for sub-second durations", () => {
-		expect(formatDuration(0)).toBe("<1s");
-		expect(formatDuration(999)).toBe("<1s");
+		expect(formatDurationMs(0)).toBe("<1s");
+		expect(formatDurationMs(999)).toBe("<1s");
 	});
 
 	test("formats sub-minute durations as Ns", () => {
-		expect(formatDuration(45_000)).toBe("45s");
+		expect(formatDurationMs(45_000)).toBe("45s");
 	});
 
 	test("formats over-minute durations as Mm SSs (zero-padded seconds)", () => {
-		expect(formatDuration(65_000)).toBe("1m 05s");
-		expect(formatDuration(3 * 60_000 + 12_000)).toBe("3m 12s");
+		expect(formatDurationMs(65_000)).toBe("1m 05s");
+		expect(formatDurationMs(3 * 60_000 + 12_000)).toBe("3m 12s");
 	});
 });
 

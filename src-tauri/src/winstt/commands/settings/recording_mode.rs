@@ -6,7 +6,7 @@
 //    mic-driven dictation through the normal transcription/paste path, and
 //    disarm the wake-word detector. Runtime state, rather than the previous mode
 //    label, is authoritative: that also repairs a stale capture left behind by an
-//    earlier or racing transition. This half must stay short — `start_listen`
+//    earlier or racing transition. This half must stay short — `listen_start`
 //    waits on that guard, so holding it across a model load would deadlock.
 //
 // 2. PREPARATION (background worker, published as `recording:mode-transition`):
@@ -16,7 +16,7 @@
 //      * Listen → Ptt/Toggle/Wakeword reloads the main model (otherwise the swap
 //        happened lazily inside the first decode — the user finished a whole
 //        utterance before anything came back);
-//      * → Listen keeps its renderer-driven start (`start_listen` owns the device
+//      * → Listen keeps its renderer-driven start (`listen_start` owns the device
 //        + native-streaming model choice), so the worker hands the phase off to it
 //        rather than duplicating that policy here;
 //      * → Wakeword builds the KWS session on arm.
@@ -32,7 +32,7 @@ use crate::winstt::commands::mode_transition;
 use crate::winstt::settings_schema::{RecordingMode, WinsttSettings};
 use crate::winstt::settings_store::read_settings_raw;
 
-/// Ceiling on the renderer-driven Listen start. `start_listen` settles the phase
+/// Ceiling on the renderer-driven Listen start. `listen_start` settles the phase
 /// itself; this only exists so a renderer that never issues the call (it bailed on
 /// the model gate, or the window went away mid-switch) can't strand the switcher
 /// in a permanent spinner.
@@ -78,7 +78,7 @@ pub(super) fn apply_recording_mode_runtime_settings(
 enum PreparationOutcome {
     /// The new mode can transcribe now.
     Ready,
-    /// The phase was handed to `start_listen`, which settles it.
+    /// The phase was handed to `listen_start`, which settles it.
     AwaitingListenStart,
 }
 
@@ -139,7 +139,7 @@ fn prepare_mode(
         ensure_dictation_model_ready(app, generation)?;
     }
     match to {
-        // Renderer-driven: `useListenMode` issues `start_listen`, which loads the
+        // Renderer-driven: `useListenMode` issues `listen_start`, which loads the
         // native-streaming model and then settles this phase.
         RecordingMode::Listen => Ok(PreparationOutcome::AwaitingListenStart),
         RecordingMode::Wakeword => {
@@ -162,7 +162,7 @@ fn ensure_dictation_model_ready(app: &AppHandle, generation: u64) -> Result<(), 
     // A newer switch claimed the engine while this one waited for the lock (the
     // user typed listen → ptt → listen faster than a load takes). It already owns
     // the UI phase, and loading the main model now would evict the streaming model
-    // `start_listen` just installed.
+    // `listen_start` just installed.
     if !mode_transition::is_current_generation(generation) {
         log::debug!("[recording-mode] skipping a superseded dictation-model reload");
         return Ok(());
@@ -317,7 +317,7 @@ mod tests {
             RecordingMode::Listen,
             RecordingMode::Wakeword
         ));
-        // Entering Listen is `start_listen`'s job, and the mic-driven modes all
+        // Entering Listen is `listen_start`'s job, and the mic-driven modes all
         // share one already-resident model.
         assert!(!requires_main_model_reload(
             RecordingMode::Ptt,

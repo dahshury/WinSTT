@@ -22,14 +22,15 @@
 //     during DirectML session creation avoids a Windows GPU/compositor deadlock.
 //     READY_TIMEOUT_MS and SPLASH_MAX_LIFETIME_MS remain failure backstops.
 
+use crate::winstt::sync_ext::MutexExt;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// Splash window label. Not in the WINDOW_SPECS table (windows.rs) because it is
-/// a transient startup-only window with no IPC and no lazy `open_window` path.
+/// a transient startup-only window with no IPC and no lazy `window_open` path.
 pub const SPLASH_LABEL: &str = "splash";
 
 /// Hard backstop: the ready-watcher normally hands off to the real window within a
@@ -94,7 +95,7 @@ static READY_SIGNAL: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
 /// notification — the classic condvar store-then-notify handshake.
 fn pulse_ready_signal() {
     let (lock, cvar) = &READY_SIGNAL;
-    drop(lock.lock().unwrap_or_else(PoisonError::into_inner));
+    drop(lock.lock_recover());
     cvar.notify_all();
 }
 
@@ -177,20 +178,12 @@ fn replay_startup_progress(app: &AppHandle) {
 pub fn emit_startup_progress(app: &AppHandle, label: &str) {
     let phase = STARTUP_PROGRESS_PHASE.fetch_add(1, Ordering::SeqCst) + 1;
     let payload = startup_progress_payload(label, phase, startup_percent_for_phase(phase));
-    let _ = app.emit(
-        crate::winstt::commands::events::names::STARTUP_PROGRESS,
-        payload.clone(),
-    );
     apply_startup_progress_to_splash(app, &payload, false);
 }
 
 pub fn emit_startup_complete(app: &AppHandle, label: &str) {
     let phase = STARTUP_PROGRESS_PHASE.load(Ordering::SeqCst);
     let payload = startup_progress_payload(label, phase, 100);
-    let _ = app.emit(
-        crate::winstt::commands::events::names::STARTUP_COMPLETE,
-        payload.clone(),
-    );
     apply_startup_progress_to_splash(app, &payload, true);
 }
 
@@ -206,7 +199,7 @@ pub fn wait_until_painted() -> bool {
     let started = Instant::now();
     let timeout = Duration::from_millis(SPLASH_PAINT_WAIT_TIMEOUT_MS);
     let (lock, cvar) = &READY_SIGNAL;
-    let mut guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut guard = lock.lock_recover();
     // Event-driven: `replay_startup_progress` pulses the signal when the splash
     // page paints; the timeout is only the broken-boot backstop.
     while !SPLASH_PAGE_READY.load(Ordering::SeqCst) {
@@ -258,7 +251,7 @@ pub fn mark_renderer_painted(app: &AppHandle) {
 }
 
 /// Record that the main renderer finished its first bootstrap pass. Called by
-/// `winstt_emit_ready` after the renderer has primed startup IPC state.
+/// `app_emit_ready` after the renderer has primed startup IPC state.
 /// Idempotent.
 pub fn mark_renderer_boot_done(app: &AppHandle) {
     if RENDERER_BOOT_DONE.swap(true, Ordering::SeqCst) {
@@ -320,7 +313,7 @@ pub fn spawn_ready_watcher(app: &AppHandle, show_window: bool) {
         let (lock, cvar) = &READY_SIGNAL;
         let mut snapshot;
         let timed_out;
-        let mut guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = lock.lock_recover();
         loop {
             snapshot = ready_snapshot();
             if snapshot.handoff_ready(show_window) {

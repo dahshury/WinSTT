@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@test/render";
 import { FilterIcon, LanguageSkillIcon } from "@hugeicons/core-free-icons";
 import { NavList, NavRow } from "./NavList";
 import { NavPopover } from "./NavPopover";

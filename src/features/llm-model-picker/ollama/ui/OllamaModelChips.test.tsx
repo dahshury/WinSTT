@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Tooltip as TooltipProvider } from "@base-ui/react/tooltip";
-import { render } from "@/shared/ui/model-picker/test/render-with-intl";
+import { render } from "@test/render";
 import { InstalledCapabilityBadges } from "./OllamaModelChips";
 
 function renderCapabilityBadges(

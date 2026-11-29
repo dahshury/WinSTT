@@ -5,49 +5,12 @@ import {
 	screen,
 	type RenderResult,
 } from "@testing-library/react";
-import { commands } from "@/bindings";
+import { mockCommand } from "@test/native";
+import { IntlProvider } from "@test/render";
+import { DEFAULT_SETTINGS, useSettingsStore } from "@/entities/setting";
+import { OnboardingCapabilitiesStep } from "./OnboardingCapabilitiesStep";
 
-const originalPatchSettings = commands.winsttPatchSettings;
-
-const { IntlProvider } = await import("@/app/providers/IntlProvider");
-const { DEFAULT_SETTINGS, useSettingsStore } = await import(
-	"@/entities/setting"
-);
-const { OnboardingCapabilitiesStep } = await import(
-	"./OnboardingCapabilitiesStep"
-);
-
-interface TauriInvocation {
-	args?: unknown;
-	cmd: string;
-}
-
-let invocations: TauriInvocation[] = [];
 let rendered: RenderResult | null = null;
-
-function tauriInternals(): {
-	invoke: (cmd: string, args?: unknown, options?: unknown) => Promise<unknown>;
-	transformCallback: (
-		cb?: (payload: unknown) => void,
-		once?: boolean,
-	) => number;
-} {
-	return (
-		window as unknown as {
-			__TAURI_INTERNALS__: {
-				invoke: (
-					cmd: string,
-					args?: unknown,
-					options?: unknown,
-				) => Promise<unknown>;
-				transformCallback: (
-					cb?: (payload: unknown) => void,
-					once?: boolean,
-				) => number;
-			};
-		}
-	).__TAURI_INTERNALS__;
-}
 
 function renderStep(): void {
 	rendered = render(
@@ -58,43 +21,26 @@ function renderStep(): void {
 }
 
 beforeEach(() => {
-	invocations = [];
 	useSettingsStore.setState({ settings: DEFAULT_SETTINGS });
-	commands.winsttPatchSettings = async (request) => {
-		invocations.push({ cmd: "winstt_patch_settings", args: { request } });
-		return {
-			status: "ok",
-			data: {
+	mockCommand(
+		"settings_snapshot",
+		() => ({ revision: 0, settings: DEFAULT_SETTINGS }) as never,
+	);
+	mockCommand(
+		"settings_patch",
+		() =>
+			({
 				applied: true,
 				changedSections: ["general"],
-				snapshot: { revision: 1, settings: DEFAULT_SETTINGS as never },
-			},
-		};
-	};
-	tauriInternals().invoke = (cmd, args) => {
-		invocations.push({ cmd, args });
-		if (cmd === "winstt_get_settings_snapshot") {
-			return Promise.resolve({ revision: 0, settings: DEFAULT_SETTINGS });
-		}
-		if (cmd === "winstt_patch_settings") {
-			return Promise.resolve({
-				status: "ok",
-				data: {
-					applied: true,
-					changedSections: ["general"],
-					snapshot: { revision: 1, settings: DEFAULT_SETTINGS },
-				},
-			});
-		}
-		return Promise.resolve(undefined);
-	};
+				snapshot: { revision: 1, settings: DEFAULT_SETTINGS },
+			}) as never,
+	);
 });
 
 afterEach(() => {
 	rendered?.unmount();
 	rendered = null;
 	useSettingsStore.setState({ settings: DEFAULT_SETTINGS });
-	commands.winsttPatchSettings = originalPatchSettings;
 });
 
 describe("OnboardingCapabilitiesStep", () => {

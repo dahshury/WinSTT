@@ -2,17 +2,17 @@ import { describe, expect, test } from "bun:test";
 import {
 	DEFAULT_TARGET_LANG,
 	findLanguage,
-	LANGUAGES,
+	TRANSLATION_LANGUAGES,
 	type Language,
 } from "./languages";
 
-describe("LANGUAGES catalog", () => {
+describe("TRANSLATION_LANGUAGES catalog", () => {
 	test("is non-empty", () => {
-		expect(LANGUAGES.length).toBeGreaterThan(0);
+		expect(TRANSLATION_LANGUAGES.length).toBeGreaterThan(0);
 	});
 
 	test("every entry has non-empty code / englishName / nativeName", () => {
-		for (const lang of LANGUAGES) {
+		for (const lang of TRANSLATION_LANGUAGES) {
 			expect(typeof lang.code).toBe("string");
 			expect(lang.code.length).toBeGreaterThan(0);
 			expect(typeof lang.englishName).toBe("string");
@@ -23,30 +23,30 @@ describe("LANGUAGES catalog", () => {
 	});
 
 	test("englishName is unique — it IS the persisted key, so dupes would collide in the lookup map", () => {
-		const names = LANGUAGES.map((l) => l.englishName);
+		const names = TRANSLATION_LANGUAGES.map((l) => l.englishName);
 		expect(new Set(names).size).toBe(names.length);
 	});
 
 	test("ISO code is unique — the combobox badge must not be ambiguous", () => {
-		const codes = LANGUAGES.map((l) => l.code);
+		const codes = TRANSLATION_LANGUAGES.map((l) => l.code);
 		expect(new Set(codes).size).toBe(codes.length);
 	});
 
 	test("the documented default target language is present in the catalog", () => {
-		expect(LANGUAGES.some((l) => l.englishName === DEFAULT_TARGET_LANG)).toBe(
-			true,
-		);
+		expect(
+			TRANSLATION_LANGUAGES.some((l) => l.englishName === DEFAULT_TARGET_LANG),
+		).toBe(true);
 	});
 
 	test("includes the app's first-class UI locales (ar, en, es, fr, hi, zh)", () => {
-		const codes = new Set(LANGUAGES.map((l) => l.code));
+		const codes = new Set(TRANSLATION_LANGUAGES.map((l) => l.code));
 		for (const code of ["ar", "en", "es", "fr", "hi", "zh"]) {
 			expect(codes.has(code)).toBe(true);
 		}
 	});
 
 	test("no whitespace-padded names that would break a trimmed/exact persisted-key match", () => {
-		for (const lang of LANGUAGES) {
+		for (const lang of TRANSLATION_LANGUAGES) {
 			expect(lang.englishName).toBe(lang.englishName.trim());
 		}
 	});
@@ -67,7 +67,7 @@ describe("findLanguage", () => {
 	});
 
 	test("resolves every catalog entry by its englishName (round-trip)", () => {
-		for (const lang of LANGUAGES) {
+		for (const lang of TRANSLATION_LANGUAGES) {
 			expect(findLanguage(lang.englishName)).toBe(lang as Language);
 		}
 	});

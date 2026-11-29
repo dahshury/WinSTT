@@ -6,7 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { setModelPickerWindowOpen } from "@/shared/api/model-picker-window-state";
 import { ModelPicker } from "@/shared/ui/model-picker/core/ModelPicker";
 import { ModelSpecHoverCard } from "./ModelSpecHoverCard";

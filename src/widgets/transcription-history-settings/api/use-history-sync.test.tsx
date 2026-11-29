@@ -1,32 +1,24 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { DEFAULT_SETTINGS, useSettingsStore } from "@/entities/setting";
-import { IPC } from "@test/mocks/legacy-ipc";
+import {
+	emitNativeEvent,
+	mockCommand,
+	nativeListenerCount,
+} from "@test/native";
+import { NATIVE_EVENTS as IPC } from "@/shared/api/native-events";
 import { useTranscriptionHistoryStore } from "../model/history-store";
 import { useTranscriptionHistorySync } from "./use-history-sync";
 
-const originalApi = window.nativeBridge;
-const originalTauriInternals = (
-	window as unknown as {
-		__TAURI_INTERNALS__?: {
-			invoke: (
-				cmd: string,
-				args?: unknown,
-				options?: unknown,
-			) => Promise<unknown>;
-			transformCallback: (
-				cb?: (payload: unknown) => void,
-				once?: boolean,
-			) => number;
-		};
-	}
-).__TAURI_INTERNALS__;
-const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
-let invokeImpl: (channel: string) => Promise<unknown> = () =>
-	Promise.resolve([]);
+// Every history read the hook performs, keyed by the real command name.
+const HISTORY_READS = [
+	"history_list_all",
+	"history_list_transforms",
+	"history_list_tts",
+] as const;
+let invokeImpl: (cmd: string) => Promise<unknown> = () => Promise.resolve([]);
 
 beforeEach(() => {
-	listeners.clear();
 	invokeImpl = () => Promise.resolve([]);
 	useTranscriptionHistoryStore.setState({
 		entries: [],
@@ -37,68 +29,29 @@ beforeEach(() => {
 		ttsLoaded: false,
 	});
 	useSettingsStore.setState({ settings: structuredClone(DEFAULT_SETTINGS) });
-	window.nativeBridge = {
-		...originalApi,
-		invoke: (channel: string) => invokeImpl(channel),
-		on: (channel: string, cb: (...args: unknown[]) => void) => {
-			const list = listeners.get(channel) ?? [];
-			list.push(cb);
-			listeners.set(channel, list);
-			return () => {
-				listeners.set(
-					channel,
-					(listeners.get(channel) ?? []).filter((x) => x !== cb),
-				);
-			};
-		},
-	};
-	(
-		window as unknown as {
-			__TAURI_INTERNALS__: NonNullable<typeof originalTauriInternals>;
-		}
-	).__TAURI_INTERNALS__ = {
-		...(originalTauriInternals ?? {
-			transformCallback: () => 0,
-		}),
-		invoke: (cmd: string) => invokeImpl(cmd),
-	};
-});
-
-afterEach(() => {
-	window.nativeBridge = originalApi;
-	if (originalTauriInternals) {
-		(
-			window as unknown as {
-				__TAURI_INTERNALS__: typeof originalTauriInternals;
-			}
-		).__TAURI_INTERNALS__ = originalTauriInternals;
+	for (const name of HISTORY_READS) {
+		mockCommand(name, () => invokeImpl(name) as never);
 	}
 });
 
-function fire(channel: string, ...args: unknown[]) {
-	for (const cb of listeners.get(channel) ?? []) {
-		cb(...args);
-	}
+function fire(channel: (typeof IPC)[keyof typeof IPC], payload: unknown) {
+	emitNativeEvent(channel, payload);
 }
 
-function matchesHistoryRead(
-	cmd: string,
-	channel: string,
-	tauriCommand: string,
-) {
-	return cmd === channel || cmd === tauriCommand;
+function listening(channel: (typeof IPC)[keyof typeof IPC]): boolean {
+	return nativeListenerCount(channel) > 0;
 }
 
 describe("useTranscriptionHistorySync", () => {
 	test("subscribes to history:added on mount", () => {
 		renderHook(() => useTranscriptionHistorySync());
-		expect(listeners.has(IPC.HISTORY_ADDED)).toBe(true);
+		expect(listening(IPC.HISTORY_ADDED)).toBe(true);
 	});
 
 	test("hydrates the store from history:get-all on mount", async () => {
 		invokeImpl = (cmd) =>
 			Promise.resolve(
-				matchesHistoryRead(cmd, IPC.HISTORY_GET_ALL, "history_get_all")
+				cmd === "history_list_all"
 					? [
 							{
 								id: "a",
@@ -122,11 +75,7 @@ describe("useTranscriptionHistorySync", () => {
 	test("hydrates transform history on mount", async () => {
 		invokeImpl = (cmd) =>
 			Promise.resolve(
-				matchesHistoryRead(
-					cmd,
-					IPC.TRANSFORM_HISTORY_GET_ALL,
-					"transform_history_get_all",
-				)
+				cmd === "history_list_transforms"
 					? [
 							{
 								durationMs: 0,
@@ -190,14 +139,7 @@ describe("useTranscriptionHistorySync", () => {
 		// left untouched even though the backend would return different rows.
 		const reads: string[] = [];
 		invokeImpl = (cmd) => {
-			if (
-				matchesHistoryRead(cmd, IPC.HISTORY_GET_ALL, "history_get_all") ||
-				matchesHistoryRead(
-					cmd,
-					IPC.TRANSFORM_HISTORY_GET_ALL,
-					"transform_history_get_all",
-				)
-			) {
+			if (cmd === "history_list_all" || cmd === "history_list_transforms") {
 				reads.push(cmd);
 			}
 			return Promise.resolve([
@@ -226,7 +168,7 @@ describe("useTranscriptionHistorySync", () => {
 		});
 		renderHook(() => useTranscriptionHistorySync());
 		// Still subscribes for live updates even when hydration is skipped.
-		expect(listeners.has(IPC.HISTORY_ADDED)).toBe(true);
+		expect(listening(IPC.HISTORY_ADDED)).toBe(true);
 		await Promise.resolve();
 		expect(reads).toEqual([]);
 		expect(
@@ -234,11 +176,13 @@ describe("useTranscriptionHistorySync", () => {
 		).toEqual(["kept"]);
 	});
 
-	test("unmount removes the history:added listener", () => {
+	test("unmount removes the history:added listener", async () => {
 		const { unmount } = renderHook(() => useTranscriptionHistorySync());
 		unmount();
-		expect(listeners.get(IPC.HISTORY_ADDED)?.length ?? 0).toBe(0);
-		expect(listeners.get(IPC.TRANSFORM_HISTORY_ADDED)?.length ?? 0).toBe(0);
+		await waitFor(() => {
+			expect(listening(IPC.HISTORY_ADDED)).toBe(false);
+			expect(listening(IPC.TRANSFORM_HISTORY_ADDED)).toBe(false);
+		});
 	});
 
 	test("late-arriving fetch result is dropped after unmount (no setState on unmounted component)", async () => {
@@ -286,7 +230,7 @@ describe("useTranscriptionHistorySync", () => {
 			ttsLoaded: true,
 		});
 		invokeImpl = (cmd) => {
-			if (matchesHistoryRead(cmd, IPC.HISTORY_GET_ALL, "history_get_all")) {
+			if (cmd === "history_list_all") {
 				return Promise.resolve([
 					{
 						durationMs: 500,

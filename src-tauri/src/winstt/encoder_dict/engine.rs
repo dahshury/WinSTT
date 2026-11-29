@@ -275,7 +275,7 @@ impl EncoderDict {
                 "attention_mask" => in_attn,
             ])
             .ok()?;
-        let logits = extract_f32(&outputs[0])?; // [1, l, vocab]
+        let logits = crate::helpers::onnx::extract_f32(&outputs[0]).ok()?; // [1, l, vocab]
         if logits.ndim() != 3 {
             return None;
         }
@@ -383,18 +383,6 @@ fn restore_case(source: &str, term: &str) -> String {
         return out;
     }
     term.to_string()
-}
-
-/// Extract a logits tensor as owned f32, promoting fp16 exports (so the same code path serves the
-/// int8 and fp16 ONNX variants).
-fn extract_f32(out: &ort::value::DynValue) -> Option<ndarray::ArrayD<f32>> {
-    if let Ok(view) = out.try_extract_array::<f32>() {
-        return Some(view.to_owned());
-    }
-    if let Ok(view) = out.try_extract_array::<half::f16>() {
-        return Some(view.mapv(|v| v.to_f32()));
-    }
-    None
 }
 
 #[cfg(test)]

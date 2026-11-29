@@ -1,8 +1,9 @@
+use crate::winstt::event_names;
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use once_cell::sync::Lazy;
 use serde::Serialize;
+use std::sync::LazyLock;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::winstt::app_profiles::{AppIdentity, resolve_rule};
@@ -11,6 +12,7 @@ use crate::winstt::context::ContextMode;
 use crate::winstt::context::ContextReader;
 use crate::winstt::managers::ContextManager;
 use crate::winstt::settings_schema::{AppProfileConfig, AppProfileRule, RecordingMode};
+use crate::winstt::sync_ext::MutexExt;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ResolvedAppProfile {
@@ -35,7 +37,7 @@ struct ActiveSlot {
     state: SlotState,
 }
 
-static ACTIVE: Lazy<(Mutex<ActiveSlot>, Condvar)> = Lazy::new(|| {
+static ACTIVE: LazyLock<(Mutex<ActiveSlot>, Condvar)> = LazyLock::new(|| {
     (
         Mutex::new(ActiveSlot {
             generation: 0,
@@ -87,10 +89,7 @@ fn resolve_for_mode(
 }
 
 fn begin_resolution(state: SlotState) -> u64 {
-    let mut slot = ACTIVE
-        .0
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut slot = ACTIVE.0.lock_recover();
     slot.generation = slot.generation.wrapping_add(1);
     slot.state = state;
     ACTIVE.1.notify_all();
@@ -99,10 +98,7 @@ fn begin_resolution(state: SlotState) -> u64 {
 
 fn commit_resolution(generation: u64, profile: Option<ResolvedAppProfile>) -> bool {
     {
-        let mut slot = ACTIVE
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut slot = ACTIVE.0.lock_recover();
         if slot.generation != generation {
             return false;
         }
@@ -123,10 +119,7 @@ fn set_ready(app: &AppHandle, generation: u64, profile: Option<ResolvedAppProfil
             configuration_name: profile.configuration_name,
             app_exe: profile.app_exe,
         };
-        let _ = app.emit(
-            crate::winstt::commands::events::names::LLM_APP_PROFILE_ACTIVE,
-            payload,
-        );
+        let _ = app.emit(event_names::LLM_APP_PROFILE_ACTIVE, payload);
     }
 }
 
@@ -134,7 +127,7 @@ fn set_ready(app: &AppHandle, generation: u64, profile: Option<ResolvedAppProfil
 /// common exe/title-only Windows path is synchronous and cheap; URL capture is
 /// performed on a background thread so recording startup is never delayed.
 pub(super) fn resolve_at_start(app: &AppHandle, pinned_hwnd: Option<u64>) {
-    let settings = crate::winstt::commands::settings::read_settings(app);
+    let settings = crate::winstt::settings_store::read_settings(app);
     let native_presets = crate::winstt::stt::prompting::cleanup_active(&settings)
         && settings.model.asr_prompt_source == "cleanupPresets";
     let rules = settings.llm.app_profiles.rules;
@@ -224,10 +217,7 @@ pub(super) fn resolve_at_start(app: &AppHandle, pinned_hwnd: Option<u64>) {
 /// up to `timeout`; timeout and Idle both fail soft to the default config.
 pub(super) fn take_resolved(timeout: Duration) -> Option<ResolvedAppProfile> {
     let deadline = Instant::now() + timeout;
-    let mut slot = ACTIVE
-        .0
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut slot = ACTIVE.0.lock_recover();
     loop {
         match &slot.state {
             SlotState::Ready(profile) => return profile.clone(),
@@ -251,10 +241,7 @@ pub(super) fn take_resolved(timeout: Duration) -> Option<ResolvedAppProfile> {
 }
 
 pub(super) fn clear() {
-    let mut slot = ACTIVE
-        .0
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut slot = ACTIVE.0.lock_recover();
     slot.generation = slot.generation.wrapping_add(1);
     slot.state = SlotState::Idle;
     ACTIVE.1.notify_all();

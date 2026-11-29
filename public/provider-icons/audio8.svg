@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="#fff" role="img" aria-label="Audio8">
 	<!--
-		Audio8 waveform mark, traced from the vendor's HF avatar (public/provider-icons/audio8.webp).
+		Audio8 waveform mark, traced from the vendor's Hugging Face avatar.
 		The avatar is a FULL-BLEED OPAQUE BLACK TILE with white bars, so at chip size on the dark UI
 		it renders as a solid rectangle with the mark invisible. Same defect GigaAM hit — see the
 		note on `gigaam` in entities/model-catalog/lib/family-metadata.ts — and the same fix:

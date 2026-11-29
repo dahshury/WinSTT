@@ -1,11 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { Tooltip as TooltipProvider } from "@base-ui/react/tooltip";
-import {
-	fireEvent,
-	render,
-	screen,
-	within,
-} from "@/shared/ui/model-picker/test/render-with-intl";
+import { fireEvent, render, screen, within } from "@test/render";
 import type { OpenRouterEndpoint, OpenRouterModel } from "@/shared/api/models";
 import * as helpers from "@/shared/ui/model-picker/lib/openrouter-selection-logic";
 import { OpenRouterModelSelector } from "./OpenRouterModelSelector";

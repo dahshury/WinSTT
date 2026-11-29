@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useTranslations } from "use-intl";
 import { toast } from "@/shared/ui/data-grid/primitives/toast";
 
 import { useAsRef } from "@/shared/ui/data-grid/model/use-as-ref";
@@ -93,6 +94,7 @@ function useDataGridUndoRedo<TData>({
 	maxHistory = DEFAULT_MAX_HISTORY,
 	enabled = true,
 }: UseDataGridUndoRedoProps<TData>): UseDataGridUndoRedoReturn<TData> {
+	const t = useTranslations("dataGrid");
 	const propsRef = useAsRef({
 		data,
 		onDataChange,
@@ -283,16 +285,14 @@ function useDataGridUndoRedo<TData>({
 
 		const entry = store.undo();
 		if (!entry) {
-			toast.info("No actions to undo");
+			toast.info(t("noActionsToUndo"));
 			return;
 		}
 
 		const newData = entry.undo(propsRef.current.data);
 		propsRef.current.onDataChange(newData);
 
-		toast.success(
-			`${entry.count} action${entry.count === 1 ? "" : "s"} undone`,
-		);
+		toast.success(t("actionsUndone", { count: entry.count }));
 	};
 
 	const onRedo = () => {
@@ -304,16 +304,14 @@ function useDataGridUndoRedo<TData>({
 
 		const entry = store.redo();
 		if (!entry) {
-			toast.info("No actions to redo");
+			toast.info(t("noActionsToRedo"));
 			return;
 		}
 
 		const newData = entry.redo(propsRef.current.data);
 		propsRef.current.onDataChange(newData);
 
-		toast.success(
-			`${entry.count} action${entry.count === 1 ? "" : "s"} redone`,
-		);
+		toast.success(t("actionsRedone", { count: entry.count }));
 	};
 
 	const onClear = () => {

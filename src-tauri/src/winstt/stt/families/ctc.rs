@@ -272,8 +272,8 @@ impl Transcriber for SenseVoiceEngine {
         }
         .min(frame_logits.nrows());
 
-        let collapsed =
-            ctc_greedy_ids_from_logits(frame_logits.view(), self.meta.blank_id, num_frames);
+        let (collapsed, frames) =
+            ctc_greedy_timed_from_logits(frame_logits.view(), self.meta.blank_id, num_frames);
 
         // strip leading 4 control tokens (non-Nano), ▁→space already handled at decode by symbol.
         let start = if self.meta.is_nano {
@@ -281,25 +281,27 @@ impl Transcriber for SenseVoiceEngine {
         } else {
             SV_NUM_CONTROL_TOKENS
         };
-        let mut text = String::new();
-        for &tid in collapsed.iter().skip(start) {
-            if let Some(sym) = self.vocab.get(tid) {
-                // Replace SentencePiece markers while appending so decode does not allocate a
-                // temporary String per token.
-                if sym.contains('\u{2581}') {
-                    for ch in sym.chars() {
-                        if ch == '\u{2581}' {
-                            text.push(' ');
-                        } else {
-                            text.push(ch);
-                        }
-                    }
-                } else {
-                    text.push_str(sym);
-                }
-            }
-        }
-        let text = text.trim().replace(" '", "'").replace(" \u{2581}'", "'");
+        let ids = collapsed.get(start..).unwrap_or_default();
+        let text = sense_voice_text(&self.vocab, ids);
+        let segments = opts.return_timestamps.then(|| {
+            // Non-Nano logits carry the control-token frames in front of the audio frames.
+            let audio_frames = num_frames.saturating_sub(start).max(1);
+            let frames: Vec<usize> = frames
+                .get(start..)
+                .unwrap_or_default()
+                .iter()
+                .map(|&f| f.saturating_sub(start))
+                .collect();
+            let duration = audio.len() as f32 / 16_000.0;
+            vocab_token_segments(
+                ids,
+                &frames,
+                duration / audio_frames as f32,
+                duration,
+                &self.vocab,
+                |ids| sense_voice_text(&self.vocab, ids),
+            )
+        });
         let decode_elapsed = decode_start.elapsed();
 
         if profile {
@@ -318,9 +320,34 @@ impl Transcriber for SenseVoiceEngine {
 
         Ok(Transcription {
             text,
-            ..Default::default()
+            segments,
+            words: None,
         })
     }
+}
+
+/// SenseVoice id → text: SentencePiece `▁` becomes a space, then the transcript is trimmed and
+/// apostrophes re-attached.
+fn sense_voice_text(vocab: &Vocab, ids: &[i64]) -> String {
+    let mut text = String::new();
+    for &tid in ids {
+        if let Some(sym) = vocab.get(tid) {
+            // Replace SentencePiece markers while appending so decode does not allocate a
+            // temporary String per token.
+            if sym.contains('\u{2581}') {
+                for ch in sym.chars() {
+                    if ch == '\u{2581}' {
+                        text.push(' ');
+                    } else {
+                        text.push(ch);
+                    }
+                }
+            } else {
+                text.push_str(sym);
+            }
+        }
+    }
+    text.trim().replace(" '", "'").replace(" \u{2581}'", "'")
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -475,7 +502,7 @@ impl Transcriber for CtcEngine {
         &self.providers
     }
 
-    fn transcribe(&mut self, audio: &[f32], _opts: &TranscribeOptions) -> SttResult<Transcription> {
+    fn transcribe(&mut self, audio: &[f32], opts: &TranscribeOptions) -> SttResult<Transcription> {
         if audio.is_empty() {
             return Ok(Transcription::default());
         }
@@ -547,8 +574,20 @@ impl Transcriber for CtcEngine {
         // tokens. We force those frames to the blank id (collapse drops blanks). subsampling_factor==1
         // (kaldi/dolphin) makes this a no-op.
         let enc_len = enc_len_unclamped.min(frame_logits.nrows());
-        let collapsed = ctc_greedy_ids_from_logits(frame_logits.view(), blank_id, enc_len);
+        let (collapsed, frames) =
+            ctc_greedy_timed_from_logits(frame_logits.view(), blank_id, enc_len);
         let text = join_ids_and_normalize(&collapsed, &self.vocab);
+        let segments = opts.return_timestamps.then(|| {
+            let duration = audio.len() as f32 / 16_000.0;
+            vocab_token_segments(
+                &collapsed,
+                &frames,
+                duration / enc_len.max(1) as f32,
+                duration,
+                &self.vocab,
+                |ids| join_ids_and_normalize(ids, &self.vocab),
+            )
+        });
         let decode_elapsed = decode_start.elapsed();
 
         if profile {
@@ -568,7 +607,8 @@ impl Transcriber for CtcEngine {
         }
         Ok(Transcription {
             text,
-            ..Default::default()
+            segments,
+            words: None,
         })
     }
 }

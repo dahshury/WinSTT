@@ -21,8 +21,8 @@
 
 use std::collections::HashMap;
 
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 
 use crate::helpers::regex::static_regex;
 
@@ -38,22 +38,23 @@ const MIN_IDENTIFIER_LEN: usize = 4;
 /// Filenames like `context_manager.rs`, `utils.py`, `README.md`, `main.test.tsx`.
 /// A dot-separated name with a 1–5 char lowercase-ish extension. Anchored on a
 /// word boundary so `foo.bar.baz` in prose still reads its trailing extension.
-static FILENAME_RE: Lazy<Regex> =
-    Lazy::new(|| static_regex(r"(?i)\b[A-Za-z0-9][A-Za-z0-9._-]*\.[A-Za-z][A-Za-z0-9]{0,4}\b"));
+static FILENAME_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"(?i)\b[A-Za-z0-9][A-Za-z0-9._-]*\.[A-Za-z][A-Za-z0-9]{0,4}\b"));
 
 /// `@handle` / `#channel` — allow letters, digits, `_`, `-`, `.` after the sigil
 /// (covers `@user`, `#general`, `@user.name`, `#dev-ops`).
-static HANDLE_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"[@#][A-Za-z0-9][A-Za-z0-9._-]*"));
+static HANDLE_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"[@#][A-Za-z0-9][A-Za-z0-9._-]*"));
 
 /// A bare word candidate: a run of letters/digits/underscore/hyphen. We inspect
 /// its internal shape afterwards to decide whether it's a code identifier.
-static WORD_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"[A-Za-z0-9][A-Za-z0-9_-]*"));
+static WORD_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"[A-Za-z0-9][A-Za-z0-9_-]*"));
 
 /// One capitalized token (`Vite`, `Anthropic`) — the atom of a proper-noun run.
 /// Requires an uppercase initial followed by at least one lowercase letter, so
 /// `A`, `I`, and SCREAMING_CASE are excluded here (SCREAMING is caught as a code
 /// identifier instead).
-static CAP_WORD_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"[A-Z][a-z]+(?:[A-Za-z]*)"));
+static CAP_WORD_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"[A-Z][a-z]+(?:[A-Za-z]*)"));
 
 /// Generic English UI-chrome words to drop. GENERIC ONLY — button/menu labels
 /// every desktop app shares, nothing app-specific. These slip past the

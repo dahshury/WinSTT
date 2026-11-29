@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { render, screen, waitFor } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { useOpenRouterSttCatalogStore } from "@/entities/cloud-stt-provider";
 import { useSettingsStore } from "@/entities/setting";
 import { CloudModelSelect } from "./CloudModelSelect";

@@ -1,6 +1,5 @@
-use enigo::{Enigo, Key, Keyboard, Mouse, Settings};
+use enigo::{Enigo, Key, Keyboard, Settings};
 use parking_lot::Mutex;
-use tauri::{AppHandle, Manager};
 #[cfg(target_os = "windows")]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
@@ -26,14 +25,6 @@ impl EnigoState {
             .map_err(|e| format!("Failed to initialize Enigo: {}", e))?;
         Ok(Self(Mutex::new(enigo)))
     }
-}
-
-/// Get the current mouse cursor position using the managed Enigo instance.
-/// Returns None if the state is not available or if getting the location fails.
-pub fn get_cursor_position(app_handle: &AppHandle) -> Option<(i32, i32)> {
-    let enigo_state = app_handle.try_state::<EnigoState>()?;
-    let enigo = enigo_state.0.lock();
-    enigo.location().ok()
 }
 
 /// Sends a Ctrl+V or Cmd+V paste command using platform-specific virtual key codes.

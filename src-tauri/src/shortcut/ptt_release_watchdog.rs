@@ -1,7 +1,7 @@
 #[cfg(target_os = "windows")]
 mod platform {
     use log::{debug, warn};
-    use once_cell::sync::Lazy;
+    use std::sync::LazyLock;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Condvar, Mutex, Weak};
     use std::thread;
@@ -12,6 +12,7 @@ mod platform {
     use crate::TranscriptionCoordinator;
     use crate::managers::audio::AudioRecordingManager;
     use crate::winstt::settings_schema::RecordingMode;
+    use crate::winstt::sync_ext::MutexExt;
 
     /// Used only when neither WinSTT low-level keyboard hook could be installed.
     /// `GetAsyncKeyState` has no callback API, so bounded timed observation is the
@@ -25,15 +26,15 @@ mod platform {
     /// Physical-key callbacks and disarm both pulse this condition variable. The
     /// epoch makes a notification impossible to lose between checking the key
     /// state/token and entering the wait.
-    static KEY_TRANSITION_SIGNAL: Lazy<RecordingSignal> =
-        Lazy::new(|| (Mutex::new(0), Condvar::new()));
+    static KEY_TRANSITION_SIGNAL: LazyLock<RecordingSignal> =
+        LazyLock::new(|| (Mutex::new(0), Condvar::new()));
     /// The currently armed recorder signal, retained weakly so `disarm()` can wake
     /// a task that is still awaiting asynchronous recorder startup.
-    static CURRENT_RECORDING_SIGNAL: Lazy<Mutex<Option<Weak<RecordingSignal>>>> =
-        Lazy::new(|| Mutex::new(None));
+    static CURRENT_RECORDING_SIGNAL: LazyLock<Mutex<Option<Weak<RecordingSignal>>>> =
+        LazyLock::new(|| Mutex::new(None));
 
     pub fn arm(app: &AppHandle, event_accelerator: &str) {
-        let configured = crate::winstt::commands::settings::read_settings_raw(app)
+        let configured = crate::winstt::settings_store::read_settings_raw(app)
             .hotkey
             .push_to_talk_key;
         let accelerator = if configured.trim().is_empty() {
@@ -119,7 +120,7 @@ mod platform {
         };
 
         let (epoch, wake) = &*KEY_TRANSITION_SIGNAL;
-        let mut observed_epoch = *lock_recover(epoch);
+        let mut observed_epoch = *epoch.lock_recover();
         loop {
             if !watchdog_is_current(&app, &audio, token, generation) {
                 return;
@@ -149,7 +150,7 @@ mod platform {
             // transition signal, so overlapping them here would invert the lock
             // order and deadlock. The epoch comparison closes the check-to-wait
             // race without nesting either lock.
-            let guard = lock_recover(epoch);
+            let guard = epoch.lock_recover();
             if *guard != observed_epoch {
                 observed_epoch = *guard;
                 drop(guard);
@@ -177,7 +178,7 @@ mod platform {
     ) -> Option<u64> {
         let deadline = Instant::now() + START_WAIT_TIMEOUT;
         let (epoch, wake) = signal;
-        let mut observed_epoch = *lock_recover(epoch);
+        let mut observed_epoch = *epoch.lock_recover();
         loop {
             // These predicates acquire app/audio locks. Do not hold `epoch`
             // while reading them: recording startup holds audio state before it
@@ -197,7 +198,7 @@ mod platform {
                 debug!("[shortcut] ptt_release_watchdog_no_recording accelerator='{accelerator}'");
                 return None;
             }
-            let guard = lock_recover(epoch);
+            let guard = epoch.lock_recover();
             if *guard != observed_epoch {
                 observed_epoch = *guard;
                 drop(guard);
@@ -230,16 +231,10 @@ mod platform {
 
     fn pulse(signal: &RecordingSignal) {
         let (epoch, wake) = signal;
-        let mut epoch = lock_recover(epoch);
+        let mut epoch = epoch.lock_recover();
         *epoch = epoch.wrapping_add(1);
         drop(epoch);
         wake.notify_all();
-    }
-
-    fn lock_recover<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-        mutex
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn wait_recover<'a, T>(
@@ -262,12 +257,13 @@ mod platform {
     }
 
     fn recording_mode(app: &AppHandle) -> Option<RecordingMode> {
-        Some(crate::winstt::commands::settings::recording_mode(app))
+        Some(crate::winstt::settings_store::recording_mode(app))
     }
 
     #[cfg(test)]
     mod tests {
-        use super::{RecordingSignal, lock_recover, pulse, wait_timeout_recover};
+        use super::{RecordingSignal, pulse, wait_timeout_recover};
+        use crate::winstt::sync_ext::MutexExt;
         use std::sync::{Arc, Condvar, Mutex, mpsc};
         use std::time::{Duration, Instant};
 
@@ -305,18 +301,18 @@ mod platform {
 
             let thread = std::thread::spawn(move || {
                 let (epoch, wake) = &*waiter_signal;
-                let mut observed_epoch = *lock_recover(epoch);
+                let mut observed_epoch = *epoch.lock_recover();
                 loop {
                     // Predicate lock and signal lock are deliberately never held
                     // together, matching the recorder-state handshake above.
-                    if *lock_recover(&waiter_state) {
+                    if *waiter_state.lock_recover() {
                         done_tx.send(()).unwrap();
                         return;
                     }
                     checked_tx.send(()).unwrap();
                     continue_rx.recv().unwrap();
 
-                    let guard = lock_recover(epoch);
+                    let guard = epoch.lock_recover();
                     if *guard != observed_epoch {
                         observed_epoch = *guard;
                         drop(guard);

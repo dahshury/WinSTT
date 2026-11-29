@@ -1,22 +1,22 @@
 import { FileExportIcon, FileImportIcon } from "@hugeicons/core-free-icons";
 import { type ReactNode, useReducer } from "react";
 import { useTranslations } from "use-intl";
-import {
-	commands,
-	type Result,
-	type SettingsImportResult,
-	type SettingsRestoreItem,
-} from "@/bindings";
+import type { SettingsImportResult, SettingsRestoreItem } from "@/bindings";
 import {
 	SettingSection,
 	useSettingsHydrationStore,
 	useSettingsStore,
 } from "@/entities/setting";
-import { settingsLoadStrict } from "@/shared/api/ipc-client";
+import {
+	settingsExportFull,
+	settingsImportFull,
+	settingsLoadStrict,
+} from "@/shared/api/ipc-client";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { DialogActionButton, DialogClose } from "@/shared/ui/dialog";
 import { DialogShell } from "@/shared/ui/dialog-shell";
 import { AboutActionButton } from "./AboutActionButton";
+import { errorText } from "@/shared/lib/errors";
 
 // Saved LLM configurations live only in this localStorage key (a single combined
 // `{ version, configurations, seededBuiltinIds }` blob owned by
@@ -66,17 +66,6 @@ function restoreLlmConfigurationsBlob(blob: string | null | undefined): void {
 	}
 }
 
-function unwrapCommand<T>(result: Result<T, string>): T {
-	if (result.status === "error") {
-		throw new Error(String(result.error || "Command failed"));
-	}
-	return result.data;
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 type SettingsSnapshot = Awaited<ReturnType<typeof settingsLoadStrict>>;
 
 type ExportOutcome = { ok: true } | { message: string; ok: false };
@@ -96,15 +85,13 @@ async function runSettingsExport(
 	try {
 		// Saved LLM configurations live outside the backend settings tree — pass the
 		// localStorage blob so the Rust export can embed it in the transfer file.
-		const result = unwrapCommand(
-			await commands.settingsExportFull(readLlmConfigurationsBlob()),
-		);
+		const result = await settingsExportFull(readLlmConfigurationsBlob());
 		if (!(result.cancelled || result.ok)) {
 			return { message: result.error ?? failureMessage, ok: false };
 		}
 		return { ok: true };
 	} catch (error) {
-		return { message: errorMessage(error), ok: false };
+		return { message: errorText(error), ok: false };
 	}
 }
 
@@ -112,7 +99,7 @@ async function runSettingsImport(
 	failureMessage: string,
 ): Promise<ImportOutcome> {
 	try {
-		const result = unwrapCommand(await commands.settingsImportFull());
+		const result = await settingsImportFull();
 		if (result.cancelled) {
 			return { status: "cancelled" };
 		}
@@ -130,7 +117,7 @@ async function runSettingsImport(
 		const settings = await settingsLoadStrict();
 		return { report: result, settings, status: "imported" };
 	} catch (error) {
-		return { message: errorMessage(error), status: "failed" };
+		return { message: errorText(error), status: "failed" };
 	}
 }
 

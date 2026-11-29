@@ -2,9 +2,9 @@
 // server/src/stt_server/control_handler.py `list_input_devices`. Wraps the local
 // `audio_toolkit::audio::device::list_input_devices` (cpal).
 //
-// `get_audio_devices` is the input-device enumeration the WinSTT renderer's
+// `audio_list_input_devices` is the input-device enumeration the WinSTT renderer's
 // `entities/audio-device` (`useInputDevices`) calls via `IPC.AUDIO_GET_DEVICES`
-// (adapter → `get_audio_devices`). It is consumed by WU-3 (footer mic picker),
+// (adapter → `audio_list_input_devices`). It is consumed by WU-3 (footer mic picker),
 // WU-9 (`useVadCalibration` device-name correlation, `useDeviceSwitchFeedback`
 // stale-index reset, the tray-menu inline device picker), and WU-11 (audio
 // settings). The renderer validates the spec `AudioDevice` shape:
@@ -24,6 +24,7 @@
 // integer), the same integer the renderer persists as
 // `audio.inputDeviceIndex` and hands to `set_parameter input_device_index`.
 
+use crate::winstt::event_names;
 use std::{
     collections::HashMap,
     sync::{Arc, Condvar, Mutex},
@@ -40,6 +41,7 @@ use specta::Type;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::audio_toolkit::audio::{list_input_devices, list_output_devices};
+use crate::winstt::sync_ext::MutexExt;
 
 /// Last device list we logged, so repeated identical enumerations (every window's
 /// `useInputDevices` calls this on mount + on device-change events) don't spam the
@@ -77,10 +79,6 @@ pub struct AudioDevicePayload {
 const WINSTT_CAPTURE_RATE_HZ: i32 = 16_000;
 /// Input devices are captured mono.
 const WINSTT_INPUT_CHANNELS: i32 = 1;
-const AUDIO_DEVICES_CHANGED_EVENT: &str = "audio:devices-changed";
-const AUDIO_DEVICECHANGE_DETECTED_EVENT: &str = "audio:devicechange-detected";
-const AUDIO_OUTPUT_DEVICES_CHANGED_EVENT: &str = "audio:output-devices-changed";
-const MICROPHONE_LEVELS_EVENT: &str = "audio:microphone-levels";
 const MICROPHONE_LEVEL_EMIT_INTERVAL: Duration = Duration::from_millis(80);
 static MICROPHONE_LEVEL_MONITOR_STOP: Mutex<Option<Arc<MicrophoneLevelMonitorStop>>> =
     Mutex::new(None);
@@ -99,13 +97,13 @@ impl MicrophoneLevelMonitorStop {
     }
 
     fn stop(&self) {
-        let mut stopped = self.stopped.lock().unwrap_or_else(|p| p.into_inner());
+        let mut stopped = self.stopped.lock_recover();
         *stopped = true;
         self.changed.notify_all();
     }
 
     fn wait_timeout(&self, timeout: Duration) -> bool {
-        let stopped = self.stopped.lock().unwrap_or_else(|p| p.into_inner());
+        let stopped = self.stopped.lock_recover();
         if *stopped {
             return true;
         }
@@ -204,9 +202,7 @@ fn map_input_devices() -> Vec<AudioDevicePayload> {
         .collect::<Vec<_>>()
         .join(", ");
     {
-        let mut last = LAST_LOGGED_DEVICES
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let mut last = LAST_LOGGED_DEVICES.lock_recover();
         if last.as_deref() != Some(signature.as_str()) {
             log::debug!("[devices] cpal input devices: [{signature}]");
             *last = Some(signature);
@@ -230,14 +226,11 @@ fn map_input_devices() -> Vec<AudioDevicePayload> {
 }
 
 fn cached_input_devices() -> Option<Vec<AudioDevicePayload>> {
-    INPUT_DEVICE_CACHE
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    INPUT_DEVICE_CACHE.lock_recover().clone()
 }
 
 fn replace_input_device_cache(devices: Vec<AudioDevicePayload>) -> bool {
-    let mut cache = INPUT_DEVICE_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    let mut cache = INPUT_DEVICE_CACHE.lock_recover();
     let changed = cache.as_ref() != Some(&devices);
     *cache = Some(devices);
     changed
@@ -266,9 +259,7 @@ fn map_output_devices() -> Vec<AudioOutputDevicePayload> {
         .collect::<Vec<_>>()
         .join(", ");
     {
-        let mut last = LAST_LOGGED_OUTPUT_DEVICES
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let mut last = LAST_LOGGED_OUTPUT_DEVICES.lock_recover();
         if last.as_deref() != Some(signature.as_str()) {
             log::debug!("[devices] cpal output devices: [{signature}]");
             *last = Some(signature);
@@ -290,28 +281,23 @@ fn map_output_devices() -> Vec<AudioOutputDevicePayload> {
 }
 
 fn cached_output_devices() -> Option<Vec<AudioOutputDevicePayload>> {
-    OUTPUT_DEVICE_CACHE
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone()
+    OUTPUT_DEVICE_CACHE.lock_recover().clone()
 }
 
 fn replace_output_device_cache(devices: Vec<AudioOutputDevicePayload>) -> bool {
-    let mut cache = OUTPUT_DEVICE_CACHE
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut cache = OUTPUT_DEVICE_CACHE.lock_recover();
     let changed = cache.as_ref() != Some(&devices);
     *cache = Some(devices);
     changed
 }
 
-/// `get_audio_devices` — enumerate audio INPUT devices for the renderer's mic
+/// `audio_list_input_devices` — enumerate audio INPUT devices for the renderer's mic
 /// pickers + listen-mode device correlation. Returns `[]` on any enumeration
 /// failure (the renderer's `useInputDevices` `.catch(() => undefined)` tolerates
 /// it and falls back to system-default routing server-side).
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
-pub fn get_audio_devices() -> Vec<AudioDevicePayload> {
+pub fn audio_list_input_devices() -> Vec<AudioDevicePayload> {
     if let Some(devices) = cached_input_devices() {
         return devices;
     }
@@ -320,12 +306,12 @@ pub fn get_audio_devices() -> Vec<AudioDevicePayload> {
     devices
 }
 
-/// `get_audio_output_devices` — enumerate audio OUTPUT devices for the
+/// `audio_list_output_devices` — enumerate audio OUTPUT devices for the
 /// renderer's output picker. Cached like the input list and refreshed in real
 /// time by the native endpoint watcher via `refresh_audio_devices_and_emit`.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
-pub fn get_audio_output_devices() -> Vec<AudioOutputDevicePayload> {
+pub fn audio_list_output_devices() -> Vec<AudioOutputDevicePayload> {
     if let Some(devices) = cached_output_devices() {
         return devices;
     }
@@ -352,7 +338,7 @@ pub fn refresh_audio_devices_and_emit(app: &AppHandle) -> Vec<AudioDevicePayload
     let output_devices_changed = replace_output_device_cache(output_devices.clone());
 
     let _ = app.emit(
-        AUDIO_DEVICECHANGE_DETECTED_EVENT,
+        event_names::AUDIO_DEVICECHANGE_DETECTED,
         AudioDeviceChangeDetectedPayload {},
     );
     if input_devices_changed {
@@ -363,7 +349,7 @@ pub fn refresh_audio_devices_and_emit(app: &AppHandle) -> Vec<AudioDevicePayload
             refresh_active_microphone_streams(&refresh_app)
         });
         let _ = app.emit(
-            AUDIO_DEVICES_CHANGED_EVENT,
+            event_names::AUDIO_DEVICES_CHANGED,
             AudioDevicesChangedPayload {
                 devices: devices.clone(),
             },
@@ -371,7 +357,7 @@ pub fn refresh_audio_devices_and_emit(app: &AppHandle) -> Vec<AudioDevicePayload
     }
     if output_devices_changed {
         let _ = app.emit(
-            AUDIO_OUTPUT_DEVICES_CHANGED_EVENT,
+            event_names::AUDIO_OUTPUT_DEVICES_CHANGED,
             AudioOutputDevicesChangedPayload {
                 devices: output_devices,
             },
@@ -397,25 +383,23 @@ pub(crate) fn refresh_active_microphone_streams(app: &AppHandle) {
 }
 
 /// Force a fresh OS input-device enumeration from the renderer IPC surface.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
-pub fn refresh_audio_devices(app: AppHandle) -> Vec<AudioDevicePayload> {
+pub fn audio_refresh_input_devices(app: AppHandle) -> Vec<AudioDevicePayload> {
     refresh_audio_devices_and_emit(&app)
 }
 
 /// Force a fresh OS output-device enumeration from the renderer IPC surface,
 /// emit the updated list, and return the refreshed output devices.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
-pub fn refresh_audio_output_devices(app: AppHandle) -> Vec<AudioOutputDevicePayload> {
+pub fn audio_refresh_output_devices(app: AppHandle) -> Vec<AudioOutputDevicePayload> {
     refresh_audio_devices_and_emit(&app);
     cached_output_devices().unwrap_or_default()
 }
 
 fn stop_existing_microphone_level_monitor() {
-    let mut current = MICROPHONE_LEVEL_MONITOR_STOP
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut current = MICROPHONE_LEVEL_MONITOR_STOP.lock_recover();
     if let Some(stop) = current.take() {
         stop.stop();
         log::debug!("[devices] microphone level monitor stopped");
@@ -509,7 +493,7 @@ where
             &config.clone().into(),
             move |data: &[T], _: &cpal::InputCallbackInfo| {
                 let level = compute_microphone_level(data, channels);
-                let mut guard = levels.lock().unwrap_or_else(|p| p.into_inner());
+                let mut guard = levels.lock_recover();
                 for id in &ids {
                     guard.insert(id.clone(), level);
                 }
@@ -575,7 +559,7 @@ fn emit_microphone_levels(
     levels: &Arc<Mutex<HashMap<String, f32>>>,
 ) {
     let snapshot = {
-        let guard = levels.lock().unwrap_or_else(|p| p.into_inner());
+        let guard = levels.lock_recover();
         ids.iter()
             .map(|id| MicrophoneLevelEntry {
                 id: id.clone(),
@@ -584,7 +568,7 @@ fn emit_microphone_levels(
             .collect::<Vec<_>>()
     };
     let _ = app.emit(
-        MICROPHONE_LEVELS_EVENT,
+        event_names::AUDIO_MICROPHONE_LEVELS,
         MicrophoneLevelsPayload { levels: snapshot },
     );
 }
@@ -597,7 +581,7 @@ fn run_microphone_level_monitor(
     let ids = targets.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
     let levels = Arc::new(Mutex::new(HashMap::<String, f32>::new()));
     {
-        let mut guard = levels.lock().unwrap_or_else(|p| p.into_inner());
+        let mut guard = levels.lock_recover();
         for id in &ids {
             guard.insert(id.clone(), 0.0);
         }
@@ -626,7 +610,7 @@ fn run_microphone_level_monitor(
 /// stream set, and callers should stop it as soon as the popup unmounts.
 #[tauri::command]
 #[specta::specta]
-pub fn start_microphone_level_monitor(app: AppHandle, targets: Vec<MicrophoneLevelMonitorTarget>) {
+pub fn audio_start_level_monitor(app: AppHandle, targets: Vec<MicrophoneLevelMonitorTarget>) {
     stop_existing_microphone_level_monitor();
     if targets.is_empty() {
         return;
@@ -638,9 +622,7 @@ pub fn start_microphone_level_monitor(app: AppHandle, targets: Vec<MicrophoneLev
 
     let stop = Arc::new(MicrophoneLevelMonitorStop::new());
     {
-        let mut current = MICROPHONE_LEVEL_MONITOR_STOP
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let mut current = MICROPHONE_LEVEL_MONITOR_STOP.lock_recover();
         *current = Some(stop.clone());
     }
     thread::spawn(move || run_microphone_level_monitor(app, targets, stop));
@@ -650,8 +632,31 @@ pub fn start_microphone_level_monitor(app: AppHandle, targets: Vec<MicrophoneLev
 /// stream it opened.
 #[tauri::command]
 #[specta::specta]
-pub fn stop_microphone_level_monitor() {
+pub fn audio_stop_level_monitor() {
     stop_existing_microphone_level_monitor();
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn audio_set_output_device(app: AppHandle, device_name: String) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.selected_output_device = if device_name == "default" {
+        None
+    } else {
+        Some(device_name)
+    };
+    crate::settings::write_settings(&app, settings);
+    Ok(())
+}
+
+// `(async)` keeps this off the main thread: it reads the audio manager's recording state,
+// and a synchronous command would park the UI thread on that lock behind whatever audio
+// work currently holds it.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn audio_is_recording(app: AppHandle) -> bool {
+    let audio_manager = app.state::<Arc<crate::managers::audio::AudioRecordingManager>>();
+    audio_manager.is_recording()
 }
 
 #[cfg(test)]

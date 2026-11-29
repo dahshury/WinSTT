@@ -1,49 +1,19 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
-import { act, cleanup, renderHook } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
-import { IPC } from "@test/mocks/legacy-ipc";
-
-const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
-const unsubscribed: string[] = [];
-
-function onTestChannel(
-	channel: string,
-	cb: (...args: unknown[]) => void,
-): () => void {
-	const list = listeners.get(channel) ?? [];
-	list.push(cb);
-	listeners.set(channel, list);
-	return () => {
-		unsubscribed.push(channel);
-		listeners.set(
-			channel,
-			(listeners.get(channel) ?? []).filter((x) => x !== cb),
-		);
-	};
-}
-
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	onTtsModelDownloadStart: (cb: () => void) =>
-		onTestChannel(IPC.TTS_MODEL_DOWNLOAD_START, () => cb()),
-	onTtsModelDownloadProgress: (cb: (payload: unknown) => void) =>
-		onTestChannel(IPC.TTS_MODEL_DOWNLOAD_PROGRESS, cb),
-	onTtsModelDownloadComplete: (cb: (payload: unknown) => void) =>
-		onTestChannel(IPC.TTS_MODEL_DOWNLOAD_COMPLETE, cb),
-	onTtsInstallPaused: (cb: () => void) =>
-		onTestChannel(IPC.TTS_INSTALL_PAUSED, () => cb()),
-	onTtsInstallResumed: (cb: () => void) =>
-		onTestChannel(IPC.TTS_INSTALL_RESUMED, () => cb()),
-}));
-
-const {
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import {
+	emitNativeEvent,
+	type NativeEventName,
+	nativeListenerCount,
+} from "@test/native";
+import { IntlProvider } from "@test/render";
+import { NATIVE_EVENTS as IPC } from "@/shared/api/native-events";
+import {
 	buildPhaseLabel,
 	buildProgressLabel,
 	composeBarLabel,
 	firstString,
 	useTtsDownloadProgress,
-} = await import("./use-tts-download-progress");
+} from "./use-tts-download-progress";
 
 // Minimal translator stub: every helper consumes a `next-intl` translator,
 // but the helpers only call it with stable keys. A keyed lookup table is
@@ -181,25 +151,18 @@ describe("composeBarLabel", () => {
 });
 
 // ── Hook integration ────────────────────────────────────────────────────
-// The hook subscribes to five IPC channels through a local ipc-client mock.
-// This avoids inheriting process-global partial mocks from sibling test files
-// and keeps every `on*` subscription in this file's listener registry.
-const originalApi = window.nativeBridge;
-
-beforeEach(() => {
-	listeners.clear();
-	unsubscribed.length = 0;
-});
-
+// The hook subscribes to five native events; the harness delivers them to the
+// real ipc-client subscriptions.
 afterEach(() => {
 	cleanup();
-	window.nativeBridge = originalApi;
 });
 
-function fire(channel: string, ...args: unknown[]): void {
-	for (const cb of [...(listeners.get(channel) ?? [])]) {
-		cb(...args);
-	}
+function fire(channel: NativeEventName, payload?: unknown): void {
+	emitNativeEvent(channel, payload);
+}
+
+function listening(channel: NativeEventName): boolean {
+	return nativeListenerCount(channel) > 0;
 }
 
 function renderProgress(
@@ -214,11 +177,11 @@ function renderProgress(
 describe("useTtsDownloadProgress", () => {
 	test("subscribes to all five install/download channels on mount", () => {
 		renderProgress();
-		expect(listeners.has(IPC.TTS_MODEL_DOWNLOAD_START)).toBe(true);
-		expect(listeners.has(IPC.TTS_MODEL_DOWNLOAD_PROGRESS)).toBe(true);
-		expect(listeners.has(IPC.TTS_MODEL_DOWNLOAD_COMPLETE)).toBe(true);
-		expect(listeners.has(IPC.TTS_INSTALL_PAUSED)).toBe(true);
-		expect(listeners.has(IPC.TTS_INSTALL_RESUMED)).toBe(true);
+		expect(listening(IPC.TTS_MODEL_DOWNLOAD_START)).toBe(true);
+		expect(listening(IPC.TTS_MODEL_DOWNLOAD_PROGRESS)).toBe(true);
+		expect(listening(IPC.TTS_MODEL_DOWNLOAD_COMPLETE)).toBe(true);
+		expect(listening(IPC.TTS_INSTALL_PAUSED)).toBe(true);
+		expect(listening(IPC.TTS_INSTALL_RESUMED)).toBe(true);
 	});
 
 	test("starts inactive at 0% with no label segments", () => {
@@ -360,28 +323,23 @@ describe("useTtsDownloadProgress", () => {
 			true,
 		);
 		// Effects have empty deps → exactly one subscription per channel, no churn.
-		expect((listeners.get(IPC.TTS_MODEL_DOWNLOAD_PROGRESS) ?? []).length).toBe(
-			1,
-		);
+		expect(nativeListenerCount(IPC.TTS_MODEL_DOWNLOAD_PROGRESS)).toBe(1);
 	});
 
-	test("unmount tears down every channel subscription (no listener leak)", () => {
+	test("unmount tears down every channel subscription (no listener leak)", async () => {
 		const { unmount } = renderProgress();
 		unmount();
-		expect(unsubscribed).toContain(IPC.TTS_MODEL_DOWNLOAD_START);
-		expect(unsubscribed).toContain(IPC.TTS_MODEL_DOWNLOAD_PROGRESS);
-		expect(unsubscribed).toContain(IPC.TTS_MODEL_DOWNLOAD_COMPLETE);
-		expect(unsubscribed).toContain(IPC.TTS_INSTALL_PAUSED);
-		expect(unsubscribed).toContain(IPC.TTS_INSTALL_RESUMED);
-		// All five channel listener-lists are empty after unmount.
-		for (const channel of [
-			IPC.TTS_MODEL_DOWNLOAD_START,
-			IPC.TTS_MODEL_DOWNLOAD_PROGRESS,
-			IPC.TTS_MODEL_DOWNLOAD_COMPLETE,
-			IPC.TTS_INSTALL_PAUSED,
-			IPC.TTS_INSTALL_RESUMED,
-		]) {
-			expect((listeners.get(channel) ?? []).length).toBe(0);
-		}
+		// All five channel listeners are removed after unmount.
+		await waitFor(() => {
+			for (const channel of [
+				IPC.TTS_MODEL_DOWNLOAD_START,
+				IPC.TTS_MODEL_DOWNLOAD_PROGRESS,
+				IPC.TTS_MODEL_DOWNLOAD_COMPLETE,
+				IPC.TTS_INSTALL_PAUSED,
+				IPC.TTS_INSTALL_RESUMED,
+			]) {
+				expect(nativeListenerCount(channel)).toBe(0);
+			}
+		});
 	});
 });

@@ -1,56 +1,21 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
-import * as realBindings from "@/bindings";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { commandCalls, mockCommand, mockCommandError } from "@test/native";
 import { useCredentialStatusStore } from "@/entities/cloud-stt-credential";
-
-// `invokeVerify` now calls the generated `commands.verifyCredential` binding
-// directly (no IPC string channel). Mock it to return the tauri-specta `Result`
-// shape (`{ status:"ok", data }`) so `verifyCredentialCommand`'s unwrap is
-// exercised; a thrown rejection still flows through the network-fallback path.
-type VerifyCredentialResult = Awaited<
-	ReturnType<typeof realBindings.commands.verifyCredential>
->;
-
-const mockVerify = mock(
-	async (
-		_provider: string,
-		_apiKey: string,
-	): Promise<VerifyCredentialResult> => ({
-		status: "ok" as const,
-		data: { ok: true } as { ok: boolean; code?: string; message?: string },
-	}),
-);
-
-// Spread the REAL bindings and override only `verifyCredential`. A bare
-// `{ commands: { verifyCredential } }` would clobber every other `commands.*`
-// for any test that runs later in the same worker (bun `mock.module` is global),
-// silently breaking unrelated suites (e.g. AboutSettingsPanel diagnostics).
-mock.module("@/bindings", () => ({
-	...realBindings,
-	commands: {
-		...realBindings.commands,
-		verifyCredential: (provider: string, apiKey: string) =>
-			mockVerify(provider, apiKey),
-	},
-}));
-
-mock.module("@/shared/api/ipc-client", () => ipcClientMock());
-
-/** Build the success `Result` the binding returns for a given payload. */
-function okResult(data: { ok: boolean; code?: string; message?: string }) {
-	return { status: "ok" as const, data };
-}
-
-const {
+import {
 	applyVerifyResponse,
 	errorMessage,
 	invokeVerify,
 	missingKeyResponse,
 	verifyCredential,
-} = await import("./verify-credential");
+} from "./verify-credential";
 
+// `invokeVerify` calls the generated `commands.cloudVerifyCredential` binding; the
+// shared native harness fakes its `cloud_verify_credential` backend command, so the
+// binding's real tauri-specta `Result` wrapping and `verifyCredentialCommand`'s
+// unwrap are exercised. A thrown rejection still flows through the
+// network-fallback path.
 beforeEach(() => {
-	mockVerify.mockReset();
+	mockCommand("cloud_verify_credential", () => ({ ok: true }));
 	useCredentialStatusStore.setState({
 		byProvider: {
 			elevenlabs: { status: "idle" },
@@ -81,13 +46,13 @@ describe("errorMessage", () => {
 
 describe("invokeVerify", () => {
 	test("returns the unwrapped command payload on success", async () => {
-		mockVerify.mockImplementationOnce(async () => okResult({ ok: true }));
+		mockCommand("cloud_verify_credential", () => ({ ok: true }));
 		const r = await invokeVerify("elevenlabs", "sk-abc");
 		expect(r).toEqual({ ok: true });
 	});
 
 	test("maps a thrown error to {ok:false, code:'network'}", async () => {
-		mockVerify.mockImplementationOnce(async () => {
+		mockCommand("cloud_verify_credential", async () => {
 			throw new Error("ECONNREFUSED");
 		});
 		const r = await invokeVerify("elevenlabs", "sk-abc");
@@ -98,18 +63,17 @@ describe("invokeVerify", () => {
 
 	test("maps a non-Error throw to its string form", async () => {
 		// Bun's `Promise.reject` bypasses `useThrowOnlyError` (which inspects
-		// literal `throw` statements). We need a non-Error rejection so the
-		// `String(err)` fallback in `errorMessage` is exercised.
-		mockVerify.mockImplementationOnce(() => Promise.reject("kaboom"));
+		// literal `throw` statements). A non-Error rejection is how Tauri
+		// delivers a backend error; the binding turns it into a Result error
+		// that `verifyCredentialCommand` rethrows, exercising the `String(err)`
+		// fallback in `errorMessage`.
+		mockCommand("cloud_verify_credential", () => Promise.reject("kaboom"));
 		const r = await invokeVerify("elevenlabs", "sk-abc");
 		expect(r.message).toBe("kaboom");
 	});
 
 	test("a Result error status rejects → maps to network", async () => {
-		mockVerify.mockImplementationOnce(async () => ({
-			status: "error" as const,
-			error: "backend boom",
-		}));
+		mockCommandError("cloud_verify_credential", "backend boom");
 		const r = await invokeVerify("elevenlabs", "sk-abc");
 		expect(r.code).toBe("network");
 		expect(r.message).toBe("backend boom");
@@ -156,14 +120,14 @@ describe("verifyCredential", () => {
 	test("blank key short-circuits to idle without an IPC call", async () => {
 		const result = await verifyCredential("elevenlabs", "   ");
 		expect(result.code).toBe("key_missing");
-		expect(mockVerify).not.toHaveBeenCalled();
+		expect(commandCalls("cloud_verify_credential")).toEqual([]);
 		expect(
 			useCredentialStatusStore.getState().byProvider.elevenlabs.status,
 		).toBe("idle");
 	});
 
 	test("ok response flips status to verified", async () => {
-		mockVerify.mockImplementationOnce(async () => okResult({ ok: true }));
+		mockCommand("cloud_verify_credential", () => ({ ok: true }));
 		const result = await verifyCredential("elevenlabs", "sk-abc");
 		expect(result.ok).toBe(true);
 		expect(
@@ -172,7 +136,7 @@ describe("verifyCredential", () => {
 	});
 
 	test("network failure (thrown) maps to offline", async () => {
-		mockVerify.mockImplementationOnce(async () => {
+		mockCommand("cloud_verify_credential", async () => {
 			throw new Error("ETIMEDOUT");
 		});
 		const result = await verifyCredential("elevenlabs", "key");
@@ -183,9 +147,11 @@ describe("verifyCredential", () => {
 	});
 
 	test("auth failure (response.code !== network) maps to invalid", async () => {
-		mockVerify.mockImplementationOnce(async () =>
-			okResult({ ok: false, code: "auth", message: "bad key" }),
-		);
+		mockCommand("cloud_verify_credential", () => ({
+			ok: false,
+			code: "auth",
+			message: "bad key",
+		}));
 		const result = await verifyCredential("elevenlabs", "sk-bad");
 		expect(result.ok).toBe(false);
 		expect(
@@ -195,10 +161,10 @@ describe("verifyCredential", () => {
 
 	test("flips to verifying before the IPC resolves", async () => {
 		let observedDuringInvoke: string | undefined;
-		mockVerify.mockImplementationOnce(async () => {
+		mockCommand("cloud_verify_credential", async () => {
 			observedDuringInvoke =
 				useCredentialStatusStore.getState().byProvider.elevenlabs.status;
-			return okResult({ ok: true });
+			return { ok: true };
 		});
 		await verifyCredential("elevenlabs", "sk-abc");
 		expect(observedDuringInvoke).toBe("verifying");

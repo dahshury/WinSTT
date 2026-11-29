@@ -1,4 +1,4 @@
-import type { Column, ColumnFilter, Table } from "@tanstack/react-table";
+import type { ColumnFilter, Table } from "@tanstack/react-table";
 import {
 	Check,
 	ChevronsUpDown,
@@ -29,26 +29,15 @@ import {
 } from "@/shared/ui/data-grid/data-grid-menu-common";
 import * as React from "react";
 import { useTranslations } from "use-intl";
-import {
-	type DataGridFilterInputVariantProps,
-	DataGridDateFilterInput,
-	DataGridNumberFilterInput,
-	DataGridSelectFilterInput,
-	DataGridTextFilterInput,
-} from "@/shared/ui/data-grid/data-grid-filter-inputs";
+import { DataGridTextFilterInput } from "@/shared/ui/data-grid/data-grid-filter-inputs";
 import {
 	getDefaultOperator,
-	getOperatorsForVariant,
+	getFilterOperators,
 } from "@/shared/ui/data-grid/lib/data-grid-filters";
 import { cn } from "@/shared/lib/cn";
 import type { FilterOperator, FilterValue } from "@/shared/ui/data-grid/types";
 
-const OPERATORS_WITHOUT_VALUE = new Set([
-	"isEmpty",
-	"isNotEmpty",
-	"isTrue",
-	"isFalse",
-]);
+const OPERATORS_WITHOUT_VALUE = new Set(["isEmpty", "isNotEmpty"]);
 
 /** Reset a grid's filters back to its initial state. Shared with the table
  *  controls, whose "Filters" row clears the dimension with Backspace/Delete —
@@ -72,9 +61,8 @@ export function DataGridFilterPanel<TData>({ table }: { table: Table<TData> }) {
 
 	const columnFilters = table.getState().columnFilters;
 
-	const { columnLabels, columns, columnVariants } = (() => {
+	const { columnLabels, columns } = (() => {
 		const labels = new Map<string, string>();
-		const variants = new Map<string, string>();
 		const filteringIds = new Set(columnFilters.map((f) => f.id));
 		const availableColumns: { id: string; label: string }[] = [];
 
@@ -84,10 +72,7 @@ export function DataGridFilterPanel<TData>({ table }: { table: Table<TData> }) {
 			}
 
 			const label = column.columnDef.meta?.label ?? column.id;
-			const variant = column.columnDef.meta?.cell?.variant ?? "short-text";
-
 			labels.set(column.id, label);
-			variants.set(column.id, variant);
 
 			if (!filteringIds.has(column.id)) {
 				availableColumns.push({ id: column.id, label });
@@ -97,7 +82,6 @@ export function DataGridFilterPanel<TData>({ table }: { table: Table<TData> }) {
 		return {
 			columnLabels: labels,
 			columns: availableColumns,
-			columnVariants: variants,
 		};
 	})();
 
@@ -107,8 +91,7 @@ export function DataGridFilterPanel<TData>({ table }: { table: Table<TData> }) {
 			return;
 		}
 
-		const variant = columnVariants.get(firstColumn.id) ?? "short-text";
-		const defaultOperator = getDefaultOperator(variant);
+		const defaultOperator = getDefaultOperator();
 
 		table.setColumnFilters((prevFilters) => [
 			...prevFilters,
@@ -189,7 +172,6 @@ export function DataGridFilterPanel<TData>({ table }: { table: Table<TData> }) {
 									dir={dir}
 									columns={columns}
 									columnLabels={columnLabels}
-									columnVariants={columnVariants}
 									table={table}
 									onFilterUpdate={onFilterUpdate}
 									onFilterRemove={onFilterRemove}
@@ -229,7 +211,6 @@ interface DataGridFilterItemProps<TData> {
 	dir: "ltr" | "rtl";
 	columns: { id: string; label: string }[];
 	columnLabels: Map<string, string>;
-	columnVariants: Map<string, string>;
 	table: Table<TData>;
 	onFilterUpdate: (filterId: string, updates: Partial<ColumnFilter>) => void;
 	onFilterRemove: (filterId: string) => void;
@@ -242,7 +223,6 @@ function DataGridFilterItem<TData>({
 	dir,
 	columns,
 	columnLabels,
-	columnVariants,
 	table,
 	onFilterUpdate,
 	onFilterRemove,
@@ -256,11 +236,10 @@ function DataGridFilterItem<TData>({
 	const [showFieldSelector, setShowFieldSelector] = React.useState(false);
 	const [showOperatorSelector, setShowOperatorSelector] = React.useState(false);
 
-	const variant = columnVariants.get(filter.id) ?? "short-text";
 	const filterValue = filter.value as FilterValue | undefined;
-	const operator = filterValue?.operator ?? getDefaultOperator(variant);
+	const operator = filterValue?.operator ?? getDefaultOperator();
 
-	const operators = getOperatorsForVariant(variant);
+	const operators = getFilterOperators();
 	const needsValue = !OPERATORS_WITHOUT_VALUE.has(operator);
 
 	const column = table.getColumn(filter.id);
@@ -288,29 +267,15 @@ function DataGridFilterItem<TData>({
 			value: {
 				operator: newOperator,
 				value: filterValue?.value,
-				endValue: filterValue?.endValue,
 			},
 		});
 	};
 
-	const onValueChange = (newValue: string | number | string[] | undefined) => {
+	const onValueChange = (newValue: string | undefined) => {
 		onFilterUpdate(filter.id, {
 			value: {
 				operator,
 				value: newValue,
-				endValue: filterValue?.endValue,
-			},
-		});
-	};
-
-	const onEndValueChange = (
-		newValue: string | number | string[] | undefined,
-	) => {
-		onFilterUpdate(filter.id, {
-			value: {
-				operator,
-				value: filterValue?.value,
-				endValue: newValue as string | number | undefined,
 			},
 		});
 	};
@@ -358,7 +323,7 @@ function DataGridFilterItem<TData>({
 						className="w-40 p-0"
 					>
 						<Command>
-							<CommandInput placeholder="Search fields..." />
+							<CommandInput placeholder={t("searchFields")} />
 							<CommandList>
 								<CommandEmpty>{t("noFieldsFound")}</CommandEmpty>
 								<CommandGroup>
@@ -367,9 +332,7 @@ function DataGridFilterItem<TData>({
 											key={column.id}
 											value={column.id}
 											onSelect={(value) => {
-												const newVariant =
-													columnVariants.get(value) ?? "short-text";
-												const newOperator = getDefaultOperator(newVariant);
+												const newOperator = getDefaultOperator();
 
 												table.setColumnFilters((prevFilters) =>
 													prevFilters.map((f) =>
@@ -431,24 +394,21 @@ function DataGridFilterItem<TData>({
 				</Select>
 				<div className="min-w-36 max-w-60 flex-1">
 					{needsValue && column ? (
-						<DataGridFilterInput
+						<DataGridTextFilterInput
 							key={filter.id}
-							variant={variant}
-							operator={operator}
-							column={column}
 							inputId={inputId}
-							dir={dir}
+							placeholder={t("filterValuePlaceholder")}
 							value={filterValue?.value}
-							endValue={filterValue?.endValue}
 							onValueChange={onValueChange}
-							onEndValueChange={onEndValueChange}
 						/>
 					) : (
 						<div
 							id={inputId}
 							// eslint-disable-next-line react-doctor/prefer-tag-over-role -- <output> renders inline by default and would break the fixed h-8 w-full block placeholder box layout
 							role="status"
-							aria-label={`${columnLabels.get(filter.id)} filter is empty`}
+							aria-label={t("filterEmpty", {
+								column: columnLabels.get(filter.id) ?? filter.id,
+							})}
 							aria-live="polite"
 							className="h-8 w-full rounded border border-border bg-surface-6/40"
 						/>
@@ -471,65 +431,4 @@ function DataGridFilterItem<TData>({
 			</div>
 		</SortableItem>
 	);
-}
-
-interface DataGridFilterInputProps<TData> {
-	variant: string;
-	operator: FilterOperator;
-	dir: "ltr" | "rtl";
-	placeholder?: string | undefined;
-	value: string | number | string[] | undefined;
-	endValue?: string | number | undefined;
-	column: Column<TData>;
-	inputId: string;
-	onValueChange: (value: string | number | string[] | undefined) => void;
-	onEndValueChange?:
-		| ((value: string | number | string[] | undefined) => void)
-		| undefined;
-}
-
-function DataGridFilterInput<TData>({
-	variant,
-	operator,
-	dir,
-	placeholder = "Value",
-	value,
-	endValue,
-	column,
-	inputId,
-	onValueChange,
-	onEndValueChange,
-}: DataGridFilterInputProps<TData>) {
-	const variantProps: DataGridFilterInputVariantProps<TData> = {
-		operator,
-		dir,
-		placeholder,
-		value,
-		endValue,
-		column,
-		inputId,
-		onValueChange,
-		onEndValueChange,
-	};
-
-	if (variant === "number") {
-		return <DataGridNumberFilterInput {...variantProps} />;
-	}
-
-	if (variant === "date") {
-		return <DataGridDateFilterInput {...variantProps} />;
-	}
-
-	const isSelectVariant = variant === "select" || variant === "multi-select";
-	const cellVariant = column.columnDef.meta?.cell;
-	const hasSelectOptions =
-		(cellVariant?.variant === "select" ||
-			cellVariant?.variant === "multi-select") &&
-		cellVariant.options.length > 0;
-
-	if (isSelectVariant && hasSelectOptions) {
-		return <DataGridSelectFilterInput {...variantProps} />;
-	}
-
-	return <DataGridTextFilterInput {...variantProps} />;
 }

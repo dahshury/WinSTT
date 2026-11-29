@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Tabs } from "@base-ui/react/tabs";
 import { Cancel01Icon, Settings05Icon } from "@hugeicons/core-free-icons";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { SettingsSidebar, type SidebarLink } from "./SettingsSidebar";
 
 const links: SidebarLink[] = [

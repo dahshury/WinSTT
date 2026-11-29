@@ -1,5 +1,6 @@
 use crate::managers::audio::AudioRecordingManager;
 use crate::settings::ModelUnloadTimeout;
+use crate::winstt::event_names;
 use crate::winstt::settings_schema::RecordingMode;
 use crate::winstt::sync_ext::MutexExt;
 use anyhow::Result;
@@ -27,10 +28,8 @@ mod load;
 mod realtime;
 
 mod accel;
-// Re-export the accelerator free functions / DTOs so external callers keep reaching them at
-// `crate::managers::transcription::{apply_accelerator_settings, get_available_accelerators,
-// AvailableAccelerators, GpuDeviceOption}` (lib.rs, shortcut/mod.rs).
-pub use accel::{AvailableAccelerators, apply_accelerator_settings, get_available_accelerators};
+// Re-export so callers keep reaching it at `crate::managers::transcription::apply_accelerator_settings`.
+pub use accel::apply_accelerator_settings;
 
 /// Single-pass mean + DC-immune RMS (AC energy) over a recording. One traversal computes
 /// Σx and Σx² in f64 (variance = E[x²] − mean², clamped at 0 against rounding), replacing
@@ -607,7 +606,7 @@ impl IdleWatcherContext {
             model_lifecycle.clear_all_warm();
         }
         let _ = self.app_handle.emit(
-            crate::winstt::commands::events::names::MODEL_STATE_CHANGED,
+            event_names::MODEL_STATE_CHANGED,
             ModelStateEvent {
                 event_type: "unloaded".to_string(),
                 model_id: None,
@@ -770,7 +769,7 @@ pub struct TranscriptionManager {
 impl TranscriptionManager {
     pub fn new(app_handle: &AppHandle) -> Result<Self> {
         let runtime_settings = crate::winstt::settings_store::read_settings_raw(app_handle);
-        let model_unload_timeout = crate::winstt::commands::settings::core_timeout_from_winstt(
+        let model_unload_timeout = crate::winstt::settings_store::core_timeout_from_winstt(
             runtime_settings.global.model_unload_timeout,
         );
         let listen_mode_resident = runtime_settings.general.recording_mode == RecordingMode::Listen;

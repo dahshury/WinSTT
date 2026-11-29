@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import {
-	fireEvent,
-	render,
-	screen,
-} from "@/shared/ui/model-picker/test/render-with-intl";
+import { fireEvent, render, screen } from "@test/render";
 import type { OllamaModel } from "@/shared/api/models";
 import { OllamaModelSelector } from "./OllamaModelSelector";
 
@@ -102,8 +98,9 @@ describe("OllamaModelSelector detached-open mode", () => {
 		expect(trigger?.textContent).toContain("Instruct");
 		expect(trigger?.textContent).toContain("8B");
 		expect(trigger?.textContent).toContain("Q4_K_M");
-		expect(trigger?.textContent).toContain("6.6 GB");
-		expect(trigger?.textContent).not.toContain("4.7 GB");
+		// Sizes are base-1024 (formatBytes): estimated VRAM, not the 4.4 GB file size.
+		expect(trigger?.textContent).toContain("6.2 GB");
+		expect(trigger?.textContent).not.toContain("4.4 GB");
 	});
 
 	test("recovers the selected Qwen parameter count from its model tag", () => {

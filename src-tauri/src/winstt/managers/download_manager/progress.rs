@@ -2,6 +2,7 @@
 // byte deltas into a model-level total, plus the hf-hub `ProgressHandler` fallback reporter. Neither
 // touches `DownloadManager`'s private state — they operate over plain args / `Arc`-shared fields.
 
+use crate::winstt::event_names;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -9,7 +10,7 @@ use std::time::Instant;
 use serde_json::json;
 use tauri::{AppHandle, Emitter};
 
-use crate::winstt::commands::model_lifecycle::{self, LifecycleProgress, SttModelLifecyclePhase};
+use crate::winstt::model_lifecycle::{self, LifecycleProgress, SttModelLifecyclePhase};
 use crate::winstt::sync_ext::MutexExt;
 
 // ── Aggregate progress across the planned files of one quant download ──────────────────────────
@@ -106,7 +107,7 @@ pub(super) fn emit_model_progress(
         );
     }
     let _ = app.emit(
-        "stt:model-download-progress",
+        event_names::STT_MODEL_DOWNLOAD_PROGRESS,
         json!({
             "model": model,
             "quantization": quantization,

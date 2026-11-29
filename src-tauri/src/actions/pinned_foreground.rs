@@ -21,13 +21,14 @@
 use std::sync::Mutex;
 
 use crate::foreground_window::ForegroundWindow as PinnedForeground;
-use once_cell::sync::Lazy;
+use crate::winstt::sync_ext::MutexExt;
+use std::sync::LazyLock;
 
 /// The foreground window pinned at recording start. `None` before the first
 /// dictation, or after an explicit clear. HWND is stored as its raw pointer value
 /// (`isize`) plus the owning process id so a recycled HWND (same numeric handle,
 /// different process) is rejected at validation time.
-static PINNED: Lazy<Mutex<Option<PinnedForeground>>> = Lazy::new(|| Mutex::new(None));
+static PINNED: LazyLock<Mutex<Option<PinnedForeground>>> = LazyLock::new(|| Mutex::new(None));
 
 /// Pin the current foreground window as the dictation target. Call at recording
 /// start (`TranscribeAction::start`), BEFORE any overlay work can steal focus, so
@@ -43,9 +44,7 @@ pub(super) fn pin() -> Option<u64> {
         ),
         None => log::debug!("context: no foreground window to pin at recording start"),
     }
-    *PINNED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = pinned;
+    *PINNED.lock_recover() = pinned;
     pinned.map(|foreground| foreground.hwnd_raw as u64)
 }
 
@@ -53,9 +52,7 @@ pub(super) fn pin() -> Option<u64> {
 /// re-validated at read time and superseded by the next `pin()` — but clearing on
 /// a failed start keeps the slot honest.
 pub(super) fn clear() {
-    *PINNED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *PINNED.lock_recover() = None;
 }
 
 /// Resolve the pinned HWND for a context capture, re-validating it against the
@@ -70,9 +67,7 @@ pub(super) fn clear() {
 /// `ContextManager` (`0`/`None` means "no scope"); here `None` is a hard skip, so
 /// the caller distinguishes "no pin" from "capture foreground" itself.
 pub(super) fn validated_hwnd() -> Option<u64> {
-    let pinned = (*PINNED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner))?;
+    let pinned = (*PINNED.lock_recover())?;
     if pinned.is_valid() {
         Some(pinned.hwnd_raw as u64)
     } else {
@@ -92,9 +87,7 @@ pub(super) fn restore_focus()
 -> Option<crate::winstt::commands::preview::ForegroundRestoreCompletion> {
     #[cfg(target_os = "windows")]
     {
-        let pinned = *PINNED
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let pinned = *PINNED.lock_recover();
         pinned
             .filter(|foreground| foreground.is_valid())
             .map(crate::winstt::commands::preview::restore_foreground)

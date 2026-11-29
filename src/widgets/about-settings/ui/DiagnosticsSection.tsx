@@ -45,6 +45,7 @@ import { ElevatedSurface } from "@/shared/ui/elevated-surface";
 import { Tooltip } from "@/shared/ui/tooltip";
 import { LiveDebugLogViewer } from "./LiveDebugLogViewer";
 import type { AboutT } from "./types";
+import { errorText } from "@/shared/lib/errors";
 
 // Pull a generous slice of the backend ring buffer (capped at 200) so the list
 // is meaningfully scrollable rather than a fixed inline dump.
@@ -66,10 +67,6 @@ const ISSUE_TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
 	minute: "2-digit",
 	month: "short",
 });
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
 
 function formatIssueTime(timestampMs: number): string {
 	return ISSUE_TIME_FORMATTER.format(new Date(timestampMs));
@@ -472,7 +469,7 @@ function ObservabilityTimeline(): ReactNode {
 			.catch((error: unknown) => {
 				setTimeline((current) => ({
 					...current,
-					error: errorMessage(error),
+					error: errorText(error),
 					loading: false,
 				}));
 			});
@@ -487,7 +484,7 @@ function ObservabilityTimeline(): ReactNode {
 			.catch((error: unknown) => {
 				setTimeline((current) => ({
 					...current,
-					error: errorMessage(error),
+					error: errorText(error),
 					loading: false,
 				}));
 			})
@@ -508,7 +505,7 @@ function ObservabilityTimeline(): ReactNode {
 				if (active) {
 					setTimeline((current) => ({
 						...current,
-						error: errorMessage(error),
+						error: errorText(error),
 						loading: false,
 					}));
 				}

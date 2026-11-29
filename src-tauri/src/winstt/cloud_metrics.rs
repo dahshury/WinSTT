@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -43,12 +43,6 @@ pub struct CloudOpStats {
 fn store() -> &'static Mutex<BTreeMap<(String, String), CloudOpStats>> {
     static STORE: OnceLock<Mutex<BTreeMap<(String, String), CloudOpStats>>> = OnceLock::new();
     STORE.get_or_init(|| Mutex::new(BTreeMap::new()))
-}
-
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
 }
 
 const MAX_ERROR_LEN: usize = 200;
@@ -82,7 +76,7 @@ pub fn record(provider: &str, operation: &str, elapsed: Duration, error: Option<
     entry.avg_ms += (ms as f64 - entry.avg_ms) / entry.count as f64;
     entry.min_ms = entry.min_ms.min(ms);
     entry.max_ms = entry.max_ms.max(ms);
-    entry.last_at_ms = now_unix_ms();
+    entry.last_at_ms = crate::helpers::time::now_ms();
     if let Some(error) = error {
         entry.error_count += 1;
         entry.last_error = Some(error.chars().take(MAX_ERROR_LEN).collect());

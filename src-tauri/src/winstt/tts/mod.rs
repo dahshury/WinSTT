@@ -56,9 +56,7 @@ pub use self::download::{DownloadControl, DownloadError, download_kokoro_assets}
 pub use self::kokoro::{KOKORO_SAMPLE_RATE, KokoroConfig, KokoroEngine};
 pub use self::local::KokoroLocalEngine;
 pub use self::openrouter::OpenRouterTtsEngine;
-pub use self::service::{
-    TtsChunkPayload, TtsEventEmitter, TtsManager, TtsSource, tts_error_category,
-};
+pub use self::service::{TtsManager, TtsSource, tts_error_category};
 pub use self::splitter::{DEFAULT_MAX_SENTENCE_LEN, split_sentences};
 pub use self::types::{
     CLOUD_MAX_SPEED, CLOUD_MIN_SPEED, ChunkSink, Format, Gender, LocalTtsConfig, MAX_SPEED,
@@ -84,17 +82,5 @@ pub fn cache_dir(app: &tauri::AppHandle, model_id: &str) -> std::path::PathBuf {
 /// audio to an external ASR/WER pass.
 #[cfg(test)]
 pub(crate) fn write_probe_wav(path: &std::path::Path, pcm: &[f32], sample_rate: u32) {
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut writer = hound::WavWriter::create(path, spec).expect("create wav");
-    for &s in pcm {
-        writer
-            .write_sample((s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16)
-            .expect("write sample");
-    }
-    writer.finalize().expect("finalize wav");
+    crate::audio_toolkit::save_wav_file_with_spec(path, pcm, sample_rate, 1).expect("write wav");
 }

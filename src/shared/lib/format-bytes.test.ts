@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatBytes } from "./format-bytes";
+import { formatBytes, formatGigabytes } from "./format-bytes";
 
 const KIB = 1024;
 const MIB = KIB * 1024;
@@ -58,5 +58,19 @@ describe("formatBytes", () => {
 	test("custom decimal counts are honoured per tier", () => {
 		expect(formatBytes(3 * MIB, { mbDecimals: 2 })).toBe("3.00 MB");
 		expect(formatBytes(4 * GIB, { gbDecimals: 0 })).toBe("4 GB");
+	});
+});
+
+describe("formatGigabytes", () => {
+	test("uses the same base-1024 scale as formatBytes", () => {
+		expect(formatGigabytes(1024 ** 3)).toBe("1.0");
+		expect(formatGigabytes(2.4 * 1024 ** 3)).toBe("2.4");
+		expect(formatGigabytes(512 * 1024 ** 2)).toBe("0.5");
+	});
+
+	test("non-positive / non-finite input renders 0.0", () => {
+		expect(formatGigabytes(0)).toBe("0.0");
+		expect(formatGigabytes(-5)).toBe("0.0");
+		expect(formatGigabytes(Number.NaN)).toBe("0.0");
 	});
 });

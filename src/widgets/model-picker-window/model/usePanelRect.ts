@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { commands } from "@/bindings";
 import { NATIVE_EVENTS as IPC } from "@/shared/api/native-events";
-import { ipcOnReady } from "@/shared/api/ipc-client";
+import {
+	ipcOnReady,
+	windowModelPickerCloseComplete,
+	windowModelPickerReady,
+	windowResizeNamed,
+} from "@/shared/api/ipc-client";
 import {
 	DEFAULT_MODEL_PICKER_MODE,
 	desiredSizeForMode,
@@ -10,6 +14,10 @@ import {
 	type PanelPhase,
 	type PanelRect,
 } from "../lib/picker-helpers";
+
+function logPickerCommandError(error: unknown): void {
+	console.error("[model-picker] window lifecycle command failed:", error);
+}
 
 interface PanelRectState {
 	panel: PanelRect | null;
@@ -108,7 +116,7 @@ export function usePanelRect(catalogLoaded: boolean): PanelRectState {
 			setPanelPhase("hidden");
 			bumpBodyGeneration();
 		}
-		void commands.windowModelPickerCloseComplete(sequence);
+		void windowModelPickerCloseComplete(sequence).catch(logPickerCommandError);
 	});
 
 	useEffect(() => {
@@ -218,7 +226,7 @@ export function usePanelRect(catalogLoaded: boolean): PanelRectState {
 			// anchor wait for a frame while the frame waits for an anchor to render.
 			// The anchor callback's separate reveal gate still waits for paint.
 			if (!disposed) {
-				void commands.windowModelPickerReady();
+				void windowModelPickerReady().catch(logPickerCommandError);
 			}
 		};
 
@@ -263,7 +271,7 @@ export function usePanelRect(catalogLoaded: boolean): PanelRectState {
 		) {
 			return;
 		}
-		void commands.resizeWindow("model-picker", desiredWidth, desiredHeight);
+		void windowResizeNamed("model-picker", desiredWidth, desiredHeight);
 	}, [desiredHeight, desiredWidth, panelRevealed]);
 
 	// Pre-warm the (heavy) picker body during the window's idle pre-create

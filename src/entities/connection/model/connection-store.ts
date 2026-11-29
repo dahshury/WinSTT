@@ -26,7 +26,7 @@ export function isRuntimeModelPreparing(info: RuntimeInfo | null): boolean {
 
 interface ConnectionState {
 	connectionStatus: ConnectionStatus;
-	/** GPU list returned by `gpu_get_info`. Empty array = no GPU detected. */
+	/** GPU list returned by `gpu_info`. Empty array = no GPU detected. */
 	gpuInfo: GpuInfo[];
 	runtimeInfo: RuntimeInfo | null;
 	serverStatus: ServerStatus;

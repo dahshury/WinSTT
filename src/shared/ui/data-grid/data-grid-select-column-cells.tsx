@@ -1,5 +1,6 @@
 import type { CellContext, HeaderContext } from "@tanstack/react-table";
 import * as React from "react";
+import { useTranslations } from "use-intl";
 import { Checkbox } from "@/shared/ui/data-grid/primitives/checkbox";
 import { cn } from "@/shared/lib/cn";
 
@@ -111,6 +112,7 @@ export function DataGridSelectHeader<TData>({
 	readOnly,
 	debug,
 }: DataGridSelectHeaderProps<TData>) {
+	const t = useTranslations("dataGrid");
 	const onCheckedChange = (value: boolean) =>
 		table.toggleAllPageRowsSelected(value);
 
@@ -124,7 +126,7 @@ export function DataGridSelectHeader<TData>({
 
 	return (
 		<DataGridSelectCheckbox
-			aria-label="Select all"
+			aria-label={t("selectAll")}
 			checked={
 				table.getIsAllPageRowsSelected() ||
 				(table.getIsSomePageRowsSelected() && "indeterminate")
@@ -152,6 +154,7 @@ export function DataGridSelectCell<TData>({
 	readOnly,
 	debug,
 }: DataGridSelectCellProps<TData>) {
+	const t = useTranslations("dataGrid");
 	const meta = table.options.meta;
 	const rowNumber = enableRowMarkers
 		? (meta?.getVisualRowIndex?.(row.id) ?? row.index + 1)
@@ -182,7 +185,9 @@ export function DataGridSelectCell<TData>({
 
 	return (
 		<DataGridSelectCheckbox
-			aria-label={rowNumber ? `Select row ${rowNumber}` : "Select row"}
+			aria-label={
+				rowNumber ? t("selectRowNumber", { row: rowNumber }) : t("selectRow")
+			}
 			checked={row.getIsSelected()}
 			onCheckedChange={onCheckedChange}
 			onClick={onClick}

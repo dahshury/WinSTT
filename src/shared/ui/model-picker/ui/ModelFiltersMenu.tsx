@@ -198,12 +198,13 @@ function VariantFilterSection({
 	selectedVariant: ModelVariant | "none" | null;
 	variantCounts: Map<ModelVariant | "none", number>;
 }) {
+	const t = useTranslations("modelPicker");
 	return (
 		<div className="grid grid-cols-2 gap-1.5 px-3 pt-1 pb-3">
 			<FilterChip
 				active={selectedVariant === null}
 				initialFocus={selectedVariant === null}
-				label="All"
+				label={t("all")}
 				leading={
 					<HugeiconsIcon
 						aria-hidden="true"
@@ -293,6 +294,7 @@ function AuthorRow({
 	onToggleMaker: (provider: string) => void;
 	provider: string;
 }) {
+	const t = useTranslations("modelPicker");
 	return (
 		<div
 			className={cn(
@@ -314,9 +316,7 @@ function AuthorRow({
 			{onToggleFavorite ? (
 				<BaseButton
 					aria-label={
-						isFavorite
-							? "Remove from favorite authors"
-							: "Add to favorite authors"
+						isFavorite ? t("removeFavoriteAuthor") : t("addFavoriteAuthor")
 					}
 					className="flex size-7 shrink-0 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-foreground/[0.06]"
 					onClick={() => onToggleFavorite(provider)}
@@ -364,7 +364,7 @@ function AuthorFilterSection({
 		<>
 			<SearchInput
 				onChange={onSearchChange}
-				placeholder="Search authors"
+				placeholder={t("searchAuthors")}
 				value={search}
 			/>
 			<div className="max-h-56 overflow-y-auto px-2 pb-2">
@@ -466,7 +466,7 @@ function EndpointProviderFilterSection({
 		<>
 			<SearchInput
 				onChange={onSearchChange}
-				placeholder="Search providers"
+				placeholder={t("searchProviders")}
 				value={search}
 			/>
 			<div className="max-h-56 overflow-y-auto px-2 pb-2">

@@ -1,17 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import {
+	emitNativeEvent,
+	type NativeEventName,
+	nativeListenerCount,
+} from "@test/native";
+import { IntlProvider } from "@test/render";
 import { useSettingsStore } from "@/entities/setting";
 import { useTranscriptionStore } from "@/entities/transcription";
-import { IPC } from "@test/mocks/legacy-ipc";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
 import { useTranscriptionFeed } from "./use-transcription-feed";
 
-const originalApi = window.nativeBridge;
 const initialSettings = useSettingsStore.getState().settings;
-const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
 
 beforeEach(() => {
-	listeners.clear();
 	useSettingsStore.setState({ settings: initialSettings });
 	useTranscriptionStore.setState({
 		items: [],
@@ -24,20 +26,6 @@ beforeEach(() => {
 		recordingSessionId: 0,
 		transcribingStartedAt: null,
 	});
-	window.nativeBridge = {
-		...originalApi,
-		on: (channel: string, cb: (...args: unknown[]) => void) => {
-			const list = listeners.get(channel) ?? [];
-			list.push(cb);
-			listeners.set(channel, list);
-			return () => {
-				listeners.set(
-					channel,
-					(listeners.get(channel) ?? []).filter((x) => x !== cb),
-				);
-			};
-		},
-	};
 });
 
 afterEach(() => {
@@ -49,14 +37,11 @@ afterEach(() => {
 	// `prevRecordingModeRef`, mutating the shared `useTranscriptionStore` out
 	// from under the test that's actually running.
 	cleanup();
-	window.nativeBridge = originalApi;
 	useSettingsStore.setState({ settings: initialSettings });
 });
 
-function fire(channel: string, ...args: unknown[]) {
-	for (const cb of listeners.get(channel) ?? []) {
-		cb(...args);
-	}
+function fire(event: NativeEventName, payload?: unknown) {
+	emitNativeEvent(event, payload);
 }
 
 function setRecordingMode(
@@ -92,23 +77,33 @@ function withImmediateTimeout(run: () => void) {
 }
 
 describe("useTranscriptionFeed", () => {
-	test("subscribes to realtime/full-sentence/no-audio channels", () => {
+	test("subscribes to realtime/full-sentence/no-audio events", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		expect(listeners.has(IPC.STT_REALTIME_TEXT)).toBe(true);
-		expect(listeners.has(IPC.STT_FULL_SENTENCE)).toBe(true);
-		expect(listeners.has(IPC.STT_NO_AUDIO_DETECTED)).toBe(true);
-		expect(listeners.has(IPC.STT_RECORDING_STOP)).toBe(true);
-		expect(listeners.has(IPC.STT_TRANSCRIPTION_START)).toBe(true);
-		expect(listeners.has(IPC.STT_VAD_START)).toBe(true);
+		expect(nativeListenerCount(NATIVE_EVENTS.REALTIME_UPDATE)).toBeGreaterThan(
+			0,
+		);
+		expect(
+			nativeListenerCount(NATIVE_EVENTS.STT_FULL_SENTENCE),
+		).toBeGreaterThan(0);
+		expect(
+			nativeListenerCount(NATIVE_EVENTS.STT_NO_AUDIO_DETECTED),
+		).toBeGreaterThan(0);
+		expect(
+			nativeListenerCount(NATIVE_EVENTS.STT_RECORDING_STOP),
+		).toBeGreaterThan(0);
+		expect(
+			nativeListenerCount(NATIVE_EVENTS.STT_TRANSCRIPTION_START),
+		).toBeGreaterThan(0);
+		expect(nativeListenerCount(NATIVE_EVENTS.STT_VAD_START)).toBeGreaterThan(0);
 	});
 
 	test("realtime text updates currentRealtime in the store", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_REALTIME_TEXT, { text: "preview" });
+		fire(NATIVE_EVENTS.REALTIME_UPDATE, { text: "preview" });
 		expect(useTranscriptionStore.getState().currentRealtime).toBe("preview");
 	});
 
@@ -120,8 +115,8 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_REALTIME_TEXT, { text: "first words" });
-		fire(IPC.STT_REALTIME_TEXT, { text: "" });
+		fire(NATIVE_EVENTS.REALTIME_UPDATE, { text: "first words" });
+		fire(NATIVE_EVENTS.REALTIME_UPDATE, { text: "" });
 		expect(useTranscriptionStore.getState().currentRealtime).toBe(
 			"first words",
 		);
@@ -139,7 +134,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_REALTIME_TEXT, { text: "" });
+		fire(NATIVE_EVENTS.REALTIME_UPDATE, { text: "" });
 		expect(useTranscriptionStore.getState().currentRealtime).toBe("");
 		expect(useTranscriptionStore.getState().items.map((i) => i.text)).toEqual([
 			"old listen row",
@@ -158,7 +153,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_REALTIME_TEXT, { text: "new caption" });
+		fire(NATIVE_EVENTS.REALTIME_UPDATE, { text: "new caption" });
 		expect(useTranscriptionStore.getState().currentRealtime).toBe(
 			"new caption",
 		);
@@ -186,7 +181,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
 		const state = useTranscriptionStore.getState();
 		expect(state.isRecordingActive).toBe(true);
 		expect(state.hasDetectedSpeech).toBe(false);
@@ -216,7 +211,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_VAD_START);
+		fire(NATIVE_EVENTS.STT_VAD_START);
 		expect(useTranscriptionStore.getState().hasDetectedSpeech).toBe(true);
 		const state = useTranscriptionStore.getState();
 		expect(state.items.map((i) => i.text)).toEqual(["visible finalized row"]);
@@ -228,7 +223,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_FULL_SENTENCE, { text: "Hello." });
+		fire(NATIVE_EVENTS.STT_FULL_SENTENCE, { text: "Hello." });
 		expect(useTranscriptionStore.getState().items).toHaveLength(1);
 		expect(useTranscriptionStore.getState().items[0]?.text).toBe("Hello.");
 	});
@@ -238,10 +233,10 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
 
 		withImmediateTimeout(() => {
-			fire(IPC.STT_FULL_SENTENCE, { text: "done." });
+			fire(NATIVE_EVENTS.STT_FULL_SENTENCE, { text: "done." });
 		});
 
 		expect(useTranscriptionStore.getState().items).toEqual([]);
@@ -252,10 +247,10 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
 
 		withImmediateTimeout(() => {
-			fire(IPC.STT_FULL_SENTENCE, { text: "listen row." });
+			fire(NATIVE_EVENTS.STT_FULL_SENTENCE, { text: "listen row." });
 		});
 
 		expect(useTranscriptionStore.getState().items.map((i) => i.text)).toEqual([
@@ -268,7 +263,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_NO_AUDIO_DETECTED);
+		fire(NATIVE_EVENTS.STT_NO_AUDIO_DETECTED);
 		const state = useTranscriptionStore.getState();
 		expect(state.ephemeral).toBeNull();
 		expect(state.isRecordingActive).toBe(false);
@@ -279,8 +274,10 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		expect(listeners.has(IPC.STT_TRANSCRIPTION_FAILED)).toBe(true);
-		fire(IPC.STT_TRANSCRIPTION_FAILED);
+		expect(
+			nativeListenerCount(NATIVE_EVENTS.STT_TRANSCRIPTION_FAILED),
+		).toBeGreaterThan(0);
+		fire(NATIVE_EVENTS.STT_TRANSCRIPTION_FAILED);
 		const ephemeral = useTranscriptionStore.getState().ephemeral;
 		expect(ephemeral).not.toBeNull();
 		// The pill must say something *other* than the no-audio copy — that's
@@ -297,7 +294,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_TRANSCRIPTION_FAILED);
+		fire(NATIVE_EVENTS.STT_TRANSCRIPTION_FAILED);
 		expect(useTranscriptionStore.getState().isRecordingActive).toBe(false);
 		expect(useTranscriptionStore.getState().isTranscribing).toBe(false);
 	});
@@ -307,7 +304,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_QUANTIZATION_FALLBACK, {
+		fire(NATIVE_EVENTS.STT_QUANTIZATION_FALLBACK, {
 			message: "Parakeet fp16 was unavailable · switched to int8",
 		});
 		const state = useTranscriptionStore.getState();
@@ -341,7 +338,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
 		const state = useTranscriptionStore.getState();
 		expect(state.items).toEqual([]);
 		expect(state.currentRealtime).toBe("");
@@ -362,7 +359,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
 		const state = useTranscriptionStore.getState();
 		expect(state.recordingSessionId).toBe(7);
 		expect(state.hasDetectedSpeech).toBe(true);
@@ -387,7 +384,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_RECORDING_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_START);
 		const state = useTranscriptionStore.getState();
 		// Session identity + recovered speech latch are preserved…
 		expect(state.recordingSessionId).toBe(7);
@@ -404,8 +401,8 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_VAD_START);
-		fire(IPC.STT_TRANSCRIPTION_START, { audioBase64: undefined });
+		fire(NATIVE_EVENTS.STT_VAD_START);
+		fire(NATIVE_EVENTS.STT_TRANSCRIPTION_START, { audioBase64: undefined });
 		const state = useTranscriptionStore.getState();
 		expect(state.isTranscribing).toBe(true);
 		expect(state.processingPhase).toBe("transcribing");
@@ -416,7 +413,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_TRANSCRIPTION_START, { audioBase64: undefined });
+		fire(NATIVE_EVENTS.STT_TRANSCRIPTION_START, { audioBase64: undefined });
 		const state = useTranscriptionStore.getState();
 		expect(state.isTranscribing).toBe(false);
 		expect(state.processingPhase).toBeNull();
@@ -433,8 +430,8 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_VAD_START);
-		fire(IPC.STT_RECORDING_STOP);
+		fire(NATIVE_EVENTS.STT_VAD_START);
+		fire(NATIVE_EVENTS.STT_RECORDING_STOP);
 		const state = useTranscriptionStore.getState();
 		expect(state.isRecordingActive).toBe(true);
 		expect(state.isTranscribing).toBe(true);
@@ -452,7 +449,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_RECORDING_STOP);
+		fire(NATIVE_EVENTS.STT_RECORDING_STOP);
 		const state = useTranscriptionStore.getState();
 		expect(state.isRecordingActive).toBe(true);
 		expect(state.isTranscribing).toBe(false);
@@ -468,7 +465,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_RECORDING_STOP);
+		fire(NATIVE_EVENTS.STT_RECORDING_STOP);
 		expect(useTranscriptionStore.getState().currentRealtime).toBe("");
 	});
 
@@ -481,7 +478,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_RECORDING_STOP);
+		fire(NATIVE_EVENTS.STT_RECORDING_STOP);
 		expect(useTranscriptionStore.getState().currentRealtime).toBe(
 			"rolling caption",
 		);
@@ -491,7 +488,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_RECORDING_STOP);
+		fire(NATIVE_EVENTS.STT_RECORDING_STOP);
 		const state = useTranscriptionStore.getState();
 		expect(state.isTranscribing).toBe(false);
 		expect(state.processingPhase).toBeNull();
@@ -506,7 +503,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_FULL_SENTENCE, { text: "done." });
+		fire(NATIVE_EVENTS.STT_FULL_SENTENCE, { text: "done." });
 		expect(useTranscriptionStore.getState().isRecordingActive).toBe(false);
 		expect(useTranscriptionStore.getState().isTranscribing).toBe(false);
 	});
@@ -519,7 +516,7 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_NO_AUDIO_DETECTED);
+		fire(NATIVE_EVENTS.STT_NO_AUDIO_DETECTED);
 		expect(useTranscriptionStore.getState().isRecordingActive).toBe(false);
 		expect(useTranscriptionStore.getState().isTranscribing).toBe(false);
 	});
@@ -543,9 +540,9 @@ describe("useTranscriptionFeed", () => {
 		renderHook(() => useTranscriptionFeed(), {
 			wrapper: ({ children }) => <IntlProvider>{children}</IntlProvider>,
 		});
-		fire(IPC.STT_VAD_START);
-		fire(IPC.STT_REALTIME_TEXT, { text: "live preview" });
-		fire(IPC.STT_RECORDING_STOP);
+		fire(NATIVE_EVENTS.STT_VAD_START);
+		fire(NATIVE_EVENTS.REALTIME_UPDATE, { text: "live preview" });
+		fire(NATIVE_EVENTS.STT_RECORDING_STOP);
 		const state = useTranscriptionStore.getState();
 		expect(state.isRecordingActive).toBe(true);
 		expect(state.isTranscribing).toBe(true);

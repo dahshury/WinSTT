@@ -32,6 +32,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::resolver::{self, FileGlob};
 use super::{EngineKind, Quantization};
+use crate::winstt::catalog;
+use crate::winstt::catalog_data::ModelCacheInfo;
+use crate::winstt::managers::DownloadManager;
 
 /// The three cache states the renderer's badge formatter understands. We re-derive the strings
 /// here (rather than importing the command-layer struct) so this engine-slice module stays free of
@@ -433,6 +436,70 @@ fn snapshot_state(
             )
         })
         .unwrap_or((CacheState::NotCached, 0))
+}
+
+/// Build the `ProbeModel` list from the catalog const table, `await` the DownloadManager's HF cache
+/// probe (TTL-memoized), and reshape `(CacheState, downloaded, total)` → the renderer's
+/// `ModelCacheInfo`.
+pub(crate) async fn probe_cache_states(
+    downloads: &DownloadManager,
+) -> BTreeMap<String, BTreeMap<String, ModelCacheInfo>> {
+    let probe_models: Vec<ProbeModel> = catalog::STT_CATALOG
+        .iter()
+        .map(|m| ProbeModel {
+            id: m.id.to_string(),
+            family: m.family.as_str().to_string(),
+            onnx_name: m.onnx_model_name.to_string(),
+            quantizations: m
+                .available_quantizations
+                .iter()
+                .map(|q| q.to_string())
+                .collect(),
+        })
+        .collect();
+
+    let snapshot = downloads.cache_snapshot_async(&probe_models).await;
+    let mut out: BTreeMap<String, BTreeMap<String, ModelCacheInfo>> = BTreeMap::new();
+    for (model_id, by_quant) in snapshot {
+        let mut quant_map: BTreeMap<String, ModelCacheInfo> = BTreeMap::new();
+        for (quant, (state, downloaded, total)) in by_quant {
+            quant_map.insert(quant, cache_info_from(state, downloaded, total));
+        }
+        out.insert(model_id, quant_map);
+    }
+    out
+}
+
+/// `(CacheState, downloaded, total)` → renderer `ModelCacheInfo`. `cached` reports progress 1.0;
+/// `partial` reports the on-disk fraction; `not_cached` is zeroed.
+fn cache_info_from(state: CacheState, downloaded: u64, total: u64) -> ModelCacheInfo {
+    match state {
+        CacheState::Cached => ModelCacheInfo {
+            state: "cached".into(),
+            downloaded_bytes: downloaded,
+            total_bytes: total.max(downloaded),
+            progress: 1.0,
+        },
+        CacheState::Partial => {
+            let progress = if total > 0 {
+                (downloaded as f64 / total as f64).min(0.999)
+            } else {
+                0.0
+            };
+            ModelCacheInfo {
+                state: "partial".into(),
+                downloaded_bytes: downloaded,
+                total_bytes: total,
+                progress,
+            }
+        }
+        CacheState::NotCached => ModelCacheInfo {
+            state: "not_cached".into(),
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            progress: 0.0,
+        },
+    }
 }
 
 #[cfg(test)]

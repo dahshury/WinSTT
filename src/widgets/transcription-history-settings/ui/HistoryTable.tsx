@@ -14,8 +14,17 @@ import { fireAndForget } from "@/shared/lib/fire-and-forget";
 import { formatTime } from "@/shared/lib/format-time";
 import { useSpeechActivityRef } from "@/shared/lib/use-speech-activity-ref";
 import { ButtonGroup } from "@/shared/ui/button-group";
-import { EntryCard, EntryCardShell } from "@/shared/ui/entry-card-list";
+import {
+	EntryCard,
+	EntryCardShell,
+	EntryCardSkeleton,
+} from "@/shared/ui/entry-card-list";
 import { MediaSeekBar } from "@/shared/ui/media-seek-bar";
+import {
+	Skeleton,
+	SkeletonLine,
+	useSkeletonReveal,
+} from "@/shared/ui/skeleton";
 import { StaggerReveal } from "@/shared/ui/stagger-reveal";
 import { Tooltip } from "@/shared/ui/tooltip";
 import { getEntryTranscriptDiff } from "../lib/transcript-diff-cache";
@@ -39,6 +48,9 @@ export type { HistoryTableItem } from "../model/history-table-types";
 interface HistoryTableProps {
 	emptyLabel?: string;
 	entries: HistoryTableItem[];
+	/** History not hydrated yet: render placeholder cards in the rows' exact
+	 *  shape instead of the (misleading) empty state. */
+	loading?: boolean;
 	highlights?: Map<string, Array<{ end: number; start: number }>> | undefined;
 	onDeleteEntry?: (id: string, kind: HistoryTableEntryKind) => void;
 	preserveOrder?: boolean;
@@ -57,6 +69,23 @@ const MAX_BODY_HEIGHT_PX = 560;
 // Below this row count, render directly (cheaper than VList's bookkeeping);
 // at/above it, virtualize so the mounted-row count stays bounded.
 const VIRTUALIZE_THRESHOLD = 50;
+// Rows virtua mounts on its very first render (`ssrCount`). Without it the
+// initial range is empty until the viewport has been measured, so the first
+// rows only enter the DOM on a follow-up render. Enough rows to overfill the
+// capped body even when they're shorter than the hint; virtua switches to
+// normal windowing on the first scroll.
+const INITIAL_MOUNTED_ROWS = Math.ceil(MAX_BODY_HEIGHT_PX / 80) + 1;
+// Placeholder cards shown while the history loads, with per-card variety so
+// the stack reads as a list of entries rather than a stamped pattern.
+const SKELETON_ROWS: ReadonlyArray<{
+	chips: readonly string[];
+	lines: readonly string[];
+}> = [
+	{ chips: ["4.5rem", "2.5rem", "3rem", "3.5rem"], lines: ["94%", "58%"] },
+	{ chips: ["5rem", "2rem", "2.75rem"], lines: ["72%"] },
+	{ chips: ["4rem", "2.5rem", "3.25rem", "2.5rem"], lines: ["98%", "86%"] },
+	{ chips: ["4.75rem", "2.25rem", "3rem"], lines: ["64%"] },
+];
 
 function historyItemKey(item: HistoryTableItem): string {
 	return `${item.kind}:${item.entry.id}`;
@@ -299,14 +328,52 @@ function HistoryRow({
 	);
 }
 
+/** Mirrors {@link HistoryRow}'s body: play bubble + stacked timestamp, the
+ *  transcript, and the vertical copy/delete pair — at their real sizes. */
+function HistoryRowSkeleton({
+	chips,
+	lines,
+}: {
+	chips: readonly string[];
+	lines: readonly string[];
+}) {
+	return (
+		<EntryCardSkeleton
+			body={
+				<div className="flex items-start gap-3">
+					<div className="flex shrink-0 flex-col items-center gap-1">
+						<Skeleton className="size-7 rounded-full" />
+						<div className="flex w-7 flex-col items-center gap-[3px] py-px">
+							<Skeleton className="h-1.5 w-6 rounded-[2px]" />
+							<Skeleton className="h-1.5 w-4 rounded-[2px]" />
+						</div>
+					</div>
+					<div className="mt-0.5 flex min-w-0 flex-1 flex-col text-body leading-relaxed">
+						{lines.map((width) => (
+							<div key={width}>
+								<SkeletonLine width={width} />
+							</div>
+						))}
+					</div>
+					<Skeleton className="h-14 w-7 shrink-0 rounded-lg" />
+				</div>
+			}
+			chipWidths={chips}
+		/>
+	);
+}
+
 export function HistoryTable({
 	emptyLabel,
 	entries,
+	loading = false,
 	highlights,
 	onDeleteEntry,
 	preserveOrder = false,
 }: HistoryTableProps) {
 	const t = useTranslations("history");
+	const common = useTranslations("common");
+	const reveal = useSkeletonReveal(loading);
 	const outputDeviceId = useSettingsStore(
 		(s) => s.settings.general.outputDeviceId,
 	);
@@ -441,7 +508,21 @@ export function HistoryTable({
 	};
 
 	let body: React.ReactNode;
-	if (sorted.length === 0) {
+	if (loading) {
+		body = (
+			<div
+				aria-busy="true"
+				className="overflow-hidden"
+				role="status"
+				style={{ maxHeight: MAX_BODY_HEIGHT_PX }}
+			>
+				<span className="sr-only">{common("loading")}</span>
+				{SKELETON_ROWS.map((row, index) => (
+					<HistoryRowSkeleton chips={row.chips} key={index} lines={row.lines} />
+				))}
+			</div>
+		);
+	} else if (sorted.length === 0) {
 		body = (
 			<div className="px-3 py-6 text-center text-body-sm text-foreground-muted">
 				{emptyLabel ?? t("tableEmpty")}
@@ -466,6 +547,7 @@ export function HistoryTable({
 			<VList
 				data={sorted}
 				itemSize={ROW_HEIGHT_HINT_PX}
+				ssrCount={INITIAL_MOUNTED_ROWS}
 				style={{
 					height: Math.min(
 						sorted.length * ROW_HEIGHT_HINT_PX,
@@ -485,7 +567,11 @@ export function HistoryTable({
 	// surface — a painted shell here would nest a second background.
 	return (
 		<>
-			<EntryCardShell bare>{body}</EntryCardShell>
+			<EntryCardShell bare>
+				{/* Real rows that replaced placeholders settle in with a short fade;
+				    warm renders (data on the first frame) never animate. */}
+				<div className={reveal}>{body}</div>
+			</EntryCardShell>
 			{postProcessEntryId === null ? null : (
 				<ListenPostProcessDialog
 					entryId={postProcessEntryId}

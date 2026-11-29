@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { type CommandArgs, mockCommand } from "@test/native";
+import { IntlProvider } from "@test/render";
+import { DEFAULT_SETTINGS, useSettingsStore } from "@/entities/setting";
+import {
+	useLlmCatalogStore,
+	useOllamaLibraryStore,
+} from "@/entities/llm-catalog";
+import { useModelStateStore } from "@/entities/model-catalog";
+import { OnboardingLlmSetupStep } from "./OnboardingLlmSetupStep";
 
 type MockOllamaScanResult = {
 	error?: string;
@@ -15,35 +23,11 @@ let fetchOllamaModelsResult: MockOllamaScanResult = {
 	error: "IPC unavailable",
 };
 
-const detectOllamaMock = mock(async () => detectOllamaResult);
-const fetchOllamaModelsMock = mock(async () => fetchOllamaModelsResult);
-
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	detectOllama: detectOllamaMock,
-	fetchOllamaModels: fetchOllamaModelsMock,
-}));
-
-const [{ IntlProvider }, { DEFAULT_SETTINGS, useSettingsStore }, { commands }] =
-	await Promise.all([
-		import("@/app/providers/IntlProvider"),
-		import("@/entities/setting"),
-		import("@/bindings"),
-	]);
-const [{ useLlmCatalogStore, useOllamaLibraryStore }, { useModelStateStore }] =
-	await Promise.all([
-		import("@/entities/llm-catalog"),
-		import("@/entities/model-catalog"),
-	]);
-const { OnboardingLlmSetupStep } = await import("./OnboardingLlmSetupStep");
-
 const LLM_CATALOG_INITIAL = useLlmCatalogStore.getInitialState();
 const OLLAMA_LIBRARY_INITIAL = useOllamaLibraryStore.getInitialState();
 const MODEL_STATE_INITIAL = useModelStateStore.getInitialState();
-const originalOpenWindow = commands.openWindow;
 const openWindowMock = mock(
-	async (..._args: Parameters<typeof commands.openWindow>) =>
-		({ status: "ok", data: null }) as const,
+	(..._args: CommandArgs<"window_open">): null => null,
 );
 
 function freshSettings() {
@@ -61,10 +45,10 @@ function renderStep() {
 beforeEach(() => {
 	detectOllamaResult = { installed: true };
 	fetchOllamaModelsResult = { models: [], reachable: true };
-	detectOllamaMock.mockClear();
-	fetchOllamaModelsMock.mockClear();
 	openWindowMock.mockClear();
-	commands.openWindow = openWindowMock;
+	mockCommand("ollama_detect", () => detectOllamaResult as never);
+	mockCommand("ollama_refresh_models", () => fetchOllamaModelsResult as never);
+	mockCommand("window_open", openWindowMock);
 	useSettingsStore.setState({ settings: freshSettings(), isLoaded: true });
 	useLlmCatalogStore.setState(LLM_CATALOG_INITIAL, true);
 	useOllamaLibraryStore.setState(OLLAMA_LIBRARY_INITIAL, true);
@@ -72,7 +56,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	commands.openWindow = originalOpenWindow;
 	detectOllamaResult = { installed: false };
 	fetchOllamaModelsResult = {
 		models: [],

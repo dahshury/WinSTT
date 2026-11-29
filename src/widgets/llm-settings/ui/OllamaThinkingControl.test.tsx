@@ -1,9 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import {
-	fireEvent,
-	render,
-	screen,
-} from "@/shared/ui/model-picker/test/render-with-intl";
+import { fireEvent, render, screen } from "@test/render";
 import { OllamaThinkingControl } from "./OllamaThinkingControl";
 
 // Switcher renders each label twice (an aria-hidden width-reserving ghost + the

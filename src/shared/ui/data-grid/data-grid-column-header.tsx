@@ -24,11 +24,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/shared/ui/data-grid/primitives/dropdown-menu";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/shared/ui/data-grid/primitives/tooltip";
+import { Tooltip } from "@/shared/ui/tooltip";
 import { getColumnVariant } from "@/shared/ui/data-grid/lib/data-grid";
 import { cn } from "@/shared/lib/cn";
 
@@ -126,13 +122,12 @@ export function DataGridColumnHeader<TData, TValue>({
 				>
 					<div className="flex min-w-0 flex-1 items-center gap-1.5">
 						{columnVariant && (
-							<Tooltip delayDuration={100}>
-								<TooltipTrigger asChild>
-									<columnVariant.icon className="size-3.5 shrink-0 text-muted-foreground" />
-								</TooltipTrigger>
-								<TooltipContent side="top">
-									<p>{columnVariant.label}</p>
-								</TooltipContent>
+							<Tooltip
+								content={<p>{columnVariant.label}</p>}
+								delay={100}
+								side="top"
+							>
+								<columnVariant.icon className="size-3.5 shrink-0 text-muted-foreground" />
 							</Tooltip>
 						)}
 						<span className="truncate">{label}</span>
@@ -239,6 +234,7 @@ function DataGridColumnResizerImpl<TData, TValue>({
 	table,
 	label,
 }: DataGridColumnResizerProps<TData, TValue>) {
+	const t = useTranslations("dataGrid");
 	const defaultColumnDef = table._getDefaultColumnDef();
 
 	const onDoubleClick = () => {
@@ -250,7 +246,7 @@ function DataGridColumnResizerImpl<TData, TValue>({
 			// eslint-disable-next-line react-doctor/prefer-tag-over-role -- element is interactive (tabIndex + onDoubleClick/onMouseDown/onTouchStart drag handlers); the ARIA separator role is correct, a semantic tag would be non-interactive
 			role="separator"
 			aria-orientation="vertical"
-			aria-label={`Resize ${label} column`}
+			aria-label={t("resizeColumn", { column: label })}
 			aria-valuenow={header.column.getSize()}
 			aria-valuemin={defaultColumnDef.minSize}
 			aria-valuemax={defaultColumnDef.maxSize}

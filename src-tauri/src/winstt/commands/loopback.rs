@@ -13,8 +13,8 @@
 // so this command emits EXACTLY that shape (byte-identical to the reference
 // server's `list_loopback_devices` response `value`). The numeric `index` is the
 // positional ordinal of the device in the enumeration — the same integer the
-// renderer hands back to `loopback:start` (→ `start_listen { deviceIndex, modelId }`),
-// which `listen::start_listen` maps back to a WASAPI endpoint id via the same
+// renderer hands back to `loopback:start` (→ `listen_start { deviceIndex, modelId }`),
+// which `listen::listen_start` maps back to a WASAPI endpoint id via the same
 // enumeration order.
 
 use serde::{Deserialize, Serialize};
@@ -25,7 +25,7 @@ use crate::winstt::loopback::LoopbackCapture;
 /// One loopback-capable output device, in the renderer's expected shape.
 ///
 /// `index` is the positional ordinal in the WASAPI render-device enumeration
-/// (NOT a PyAudio host-API index — there's no PyAudio here). `start_listen`
+/// (NOT a PyAudio host-API index — there's no PyAudio here). `listen_start`
 /// resolves it back to the endpoint id by re-enumerating in the same order.
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -50,7 +50,7 @@ const WASAPI_RENDER_CHANNELS: i32 = 2;
 
 /// Map the loopback-capture enumeration into the renderer's device-row shape,
 /// assigning each device its positional `index`. Pure — extracted so the
-/// index↔endpoint mapping can be reused by `start_listen` and unit-tested.
+/// index↔endpoint mapping can be reused by `listen_start` and unit-tested.
 pub fn enumerate_loopback_devices() -> Vec<LoopbackDevicePayload> {
     let raw = LoopbackCapture::list_devices().unwrap_or_default();
     raw.into_iter()
@@ -69,9 +69,10 @@ pub fn enumerate_loopback_devices() -> Vec<LoopbackDevicePayload> {
 /// Resolve a numeric loopback `device_index` (positional, as handed out by
 /// [`enumerate_loopback_devices`]) back to its display name. Returns `None` when
 /// the index is out of range (stale list — the renderer re-fetches on the next
-/// listen-mode entry). Used by `start_listen` to label the `loopback_started`
-/// event's `deviceName`.
-pub fn resolve_loopback_device_name(device_index: i32) -> Option<String> {
+/// listen-mode entry). Test-only: production callers use
+/// [`resolve_loopback_device`] directly.
+#[cfg(test)]
+fn resolve_loopback_device_name(device_index: i32) -> Option<String> {
     resolve_loopback_device(device_index).map(|d| d.name)
 }
 
@@ -86,7 +87,9 @@ pub fn resolve_loopback_device(device_index: i32) -> Option<LoopbackDevicePayloa
 /// `list_loopback_devices` command (returns `[]` on any failure so the renderer's
 /// `.catch` / non-array guard never trips). Off the UI thread is unnecessary —
 /// WASAPI enumeration is sub-millisecond — but errors are swallowed to `[]`.
-#[tauri::command]
+// (async): enumeration is usually sub-millisecond, but an endpoint mid-reconfiguration
+// (Bluetooth profile switch) can stall it, and that must not freeze the main thread.
+#[tauri::command(async)]
 #[specta::specta]
 pub fn loopback_list_devices() -> Vec<LoopbackDevicePayload> {
     enumerate_loopback_devices()

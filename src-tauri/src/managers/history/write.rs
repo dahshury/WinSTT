@@ -10,13 +10,23 @@ use log::{debug, error};
 use rusqlite::params;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use tauri_specta::Event;
+use tauri::Emitter;
+
+use crate::winstt::event_names;
 
 use super::{
     HistoryEntry, HistoryManager, HistoryUpdatePayload, TransformHistoryDbEntry, TtsHistoryDbEntry,
 };
 
 impl HistoryManager {
+    /// Publish a history change on the Rust-internal `history:update` channel;
+    /// `install_history_event_bridge` fans it out as the `history:*` renderer events.
+    fn emit_history_update(&self, update: HistoryUpdatePayload) {
+        if let Err(e) = self.app_handle.emit(event_names::HISTORY_UPDATE, update) {
+            error!("Failed to emit history-updated event: {}", e);
+        }
+    }
+
     /// Save a new history entry to the database.
     /// The WAV file should already have been written to the recordings directory.
     #[expect(
@@ -111,13 +121,9 @@ impl HistoryManager {
         self.cleanup_old_entries()?;
 
         // Emit typed event for real-time frontend updates
-        if let Err(e) = (HistoryUpdatePayload::Added {
+        self.emit_history_update(HistoryUpdatePayload::Added {
             entry: entry.clone(),
-        })
-        .emit(&self.app_handle)
-        {
-            error!("Failed to emit history-updated event: {}", e);
-        }
+        });
 
         Ok(entry)
     }
@@ -360,13 +366,9 @@ impl HistoryManager {
 
         debug!("Updated transcription for history entry {}", id);
 
-        if let Err(e) = (HistoryUpdatePayload::Updated {
+        self.emit_history_update(HistoryUpdatePayload::Updated {
             entry: entry.clone(),
-        })
-        .emit(&self.app_handle)
-        {
-            error!("Failed to emit history-updated event: {}", e);
-        }
+        });
 
         Ok(entry)
     }
@@ -407,13 +409,9 @@ impl HistoryManager {
 
         debug!("Updated post-processed text for history entry {}", id);
 
-        if let Err(e) = (HistoryUpdatePayload::Updated {
+        self.emit_history_update(HistoryUpdatePayload::Updated {
             entry: entry.clone(),
-        })
-        .emit(&self.app_handle)
-        {
-            error!("Failed to emit history-updated event: {}", e);
-        }
+        });
 
         Ok(entry)
     }
@@ -436,9 +434,7 @@ impl HistoryManager {
 
         debug!("Toggled saved status for entry {}: {}", id, new_saved);
 
-        if let Err(e) = (HistoryUpdatePayload::Toggled { id }).emit(&self.app_handle) {
-            error!("Failed to emit history-updated event: {}", e);
-        }
+        self.emit_history_update(HistoryUpdatePayload::Toggled { id });
 
         Ok(())
     }
@@ -482,9 +478,7 @@ impl HistoryManager {
 
         debug!("Deleted history entry with id: {}", id);
 
-        if let Err(e) = (HistoryUpdatePayload::Deleted { id }).emit(&self.app_handle) {
-            error!("Failed to emit history-updated event: {}", e);
-        }
+        self.emit_history_update(HistoryUpdatePayload::Deleted { id });
 
         Ok(())
     }

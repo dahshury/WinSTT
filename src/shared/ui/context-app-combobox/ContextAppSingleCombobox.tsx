@@ -16,6 +16,7 @@ import {
 	normalizeContextAppId,
 } from "./context-app-options";
 import { ContextAppIcon } from "./ContextAppIcon";
+import { useTranslations } from "use-intl";
 
 interface ContextAppSingleComboboxProps {
 	apps: readonly ContextAppEntry[];
@@ -40,6 +41,7 @@ export function ContextAppSingleCombobox({
 	placeholder,
 	value,
 }: ContextAppSingleComboboxProps) {
+	const tCommon = useTranslations("common");
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
 	const normalizedValue = normalizeContextAppId(value);
@@ -94,7 +96,7 @@ export function ContextAppSingleCombobox({
 					placeholder={placeholder}
 				/>
 				<Combobox.Trigger
-					aria-label="Open popup"
+					aria-label={tCommon("openPopup")}
 					className="absolute top-1/2 right-1.5 flex size-5 shrink-0 -translate-y-1/2 cursor-pointer items-center justify-center rounded-xs border-none bg-transparent p-0 text-foreground-dim"
 				>
 					<HugeiconsIcon icon={ArrowDown01Icon} size={14} />

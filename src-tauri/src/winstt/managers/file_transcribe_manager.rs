@@ -30,6 +30,7 @@
 // resample live in the sibling `transcode` module (`decode_audio_to_pcm`); the
 // queue/lifecycle/pause-resume control logic lives here.
 
+use crate::winstt::event_names;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -221,7 +222,11 @@ impl FileTranscribeManager {
                 if file_path.as_os_str().is_empty() {
                     continue;
                 }
-                let id = format!("fq-{}-{}", self.next_counter(), now_millis());
+                let id = format!(
+                    "fq-{}-{}",
+                    self.next_counter(),
+                    crate::helpers::time::now_ms()
+                );
                 let name = if file_name.is_empty() {
                     file_path
                         .file_name()
@@ -598,7 +603,7 @@ impl FileTranscribeManager {
         };
         if emit {
             let _ = self.app.emit(
-                "file:queue-progress",
+                event_names::FILE_QUEUE_PROGRESS,
                 FileQueueProgress {
                     id: id.to_string(),
                     progress,
@@ -710,7 +715,7 @@ impl FileTranscribeManager {
         };
         let _ = self
             .app
-            .emit("file:queue-update", FileQueueUpdate { items });
+            .emit(event_names::FILE_QUEUE_UPDATE, FileQueueUpdate { items });
         self.broadcast_active(busy);
         self.schedule_auto_clear(busy, has_items);
     }
@@ -728,7 +733,7 @@ impl FileTranscribeManager {
         // Emit to every window so the detached model-picker sees it too.
         let _ = self
             .app
-            .emit("file:queue-active", FileQueueActive { active });
+            .emit(event_names::FILE_QUEUE_ACTIVE, FileQueueActive { active });
     }
 
     /// Auto-return to the visualizer once every row is terminal: after a short
@@ -916,12 +921,6 @@ struct FileQueueProgress {
 #[derive(Clone, Debug, Serialize)]
 struct FileQueueActive {
     active: bool,
-}
-
-fn now_millis() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis())
 }
 
 /// Whether the file pump must remain parked instead of re-evaluating or exiting.

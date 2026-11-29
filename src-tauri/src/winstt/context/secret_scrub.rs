@@ -1,5 +1,5 @@
-use once_cell::sync::Lazy;
 use regex::Regex;
+use std::sync::LazyLock;
 
 use super::json_collapse_inline_ws;
 use crate::helpers::regex::static_regex;
@@ -31,7 +31,7 @@ use crate::helpers::regex::static_regex;
 /// is tuned for short inbox-list rows): this also catches the open-email body
 /// shapes ("Your account verification OTP is: …", "your verification code:",
 /// "passcode", "2FA code", "G-123456 is your Google verification code").
-pub(super) static JSON_SECRET_CODE_PHRASE_RE: Lazy<Regex> = Lazy::new(|| {
+pub(super) static JSON_SECRET_CODE_PHRASE_RE: LazyLock<Regex> = LazyLock::new(|| {
     static_regex(
         r"(?ix)
         \b(?:
@@ -71,7 +71,7 @@ pub(super) static JSON_SECRET_CODE_PHRASE_RE: Lazy<Regex> = Lazy::new(|| {
 /// ("Account Verification") next to unrelated counts ("10926 unread"), and must
 /// not make those counts look like codes. The full announcing phrases (e.g.
 /// "verification code") are still covered here and by the phrase set.
-static JSON_SECRET_CODE_KEYWORD_RE: Lazy<Regex> = Lazy::new(|| {
+static JSON_SECRET_CODE_KEYWORD_RE: LazyLock<Regex> = LazyLock::new(|| {
     static_regex(
         r"(?ix)
         (?:
@@ -94,7 +94,8 @@ static JSON_SECRET_CODE_KEYWORD_RE: Lazy<Regex> = Lazy::new(|| {
 /// A bare secret-code-shaped digit run: 4-8 digits, OR a provider-prefixed
 /// `G-123456` / `G123456` style code (a single letter + optional dash + 4-8
 /// digits). Used by rule 2; only redacted when keyword-adjacent.
-static JSON_BARE_CODE_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"(?i)\b[A-Z]?-?\d{4,8}\b"));
+static JSON_BARE_CODE_RE: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"(?i)\b[A-Z]?-?\d{4,8}\b"));
 
 const SECRET_CODE_REDACTION: &str = "[redacted code]";
 

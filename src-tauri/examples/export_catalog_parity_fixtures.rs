@@ -6,7 +6,7 @@
 // `spec/fixtures/` and each is asserted from both sides so a one-sided edit fails CI:
 //
 //   - `catalog-model-info.fields.json` — the sorted `CatalogModelInfo` wire-key set.
-//       Rust: `winstt::commands::catalog_data::dto::tests::catalog_dto_fields_match_committed`
+//       Rust: `winstt::catalog_data::dto::tests::catalog_dto_fields_match_committed`
 //       TS:   `src/entities/model-catalog/model/catalog-model-info.parity.test.ts`
 //              (asserts `rawModelInfoSchema`'s keys reproduce it)
 //
@@ -27,8 +27,8 @@
 
 use std::path::{Path, PathBuf};
 
+use winstt_app_lib::winstt::catalog_data::catalog_dto_fields_json;
 use winstt_app_lib::winstt::cloud_stt::cloud_models_fixture_json;
-use winstt_app_lib::winstt::commands::catalog_data::catalog_dto_fields_json;
 use winstt_app_lib::winstt::commands::tts::tts_model_info_fields_json;
 
 fn fixtures_dir() -> PathBuf {

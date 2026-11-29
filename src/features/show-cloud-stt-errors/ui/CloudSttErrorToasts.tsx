@@ -39,6 +39,7 @@ interface CloudToast {
 }
 
 interface CloudErrorPayload {
+	code?: string;
 	message?: string;
 	provider: CloudSttProvider;
 	retryAfter?: number;
@@ -117,49 +118,54 @@ export function CloudSttErrorToasts() {
 			});
 		};
 
-		const offAuth = ipcOn(IPC.STT_CLOUD_AUTH_FAILED, (data) => {
+		// One backend channel; `code` is the renderer-facing category
+		// (`cloud_error_fanout_code` in winstt/cloud_stt.rs).
+		const offCloudError = ipcOn(IPC.STT_CLOUD_ERROR, (data) => {
 			const p = data as CloudErrorPayload;
-			push(
-				"auth",
-				t("toastAuthFailed", { provider: providerLabel(p.provider) }),
-				p,
-				true,
-			);
-		});
-		const offNet = ipcOn(IPC.STT_CLOUD_NETWORK_ERROR, (data) => {
-			const p = data as CloudErrorPayload;
-			push("network", p.message ?? t("toastNetworkError"), p, false);
-		});
-		const offMissing = ipcOn(IPC.STT_CLOUD_KEY_MISSING, (data) => {
-			const p = data as CloudErrorPayload;
-			push(
-				"key_missing",
-				t("toastKeyMissing", { provider: providerLabel(p.provider) }),
-				p,
-				true,
-			);
-		});
-		const offRate = ipcOn(IPC.STT_CLOUD_RATE_LIMITED, (data) => {
-			const p = data as CloudErrorPayload;
-			const head = t("toastRateLimited", {
-				provider: providerLabel(p.provider),
-			});
-			const detail = p.retryAfter
-				? ` - ${t("toastRateLimitedRetry", { seconds: Math.round(p.retryAfter) })}`
-				: "";
-			push("rate_limit", p.message ?? `${head}${detail}`, p, false);
-		});
-		const offProvider = ipcOn(IPC.STT_CLOUD_PROVIDER_ERROR, (data) => {
-			const p = data as CloudErrorPayload;
-			push(
-				"provider_error",
-				t("toastProviderError", {
-					provider: providerLabel(p.provider),
-					message: p.message ?? "",
-				}),
-				p,
-				false,
-			);
+			switch (p.code) {
+				case "auth_failed":
+					push(
+						"auth",
+						t("toastAuthFailed", { provider: providerLabel(p.provider) }),
+						p,
+						true,
+					);
+					return;
+				case "network_error":
+					push("network", p.message ?? t("toastNetworkError"), p, false);
+					return;
+				case "key_missing":
+					push(
+						"key_missing",
+						t("toastKeyMissing", { provider: providerLabel(p.provider) }),
+						p,
+						true,
+					);
+					return;
+				case "rate_limited": {
+					const head = t("toastRateLimited", {
+						provider: providerLabel(p.provider),
+					});
+					const detail = p.retryAfter
+						? ` - ${t("toastRateLimitedRetry", { seconds: Math.round(p.retryAfter) })}`
+						: "";
+					push("rate_limit", p.message ?? `${head}${detail}`, p, false);
+					return;
+				}
+				case "provider_error":
+					push(
+						"provider_error",
+						t("toastProviderError", {
+							provider: providerLabel(p.provider),
+							message: p.message ?? "",
+						}),
+						p,
+						false,
+					);
+					return;
+				default:
+					return;
+			}
 		});
 		const offConnectivity = ipcOn(IPC.CLOUD_CONNECTIVITY, (data) => {
 			const p = data as CloudConnectivityPayload;
@@ -183,11 +189,7 @@ export function CloudSttErrorToasts() {
 		});
 
 		return () => {
-			offAuth();
-			offNet();
-			offMissing();
-			offRate();
-			offProvider();
+			offCloudError();
 			offConnectivity();
 			offTtsUnavailable();
 		};

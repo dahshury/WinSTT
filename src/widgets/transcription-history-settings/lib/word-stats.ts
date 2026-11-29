@@ -340,7 +340,7 @@ export function intensityLevel(wordCount: number, max: number): IntensityLevel {
 	return lookupIntensity(wordCount / max);
 }
 
-export function formatDuration(ms: number): string {
+export function formatDurationMs(ms: number): string {
 	if (ms < 1000) {
 		return "<1s";
 	}
@@ -361,7 +361,7 @@ export function formatWpm(value: number): string {
 }
 
 /**
- * LLM post-processing wall-time. Unlike {@link formatDuration} (audio length,
+ * LLM post-processing wall-time. Unlike {@link formatDurationMs} (audio length,
  * mm:ss) this keeps sub-second precision because cleanup passes are usually
  * fast: `<1s` shows millis, `1–10s` shows one decimal, beyond that whole
  * seconds. Returns `null` for non-positive input so the caller drops the chip.

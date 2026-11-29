@@ -5,6 +5,7 @@ use crate::managers::transcription::{TranscriptionManager, is_silent_recording_w
 use crate::shortcut;
 use crate::tray::{TrayIconState, change_tray_icon};
 use crate::utils::{self, show_recording_overlay};
+use crate::winstt::event_names;
 use log::{debug, error, warn};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,10 +24,6 @@ use super::{
 const AUDIO_SAMPLE_RATE: usize = 16_000;
 const SLOW_RECORDING_STOP_MS: u128 = 500;
 const SLOW_HISTORY_AUDIO_PERSIST_MS: u128 = 2_000;
-
-fn samples_to_ms(samples: usize) -> u64 {
-    ((samples as u128 * 1000) / AUDIO_SAMPLE_RATE as u128) as u64
-}
 
 /// How long the transient "offline, no local model" overlay pill stays up before the window is
 /// torn back down. Matches the renderer-side auto-dismiss so the two stay roughly aligned.
@@ -69,7 +66,7 @@ fn persist_history_after_wav(
         let started = Instant::now();
         debug!(
             "[history] wav_persist_start file='{file_name}' samples={sample_count} audio_ms={}",
-            samples_to_ms(sample_count)
+            crate::audio_toolkit::samples_to_ms(sample_count, AUDIO_SAMPLE_RATE)
         );
 
         let wav_saved = match wav_handle.await {
@@ -109,7 +106,10 @@ fn persist_history_after_wav(
             .user_visible(false)
             .context("fileName", file_name.clone())
             .context("samples", sample_count.to_string())
-            .context("audioMs", samples_to_ms(sample_count).to_string())
+            .context(
+                "audioMs",
+                crate::audio_toolkit::samples_to_ms(sample_count, AUDIO_SAMPLE_RATE).to_string(),
+            )
             .record_without_log(Some(&app));
         }
 
@@ -148,7 +148,7 @@ impl ShortcutAction for TranscribeAction {
     fn start(&self, app: &AppHandle, binding_id: &str, _shortcut_str: &str) {
         let start_time = Instant::now();
         debug!("TranscribeAction::start called for binding: {}", binding_id);
-        if crate::winstt::commands::onboarding::is_onboarding_active() {
+        if crate::winstt::onboarding_state::is_onboarding_active() {
             debug!("TranscribeAction::start ignored while onboarding is active");
             return;
         }
@@ -181,7 +181,7 @@ impl ShortcutAction for TranscribeAction {
         debug!("Starting dictation session {session_id}");
 
         // Get the microphone mode to determine audio feedback timing.
-        let settings = crate::winstt::commands::settings::read_settings_raw(app);
+        let settings = crate::winstt::settings_store::read_settings_raw(app);
         let is_always_on = matches!(
             crate::managers::audio::microphone_mode_from_settings(&settings),
             crate::managers::audio::MicrophoneMode::AlwaysOn
@@ -299,7 +299,7 @@ impl ShortcutAction for TranscribeAction {
             // with_speech_callback), so `isSpeaking` reflects real speech instead of the
             // whole recording window — the overlay pill reveals on the first words, not
             // on the silent lead-in. See winstt/commands/dictation.rs::SttEvents.
-            crate::winstt::commands::dictation::SttEvents::recording_start(app);
+            crate::winstt::stt_events::SttEvents::recording_start(app);
             // The start chime is NOT played here. It fires from the recorder's
             // capture-live callback (managers::audio::create_audio_recorder) on the FIRST
             // captured frame: a cold on-demand stream delivers nothing for up to ~1 s
@@ -328,7 +328,7 @@ impl ShortcutAction for TranscribeAction {
                     "unknown"
                 };
                 let _ = app.emit(
-                    crate::winstt::commands::events::names::RECORDING_ERROR,
+                    event_names::RECORDING_ERROR,
                     RecordingErrorEvent {
                         error_type: error_type.to_string(),
                         detail: Some(err),
@@ -375,7 +375,7 @@ impl ShortcutAction for TranscribeAction {
                 "none"
             },
             stopped_sample_count,
-            samples_to_ms(stopped_sample_count)
+            crate::audio_toolkit::samples_to_ms(stopped_sample_count, AUDIO_SAMPLE_RATE)
         );
         if stop_recording_elapsed.as_millis() >= SLOW_RECORDING_STOP_MS {
             crate::winstt::observability::IssueBuilder::new(
@@ -392,7 +392,11 @@ impl ShortcutAction for TranscribeAction {
             .duration_ms(stop_recording_elapsed.as_millis() as u64)
             .user_visible(false)
             .context("samples", stopped_sample_count.to_string())
-            .context("audioMs", samples_to_ms(stopped_sample_count).to_string())
+            .context(
+                "audioMs",
+                crate::audio_toolkit::samples_to_ms(stopped_sample_count, AUDIO_SAMPLE_RATE)
+                    .to_string(),
+            )
             .record(Some(app));
         }
 
@@ -400,7 +404,7 @@ impl ShortcutAction for TranscribeAction {
 
         // WinSTT lifecycle: the recorder has stopped (PTT release / toggle-off). The
         // renderer snaps the visualizer to zero and holds the pill until a terminal event.
-        crate::winstt::commands::dictation::SttEvents::recording_stop(app);
+        crate::winstt::stt_events::SttEvents::recording_stop(app);
 
         // Restore the input mute applied at recording start. There is no stop chime to gate.
         rm.remove_mute();
@@ -438,7 +442,7 @@ impl ShortcutAction for TranscribeAction {
                     // WinSTT terminal: nothing usable was captured. The renderer's
                     // useTranscriptionFeed (onNoAudioDetected) clears live overlay
                     // state and resets isRecordingActive without showing a status pill.
-                    crate::winstt::commands::dictation::SttEvents::no_audio_detected(&ah);
+                    crate::winstt::stt_events::SttEvents::no_audio_detected(&ah);
                     utils::hide_recording_overlay(&ah);
                     change_tray_icon(&ah, TrayIconState::Idle);
                 } else {
@@ -472,14 +476,14 @@ impl ShortcutAction for TranscribeAction {
                     // for parity but has no active consumer (history playback reads
                     // the saved WAV via history_load_audio, not this payload), so we
                     // skip the base64 encode in the hot path.
-                    crate::winstt::commands::dictation::SttEvents::transcription_start(&ah, None);
+                    crate::winstt::stt_events::SttEvents::transcription_start(&ah, None);
 
                     if cancelled_session_cleanup(&ah, session_id, "transcription start") {
                         return;
                     }
 
                     let preview_requested = {
-                        let settings = crate::winstt::commands::settings::read_settings(&ah);
+                        let settings = crate::winstt::settings_store::read_settings(&ah);
                         settings.general.preview_before_pasting
                             && !settings.general.word_by_word_pasting
                             && crate::winstt::commands::overlay::overlay_is_active(&ah)
@@ -634,9 +638,7 @@ impl ShortcutAction for TranscribeAction {
                                 // WinSTT terminal: the engine ran but produced no
                                 // text (silence / pure noise). Same pill slot as the
                                 // empty-samples case (onNoAudioDetected).
-                                crate::winstt::commands::dictation::SttEvents::no_audio_detected(
-                                    &ah,
-                                );
+                                crate::winstt::stt_events::SttEvents::no_audio_detected(&ah);
                                 utils::hide_recording_overlay(&ah);
                                 change_tray_icon(&ah, TrayIconState::Idle);
                             } else {
@@ -669,10 +671,10 @@ impl ShortcutAction for TranscribeAction {
                                 // (the overlay hasn't taken focus yet) — then grow the
                                 // overlay + make it interactive and emit the raw +
                                 // processed text. The paste fires later on
-                                // `confirm_paste`; dismiss → `cancel_preview`.
+                                // `preview_confirm_paste`; dismiss → `preview_cancel`.
                                 let preview_enabled = preview_requested;
                                 if streamed_paste_handled {
-                                    crate::winstt::commands::dictation::SttEvents::full_sentence(
+                                    crate::winstt::stt_events::SttEvents::full_sentence(
                                         &ah,
                                         &processed.final_text,
                                     );
@@ -688,12 +690,12 @@ impl ShortcutAction for TranscribeAction {
                                     // `isPreviewActive` before full_sentence flips
                                     // `isRecordingActive` off — otherwise the pill briefly
                                     // collapses between the two events.
-                                    crate::winstt::commands::dictation::SttEvents::preview_ready(
+                                    crate::winstt::stt_events::SttEvents::preview_ready(
                                         &ah,
                                         &original_transcript,
                                         &processed.final_text,
                                     );
-                                    crate::winstt::commands::dictation::SttEvents::full_sentence(
+                                    crate::winstt::stt_events::SttEvents::full_sentence(
                                         &ah,
                                         &processed.final_text,
                                     );
@@ -702,7 +704,7 @@ impl ShortcutAction for TranscribeAction {
                                     change_tray_icon(&ah, TrayIconState::Idle);
                                 } else {
                                     // pill updates the instant the text is ready.
-                                    crate::winstt::commands::dictation::SttEvents::full_sentence(
+                                    crate::winstt::stt_events::SttEvents::full_sentence(
                                         &ah,
                                         &processed.final_text,
                                     );
@@ -731,7 +733,7 @@ impl ShortcutAction for TranscribeAction {
                                             ),
                                             Err(e) => {
                                                 error!("Failed to paste transcription: {}", e);
-                                                crate::winstt::commands::events::emit_paste_error(
+                                                crate::clipboard::emit_paste_error(
                                                     &ah_clone,
                                                 );
                                             }
@@ -771,9 +773,7 @@ impl ShortcutAction for TranscribeAction {
                                                 ),
                                                 Err(e) => {
                                                     error!("Failed to paste transcription: {}", e);
-                                                    crate::winstt::commands::events::emit_paste_error(
-                                                        &ah_clone,
-                                                    );
+                                                    crate::clipboard::emit_paste_error(&ah_clone);
                                                 }
                                             }
                                         });
@@ -796,7 +796,7 @@ impl ShortcutAction for TranscribeAction {
                             // detected" lie (memory:
                             // project_whisper_incomplete_vocab_and_transcription_failed).
                             let failure_reason = err.to_string();
-                            crate::winstt::commands::dictation::SttEvents::transcription_failed(
+                            crate::winstt::stt_events::SttEvents::transcription_failed(
                                 &ah,
                                 Some(&failure_reason),
                             );
@@ -846,7 +846,7 @@ impl ShortcutAction for TranscribeAction {
                 // WinSTT terminal: stop_recording returned None (binding mismatch /
                 // already stopped). Reset the renderer's armed pill so it doesn't
                 // hang on isRecordingActive=true with no terminal event to clear it.
-                crate::winstt::commands::dictation::SttEvents::no_audio_detected(&ah);
+                crate::winstt::stt_events::SttEvents::no_audio_detected(&ah);
                 utils::hide_recording_overlay(&ah);
                 change_tray_icon(&ah, TrayIconState::Idle);
             }

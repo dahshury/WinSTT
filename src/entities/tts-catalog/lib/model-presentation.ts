@@ -55,7 +55,7 @@ const ENGINE_CONFIG: Record<string, TtsEngineConfig> = {
 		icon: AudioWave02Icon,
 		label: "Kokoro",
 		maker: "hexgrad",
-		logoSrc: "/provider-icons/hexgrad.webp",
+		logoSrc: "/provider-icons/hexgrad.svg",
 		chip: "bg-tts-engine-kokoro/15 text-tts-engine-kokoro",
 	},
 	kitten: {

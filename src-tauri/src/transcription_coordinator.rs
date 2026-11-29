@@ -612,7 +612,7 @@ fn recorder_generation(app: &AppHandle) -> Option<u64> {
 }
 
 fn silence_auto_stop_enabled(app: &AppHandle) -> bool {
-    let settings = crate::winstt::commands::settings::read_settings_raw(app);
+    let settings = crate::winstt::settings_store::read_settings_raw(app);
     crate::managers::audio::silence_auto_stop_delay(&settings).is_some()
 }
 
@@ -670,7 +670,7 @@ fn recover_wedged_stage(
 /// user-initiated cancel does.
 fn reset_ui_after_silent_stage_recovery(app: &AppHandle) {
     crate::utils::hide_recording_overlay(app);
-    crate::winstt::commands::dictation::SttEvents::session_aborted(app);
+    crate::winstt::stt_events::SttEvents::session_aborted(app);
 }
 
 fn start(app: &AppHandle, stage: &mut Stage, binding_id: &str, hotkey_string: &str) {

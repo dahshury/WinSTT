@@ -21,7 +21,7 @@ export const cancelModelDownloadQuant = async (
 	modelId: string,
 	quantization: string,
 ): Promise<void> => {
-	const result = await commands.downloadCancelQuant(modelId, quantization);
+	const result = await commands.sttCancelQuantDownload(modelId, quantization);
 	if (result.status === "error") {
 		throw result.error;
 	}

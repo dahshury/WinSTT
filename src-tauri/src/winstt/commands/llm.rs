@@ -1,6 +1,6 @@
 // LLM commands. Wraps managers::LlmManager + winstt::llm.
 //
-// process_text (dictation cleanup) + process_transform (transform-on-selection)
+// llm_process_text (dictation cleanup) + process_transform (transform-on-selection)
 // compose the system prompt via winstt::llm (preset + context + vocab layering)
 // and run it over the configured provider: Ollama via the all-Rust streaming
 // path (LlmManager::ollama_dictation/transform), OpenRouter via the OpenAI-
@@ -13,22 +13,23 @@
 // ollama_detect/ollama_start → locate + spawn a local `ollama serve`.
 // ollama_pull → stream /api/pull, emitting llm:pull-progress (cancel-aware).
 // ollama_delete → DELETE /api/delete.
-// verify_credential → the INTEGRATIONS_VERIFY seam: probe OpenAI/OpenRouter/
+// cloud_verify_credential → the INTEGRATIONS_VERIFY seam: probe OpenAI/OpenRouter/
 //   ElevenLabs and return { ok, code?, message? } (WinSTT error taxonomy code).
 //
 // The file is split into sibling submodules for navigability (behavior-preserving):
 //   `payloads`     — renderer DTOs + `From` conversions (re-exported `pub`).
 //   `conversions`  — settings → prompt-shape helpers (`pub(super)`).
-//   `verify`       — the `verify_credential` provider-key probe internals
+//   `verify`       — the `cloud_verify_credential` provider-key probe internals
 //                    (`VerifyProbe` / `resolve_verify_api_key` / `probe_verify`);
 //                    the `#[tauri::command]` entry stays in this root.
 //   `ollama_proc`  — Ollama exe detect/spawn + pull-name validation/emit.
 
-pub(crate) mod conversions;
+pub(crate) use crate::winstt::llm::settings_conversions as conversions;
 mod ollama_proc;
 mod payloads;
 mod verify;
 
+use crate::winstt::event_names;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,21 +39,20 @@ use tauri::{AppHandle, Emitter, State};
 use crate::winstt::cloud_stt::{
     CloudSttErrorCode, CloudSttProvider, classify_cloud_failure_message, emit_cloud_failure,
 };
-use crate::winstt::llm::{self, DictationSideEffects, Vocab};
+use crate::winstt::llm::{self, DictationSideEffects};
 use crate::winstt::managers::LlmManager;
 use crate::winstt::managers::llm_manager::PullOutcome;
 use crate::winstt::observability::IssueBuilder;
+use crate::winstt::ollama_client::{OllamaPullProgress, OllamaPullProgressStatus};
 use crate::winstt::settings_schema::{LlmProvider, WinsttSettings};
 
 use super::ollama_pull::{clear_pull_cancel, pull_cancel_token};
 use super::settings::read_settings;
 
-use conversions::{dictation_presets, openrouter_options, to_llm_effort, transforms_presets};
+pub(crate) use conversions::{build_vocab, ollama_tier_model, replacement_pairs};
+use conversions::{dictation_presets, openrouter_options, to_llm_effort};
 
-pub(crate) fn asr_cleanup_prompt(settings: &WinsttSettings) -> String {
-    llm::build_asr_cleanup_prompt(&dictation_presets(settings))
-}
-use ollama_proc::{emit_pull_progress, validate_model_name};
+use ollama_proc::validate_model_name;
 use verify::{VerifyProbe, probe_verify, resolve_verify_api_key};
 
 // Re-exports preserving the public `winstt::commands::llm::*` paths.
@@ -78,7 +78,7 @@ struct LlmCommandProcessingGuard {
 impl LlmCommandProcessingGuard {
     fn new(app: &AppHandle) -> Self {
         crate::tray::on_llm_thinking_start(app);
-        let _ = app.emit("llm:processing-start", ());
+        let _ = app.emit(event_names::LLM_PROCESSING_START, ());
         Self { app: app.clone() }
     }
 }
@@ -201,17 +201,17 @@ fn record_openrouter_scan_failure(
 
 impl Drop for LlmCommandProcessingGuard {
     fn drop(&mut self) {
-        let _ = self.app.emit("llm:processing-end", ());
+        let _ = self.app.emit(event_names::LLM_PROCESSING_END, ());
         crate::tray::on_llm_thinking_stop(&self.app);
     }
 }
 
-/// `process_text` — dictation cleanup/compose. Composes the full system prompt
+/// `llm_process_text` — dictation cleanup/compose. Composes the full system prompt
 /// (presets + context + vocab) and runs it over the configured provider.
 /// `context` is the formatted UIA fragment (may be empty).
 #[tauri::command]
 #[specta::specta]
-pub async fn process_text(
+pub async fn llm_process_text(
     app: AppHandle,
     llm_manager: State<'_, Arc<LlmManager>>,
     text: String,
@@ -226,7 +226,7 @@ pub async fn process_text(
 /// Run the dictation cleanup pass and return the cleaned text together with the
 /// number of deterministic dictionary replacement-pair substitutions applied
 /// (the History "AI Impact" → dictionary-fixes stat). Callers that don't record
-/// the stat (the `process_text` command) discard the count.
+/// the stat (the `llm_process_text` command) discard the count.
 pub(crate) struct DictationProcessResult {
     pub text: String,
     pub dictionary_fixes: usize,
@@ -385,128 +385,6 @@ pub(crate) async fn process_dictation_text(
         failsoft_error,
         llm_usage,
     })
-}
-
-/// `process_transform` — apply a transform's preset body to the selection.
-#[tauri::command]
-#[specta::specta]
-pub async fn process_transform(
-    app: AppHandle,
-    llm_manager: State<'_, Arc<LlmManager>>,
-    text: String,
-    transform_id: String,
-) -> Result<String, String> {
-    let settings = read_settings(&app);
-    // Resolve the transform's own preset body (no context/vocab folding).
-    let presets = transforms_presets(&settings);
-    let system_prompt = llm::build_system_prompt_tiered(
-        &presets,
-        ollama_tier_model(
-            settings.llm.transforms.base.provider,
-            &settings.llm.transforms.base.model,
-        )
-        .is_some_and(llm::is_lite_ollama_model),
-    );
-    let user_prompt = llm::transforms_user_prompt_for_presets(&presets, &text);
-    let effort = to_llm_effort(settings.llm.transforms.base.thinking_effort);
-
-    let mgr = llm_manager.inner().clone();
-    let request_id = mgr.next_request_id();
-    let endpoint = settings.llm.endpoint.clone();
-    let model = settings.llm.transforms.base.model.clone();
-    let _processing = LlmCommandProcessingGuard::new(&app);
-
-    let answer = match settings.llm.transforms.base.provider {
-        LlmProvider::Openrouter => {
-            let api_key = settings.llm.openrouter_api_key.clone();
-            let selection = settings.llm.transforms.base.openrouter_model.clone();
-            let fallback = settings
-                .llm
-                .transforms
-                .base
-                .openrouter_fallback_model
-                .clone();
-            run_openrouter_with_fallback(
-                &mgr,
-                OpenRouterFallbackRequest {
-                    app: &app,
-                    api_key: &api_key,
-                    primary: &selection,
-                    fallback: &fallback,
-                    system_prompt: &system_prompt,
-                    user_prompt: &user_prompt,
-                    text: &text,
-                    feature: &transform_id,
-                    request_id: &request_id,
-                    timeout_ms: settings.llm.timeout,
-                    options: openrouter_options(&settings.llm.transforms.base),
-                },
-            )
-            .await
-            .text
-        }
-        LlmProvider::AppleIntelligence => apple_intelligence_chat(
-            &system_prompt,
-            &user_prompt,
-            settings.llm.transforms.base.max_output_tokens,
-        )
-        .unwrap_or_else(|err| {
-            let compact = llm::compact_error_for_log(&err);
-            warn!(
-                "[llm][{request_id}] transform '{transform_id}' Apple Intelligence failed; returning original text: {compact}"
-            );
-            record_llm_issue(
-                &app,
-                "llm",
-                "transform",
-                "Apple Intelligence transform failed; original text was kept",
-                &compact,
-                "apple_intelligence",
-                "",
-                &request_id,
-                &transform_id,
-                true,
-                &[],
-            );
-            text.clone()
-        }),
-        LlmProvider::Ollama => mgr
-            .ollama_transform(
-                &endpoint,
-                &model,
-                &system_prompt,
-                &user_prompt,
-                &text,
-                effort,
-                &request_id,
-            )
-            .await
-            .unwrap_or_else(|err| {
-                let compact = llm::compact_error_for_log(&err);
-                warn!(
-                    "[llm][{request_id}] transform '{}' Ollama model '{model}' failed; returning original text: {}",
-                    transform_id,
-                    compact
-                );
-                record_llm_issue(
-                    &app,
-                    "llm",
-                    "transform",
-                    "LLM transform failed; original text was kept",
-                    &compact,
-                    "ollama",
-                    &model,
-                    &request_id,
-                    &transform_id,
-                    true,
-                    &[],
-                );
-                text.clone()
-            }),
-    };
-    // Same layout normalization as the dictation path: explode inline
-    // enumerations to real newlines + trim trailing whitespace.
-    Ok(normalize_llm_text_output(&answer))
 }
 
 /// Try the primary OpenRouter selection; on failure (and when a fallback is
@@ -840,7 +718,10 @@ pub async fn ollama_refresh_models(
             // done in the detached picker left the settings window — and its
             // deleted-model reconcile effect — looking at a stale list: the
             // removed model stayed "selected" until that window rescanned.
-            let _ = app.emit("llm:catalog", serde_json::json!({ "models": &models }));
+            let _ = app.emit(
+                event_names::LLM_CATALOG,
+                serde_json::json!({ "models": &models }),
+            );
             Ok(OllamaScanResultPayload {
                 models,
                 reachable: true,
@@ -1130,12 +1011,11 @@ pub async fn ollama_pull(
     clear_pull_cancel(&model);
 
     // Leading "starting" frame (matches the reference broadcast).
-    emit_pull_progress(
-        &app,
-        serde_json::json!({ "model": model.as_str(), "status": "pulling", "statusText": "starting" }),
-    );
+    mgr.emit_pull_progress(&OllamaPullProgress {
+        status_text: Some("starting".to_string()),
+        ..OllamaPullProgress::new(&model, OllamaPullProgressStatus::Pulling)
+    });
 
-    let model_for_emit = model.clone();
     let cancel = pull_cancel_token(&model);
     let outcome = mgr.ollama_pull_stream(&endpoint, &model, &cancel).await;
     clear_pull_cancel(&model);
@@ -1148,10 +1028,10 @@ pub async fn ollama_pull(
             error: None,
         }),
         PullOutcome::Cancelled => {
-            emit_pull_progress(
-                &app,
-                serde_json::json!({ "model": model_for_emit, "status": "cancelled" }),
-            );
+            mgr.emit_pull_progress(&OllamaPullProgress::new(
+                &model,
+                OllamaPullProgressStatus::Cancelled,
+            ));
             Ok(OllamaPullResultPayload {
                 success: false,
                 model,
@@ -1234,14 +1114,14 @@ pub async fn ollama_delete(
     })
 }
 
-/// `verify_credential` — the ONE renderer verify seam (`INTEGRATIONS_VERIFY`).
+/// `cloud_verify_credential` — the ONE renderer verify seam (`INTEGRATIONS_VERIFY`).
 /// Probes the provider's cheap GET endpoint with the user-typed key and returns
 /// `{ ok, code?, message? }` (the WinSTT taxonomy `code`). Covers ElevenLabs AND
 /// OpenRouter; the renderer routes both through this channel. (OpenAI was removed
 /// as a direct cloud STT provider.) Side-effect-free: never persists the key.
 #[tauri::command]
 #[specta::specta]
-pub async fn verify_credential(
+pub async fn cloud_verify_credential(
     app: AppHandle,
     provider: String,
     api_key: String,
@@ -1267,107 +1147,6 @@ pub async fn verify_credential(
         });
     }
     Ok(probe_verify(probe, key).await)
-}
-
-// ── settings → vocab / replacement-pairs ──────────────────────────────────
-
-/// The exact system/user scaffolding a real dictation request sends, built with
-/// an EMPTY transcript and EMPTY context. The warm-up sends this once through
-/// `/api/chat` so llama.cpp caches the static prompt prefix — the transcript is
-/// interpolated at the very END of the user prompt, so a real dictation then
-/// only prefills the spoken words instead of paying the full system-prompt
-/// ingest on the user's first phrase. Lives in the commands layer because the
-/// preset/effort conversions are `pub(super)` here.
-pub(crate) struct DictationPromptPrimeInputs {
-    pub dictionary_auto_add_enabled: bool,
-    pub effort: llm::ThinkingEffort,
-    pub system_prompt: String,
-    pub user_prompt: String,
-}
-
-pub(crate) fn dictation_prompt_prime_inputs(
-    settings: &WinsttSettings,
-) -> DictationPromptPrimeInputs {
-    let presets = dictation_presets(settings);
-    let vocab = build_vocab(settings);
-    DictationPromptPrimeInputs {
-        dictionary_auto_add_enabled: settings.llm.dictation.dictionary_auto_add_enabled,
-        effort: to_llm_effort(settings.llm.dictation.base.thinking_effort),
-        system_prompt: llm::build_dictation_system_prompt_for_model(
-            &presets,
-            "",
-            &vocab,
-            ollama_tier_model(
-                settings.llm.dictation.base.provider,
-                &settings.llm.dictation.base.model,
-            ),
-        ),
-        user_prompt: llm::dictation_user_prompt_for_presets(&presets, ""),
-    }
-}
-
-/// The Ollama model name prompt tiering keys on, or `None` when the feature
-/// runs a cloud provider / has no model configured (cloud models always get
-/// the full-tier prompt and envelope).
-pub(crate) fn ollama_tier_model(provider: LlmProvider, model: &str) -> Option<&str> {
-    let trimmed = model.trim();
-    (matches!(provider, LlmProvider::Ollama) && !trimmed.is_empty()).then_some(trimmed)
-}
-
-pub(crate) fn build_vocab(settings: &WinsttSettings) -> Vocab {
-    // Per-section offload toggles (Vocabulary tab): when the user routes a section away from the
-    // LLM, its block is omitted from the prompt entirely and the deterministic path owns it — the
-    // encoder model for dictionary terms, the fuzzy expander for snippets. Replacement pairs ride
-    // with the dictionary toggle prompt-wise, but are deterministically re-applied post-pass
-    // either way (`actions::post_process`).
-    let dictionary: Vec<String> = if settings.general.llm_handles_dictionary {
-        // Vocabulary words = entries WITHOUT a replacement (canonical spellings). Replacement-pair
-        // entries are surfaced only in the <replacement-pairs> block, so their misheard `term` is
-        // not also listed as a "preferred term".
-        settings
-            .dictionary
-            .iter()
-            .filter(|d| d.replacement.as_deref().map_or("", str::trim).is_empty())
-            .map(|d| d.term.clone())
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let snippets: Vec<(String, String)> = if settings.general.llm_handles_snippets {
-        settings
-            .snippets
-            .iter()
-            .map(|s| (s.trigger.clone(), s.expansion.clone()))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    Vocab {
-        dictionary,
-        replacement_pairs: if settings.general.llm_handles_dictionary {
-            replacement_pairs(settings)
-        } else {
-            Vec::new()
-        },
-        snippets,
-    }
-}
-
-/// Replacement pairs are the dictionary entries that carry a replacement value. A whitespace-only
-/// replacement counts as ABSENT (trimmed), matching how `build_vocab` and `actions::post_process`
-/// classify vocab-vs-pair — otherwise the same entry would be both a vocab word (trimmed → empty)
-/// and a pair that rewrites the term to blanks.
-pub(crate) fn replacement_pairs(settings: &WinsttSettings) -> Vec<(String, String)> {
-    settings
-        .dictionary
-        .iter()
-        .filter_map(|d| {
-            d.replacement
-                .as_ref()
-                .filter(|r| !r.trim().is_empty())
-                .map(|r| (d.term.clone(), r.clone()))
-        })
-        .collect()
 }
 
 #[cfg(test)]

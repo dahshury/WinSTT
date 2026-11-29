@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
 import {
 	act,
 	cleanup,
@@ -7,32 +6,26 @@ import {
 	render,
 	screen,
 } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { mockCommand } from "@test/native";
+import { IntlProvider } from "@test/render";
 
 // ---------------------------------------------------------------------------
-// Mock the IPC client BEFORE importing anything that transitively imports it,
-// so Zustand's llm-catalog store sees the mocked module.
+// Fake the real Ollama commands behind the ipc-client wrappers. The spies keep
+// the wrapper-level call signature (the model name) for assertions.
 // ---------------------------------------------------------------------------
 const pullModelMock = mock(async (_name: string) => ({ success: true }));
 const cancelPullMock = mock(async (_name: string) => ({ cancelled: true }));
 const deleteModelMock = mock(async (_name: string) => ({ success: true }));
-const noop = () => undefined;
 
-// Spread the COMPLETE, behavior-faithful ipc-client fake, then override only
-// the exports this suite controls. bun:test's `mock.module` is process-global
-// and never torn down, so a partial shim leaks an incomplete module into
-// every later test file. `ipcClientMock()` exposes every real export and
-// routes each through `window.nativeBridge` exactly as the real module, so the
-// leak is harmless regardless of file order.
-mock.module("@/shared/api/ipc-client", () => ({
-	...ipcClientMock(),
-	fetchOllamaModels: async () => ({ models: [], reachable: true }),
-	onLlmCatalog: () => noop,
-	onOllamaPullProgress: () => noop,
-	pullOllamaModel: pullModelMock,
-	cancelOllamaModelPull: cancelPullMock,
-	deleteOllamaModel: deleteModelMock,
-}));
+function installOllamaCommandFakes(): void {
+	mockCommand(
+		"ollama_refresh_models",
+		async () => ({ models: [], reachable: true }) as never,
+	);
+	mockCommand("ollama_pull", (name) => pullModelMock(name) as never);
+	mockCommand("ollama_cancel_pull", (name) => cancelPullMock(name) as never);
+	mockCommand("ollama_delete", (name) => deleteModelMock(name) as never);
+}
 
 const dlg = await import("./OllamaModelManagerDialog");
 const OllamaModelManagerDialog = dlg.OllamaModelManagerDialog;
@@ -47,6 +40,7 @@ const { useLlmCatalogStore } = await import(
 	"@/entities/llm-catalog/model/llm-catalog-store"
 );
 beforeEach(() => {
+	installOllamaCommandFakes();
 	useLlmCatalogStore.setState({ models: [] });
 });
 

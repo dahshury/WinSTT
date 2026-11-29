@@ -156,7 +156,7 @@ export function DataGridSearch({
 					autoCorrect="off"
 					autoCapitalize="off"
 					spellCheck={false}
-					placeholder="Find in table..."
+					placeholder={t("findInTable")}
 					className="h-8 w-64"
 					ref={inputRef}
 					defaultValue={searchQuery}
@@ -167,7 +167,7 @@ export function DataGridSearch({
 				/>
 				<div className="flex items-center gap-1">
 					<Button
-						aria-label="Previous match"
+						aria-label={t("previousMatch")}
 						variant="ghost"
 						size="icon"
 						className="size-7"
@@ -178,7 +178,7 @@ export function DataGridSearch({
 						<ChevronUp />
 					</Button>
 					<Button
-						aria-label="Next match"
+						aria-label={t("nextMatch")}
 						variant="ghost"
 						size="icon"
 						className="size-7"
@@ -189,7 +189,7 @@ export function DataGridSearch({
 						<ChevronDown />
 					</Button>
 					<Button
-						aria-label="Close search"
+						aria-label={t("closeSearch")}
 						variant="ghost"
 						size="icon"
 						className="size-7"

@@ -24,6 +24,7 @@ import {
 	useSettingsStore,
 } from "@/entities/setting";
 import { useOutputDevicePicker } from "@/features/listen-mode";
+import { ShortcutHint } from "@/features/shortcut-reveal";
 import {
 	buildOutputDeviceOptions,
 	useSoundPreview,
@@ -120,6 +121,7 @@ function PasteBehaviorSection({
 	onChangeWordByWordPasting,
 	tg,
 }: PasteBehaviorSectionProps): ReactNode {
+	const th = useTranslations("hotkey");
 	const effectiveAutoSubmit = disabled ? false : autoSubmit;
 	const effectivePreviewBeforePasting = disabled ? false : previewBeforePasting;
 	const effectiveWordByWordPasting = disabled ? false : wordByWordPasting;
@@ -139,6 +141,9 @@ function PasteBehaviorSection({
 			divided
 			icon={ClipboardPasteIcon}
 			title={tg("pasteBehaviorTitle")}
+			titleAddon={
+				<ShortcutHint description={th("repasteKey")} target="repaste" />
+			}
 		>
 			<SettingField
 				defaultValue={DEFAULT_SETTINGS.general.autoSubmit}

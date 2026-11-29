@@ -47,8 +47,6 @@ use super::types::TtsDevice;
 pub const COSYVOICE3_SAMPLE_RATE: u32 = 24_000;
 /// Speech-tokenizer / speaker-encoder input rate.
 pub const COSYVOICE3_FRONTEND_RATE: u32 = 16_000;
-/// Upstream asserts the reference is at most 30 s (`_extract_speech_token`).
-pub const COSYVOICE3_MAX_REF_SECS: u32 = 30;
 
 // --- token ids (CosyVoice3LM: speech_token_size = 6561, llm_decoder = 6561 + 200) ---
 const SPEECH_TOKEN_SIZE: usize = 6561;
@@ -334,10 +332,6 @@ pub fn llm_text_segments(
 // Text frontend (upstream `text_normalize` minus wetext/ttsfrd)
 // ---------------------------------------------------------------------------------------------
 
-fn is_cjk(c: char) -> bool {
-    ('\u{4e00}'..='\u{9fff}').contains(&c)
-}
-
 /// Light, dependency-free port of upstream's fallback text normalization (the path taken
 /// when neither ttsfrd nor wetext is installed). CosyVoice3 reads numbers/symbols itself.
 pub fn normalize_text(text: &str) -> String {
@@ -349,7 +343,9 @@ pub fn normalize_text(text: &str) -> String {
     if text.contains("<|") && text.contains("|>") {
         return text.to_string();
     }
-    let chinese = text.chars().any(is_cjk);
+    let chinese = text
+        .chars()
+        .any(crate::helpers::text::is_cjk_unified_ideograph);
     let mut out: String;
     if chinese {
         let t = text.replace('\n', "");
@@ -896,6 +892,7 @@ impl CosyVoice3Engine {
     }
 
     /// Reseed the sampler + noise (tests / reproducible renders).
+    #[cfg(test)]
     pub fn set_seed(&mut self, seed: u64) {
         self.rng = SplitMix64Rng::new(seed);
     }
@@ -1204,16 +1201,8 @@ impl CosyVoice3Engine {
     }
 
     fn empty_kv(&self) -> CosyVoice3Result<DynValue> {
-        let shape = vec![1i64, self.kv.heads as i64, 0, self.kv.head_dim as i64];
-        if self.kv.dtype_f16 {
-            Ok(Tensor::from_array((shape, Vec::<half::f16>::new()))
-                .map_err(inf("empty kv"))?
-                .into_dyn())
-        } else {
-            Ok(Tensor::from_array((shape, Vec::<f32>::new()))
-                .map_err(inf("empty kv"))?
-                .into_dyn())
-        }
+        crate::helpers::onnx::empty_kv([1, self.kv.heads, 0, self.kv.head_dim], self.kv.dtype_f16)
+            .map_err(inf("empty kv"))
     }
 
     /// Flow stage: (prompt tokens ++ new tokens) → mel `[80, frames]` for the NEW part.

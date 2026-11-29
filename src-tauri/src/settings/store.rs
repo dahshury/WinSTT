@@ -50,7 +50,7 @@ pub fn get_default_settings() -> AppSettings {
     );
     // WinSTT-tree hotkeys: their accelerator SOURCE OF TRUTH lives in the WinSTT
     // settings tree (`tts.hotkey`, `general.repasteHotkey`) — like `transforms`
-    // (`llm.transforms.hotkey`). These rows exist so `change_binding` / `reset_binding`
+    // (`llm.transforms.hotkey`). These rows exist so `hotkey_change_binding` / `hotkey_reset_binding`
     // can resolve a default, but they are NEVER registered by the init loops (which
     // would parse the raw WinSTT key names directly). They are armed exclusively through
     // `shortcut::reconcile_winstt_hotkeys`, which routes every accelerator through
@@ -106,7 +106,7 @@ pub fn get_default_settings() -> AppSettings {
 }
 
 pub fn get_settings(app: &AppHandle) -> AppSettings {
-    crate::winstt::commands::settings::read_settings(app).core
+    crate::winstt::settings_store::read_settings(app).core
 }
 
 pub fn write_settings(app: &AppHandle, settings: AppSettings) {
@@ -114,7 +114,7 @@ pub fn write_settings(app: &AppHandle, settings: AppSettings) {
     // (raw — secrets still sealed so we don't re-seal already-sealed string secrets),
     // graft the new `core` on, re-seal, and persist. We open+reseal here via the
     // WinSTT persistence API so the embedded post-process API keys land encrypted.
-    if let Err(e) = crate::winstt::commands::settings::write_core_settings(app, settings) {
+    if let Err(e) = crate::winstt::settings_store::write_core_settings(app, settings) {
         warn!("Failed to persist settings to disk: {}", e);
     }
 }

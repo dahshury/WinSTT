@@ -8,7 +8,7 @@ import {
 } from "motion/react";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
-import { commands } from "@/bindings";
+import { hotkeyChangeBinding } from "@/shared/api/ipc-client";
 import { cn } from "@/shared/lib/cn";
 import { springs } from "@/shared/lib/springs";
 import { surfaceBg, useSurface } from "@/shared/lib/surface";
@@ -199,9 +199,9 @@ export function HotkeyRecorder({
 	const t = useTranslations("hotkey");
 	const [conflictMessage, setConflictMessage] = useState<string | null>(null);
 
-	// Intercept the raw recording-done event so we can reject a conflicting
-	// combo BEFORE telling the parent to persist it. The recorder hook still
-	// drives all the keyboard state — we only gate the final commit.
+	// Gate the recorder's final combo so we can reject a conflicting one BEFORE
+	// telling the parent to persist it. The recorder hook drives all keyboard
+	// state (DOM keydown/keyup); we only gate the final commit.
 	const handleRecorded = (combo: string): void => {
 		const conflict = findConflict(combo, forbiddenCombos);
 		if (conflict) {
@@ -214,15 +214,10 @@ export function HotkeyRecorder({
 			return;
 		}
 		if (hotkeyId) {
-			void commands
-				.changeBinding(hotkeyId, combo)
+			void hotkeyChangeBinding(hotkeyId, combo)
 				.then((result) => {
-					if (result.status === "error") {
-						setConflictMessage(result.error);
-						return;
-					}
-					if (!result.data.success) {
-						setConflictMessage(result.data.error ?? combo);
+					if (!result.success) {
+						setConflictMessage(result.error ?? combo);
 						return;
 					}
 					setConflictMessage(null);

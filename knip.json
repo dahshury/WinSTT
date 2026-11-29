@@ -1,26 +1,21 @@
 {
-  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
     "index.html",
     "windows/*.html",
     "src/entries/*.{ts,tsx}",
     "src/**/*.{test,spec}.{ts,tsx}",
     "tools/**/*.ts",
-    "test/**/*.ts",
-    "src/shared/ui/data-grid/index.ts",
-    "src/shared/ui/pending/index.ts"
+    "test/**/*.ts"
   ],
   "project": ["src/**/*.{ts,tsx}"],
-  "ignoreBinaries": ["powershell"],
   "ignoreExportsUsedInFile": {
     "interface": true,
     "type": true
   },
   "ignoreIssues": {
-    "src/widgets/ollama-model-manager/lib/ollama-model-manager-helpers.ts": [
-      "exports"
-    ],
     "src/bindings.ts": ["exports", "types"],
     "src/shared/api/schema.zod.ts": ["exports", "types"]
-  }
+  },
+  "ignoreDependencies": ["tailwindcss"]
 }

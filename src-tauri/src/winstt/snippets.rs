@@ -24,7 +24,7 @@
 //   * `expand_snippets`   — read settings → apply expansion (the relay seam).
 //
 // CRUD has NO dedicated IPC command in the reference: the snippets array is part
-// of the settings tree, edited wholesale via revisioned `winstt_patch_settings`
+// of the settings tree, edited wholesale via revisioned `settings_patch`
 // (the renderer's SnippetsTable is fully controlled). We expose one read-only
 // command (`winstt_expand_snippets`) so the context playground / a future preview
 // can render exactly what the recorder would expand, matching `getPostProcessingVocab`.
@@ -37,8 +37,8 @@ pub(crate) mod phonetic;
 
 use std::sync::RwLock;
 
-use once_cell::sync::Lazy;
 use regex::{Regex, RegexBuilder};
+use std::sync::LazyLock;
 use tauri::AppHandle;
 
 use crate::helpers::regex::static_regex;
@@ -51,7 +51,7 @@ use phonetic::{SNIPPET_JW_THRESHOLD, double_metaphone, jaro_winkler, phonetic_ov
 // "address." stays as match("address") + literal ".". Mirrors the TS
 // `WORD_RE = /[\p{L}\p{N}']+/gu`. The `regex` crate has Unicode classes on by
 // default, so `\p{L}` / `\p{N}` resolve the same way.
-static WORD_RE: Lazy<Regex> = Lazy::new(|| static_regex(r"[\p{L}\p{N}']+"));
+static WORD_RE: LazyLock<Regex> = LazyLock::new(|| static_regex(r"[\p{L}\p{N}']+"));
 
 // ===========================================================================
 // Sliding-window fuzzy snippet matcher (ports findSnippetMatches / replaceWith…)

@@ -40,9 +40,9 @@ Caveats to encode in matching semantics: the omnibox value is scheme-less and ca
 
 ### 0.4 Existing building blocks to reuse
 
-- App picker: Tauri command `context_list_apps` (`src-tauri/src/winstt/commands/context.rs:49`) → `listContextApps()` (`src/shared/api/ipc/stt-audio.ts:153`), already consumed with icons + fuzzy search by `src/widgets/processing-extras/ui/ContextAllowedAppsSection.tsx`. There is also `context_list_windows`.
+- App picker: Tauri command `context_list_apps` (`src-tauri/src/winstt/commands/context.rs:49`) → `listContextApps()` (`src/shared/api/ipc/stt-audio.ts:153`), already consumed with icons + fuzzy search by `src/widgets/processing-extras/ui/ContextAllowedAppsSection.tsx`.
 - Settings row/section primitives: `SettingField` / `SettingSection` / `SettingSubsection` (`src/entities/setting/ui/`). Dialog primitives: `src/shared/ui/dialog/`, `confirm-dialog`, `modal`. CRUD grids: `EditableRecordsGrid` (`src/shared/ui/data-grid`, see `src/widgets/snippets-settings/ui/SnippetsTable.tsx`) — good for text pairs; rules need structured cells, so use a row list + edit Dialog instead (details Part 3.4).
-- Event plumbing: backend event names centralized in `src-tauri/src/winstt/commands/events.rs` (`names::*`, enforced by an emit-coverage frontend test); frontend channels in `src/shared/api/ipc-channels.ts` + listeners in `stt-audio.ts`; hooks mounted in `src/app/providers/IpcProvider.tsx` (see `usePostProcessingProfileSwap`, line 104).
+- Event plumbing: backend event names centralized in `src-tauri/src/winstt/event_names.rs` (`event_names::*`, enforced by an emit-coverage frontend test); frontend channels in `src/shared/api/native-events.ts` + listeners in `stt-audio.ts`; hooks mounted in `src/app/providers/IpcProvider.tsx` (see `usePostProcessingProfileSwap`, line 104).
 - Transient UI notices: `createTransientNotificationStore` (`src/shared/lib/create-transient-notification-store.ts`, used by configurations.ts).
 - Settings save path: `winstt_set_settings` → `apply_settings_patch` → `merge_patch_over`/`accept_section` (`src-tauri/src/winstt/commands/settings.rs:180–336, 416`). The `llm` section is posted **whole** by the renderer and is documented ALL HOT-SWAP — a new sub-section under `llm` needs **zero** changes to `PartialWinsttSettings`, `patch_section_names`, or the merge.
 
@@ -138,9 +138,9 @@ State: `static ACTIVE: Lazy<(Mutex<SlotState>, Condvar)>` where `SlotState = Idl
 - `should_run_winstt_dictation_llm_from_app` (post_process.rs:50, used at transcribe.rs:560 for the overlay's "will enhance" prediction): apply the same override peek (non-consuming read of the slot with zero wait) so the overlay prediction matches. Make `take_resolved` non-destructive (read-only; slot is overwritten by the next `resolve_at_start`) so both call sites can read it.
 - Optional (recommended, 1 line): include `"appProfileRule": profile.configuration_name` in the `llm_meta` JSON at post_process.rs:524 so History shows which rule fired.
 
-### 2.6 Event — `src-tauri/src/winstt/commands/events.rs`
+### 2.6 Event — `src-tauri/src/winstt/event_names.rs`
 
-Add `pub const LLM_APP_PROFILE_ACTIVE: &str = "llm:app-profile-active";` to `names` (line 28–69) and emit from `resolve_at_start` (pattern: misc_actions.rs:55 `app.emit(names::LLM_PROFILE_SWAP, ())`) with payload `{ ruleId, configurationId, configurationName, appExe }`. Emit only on a match. The emit-coverage test requires a frontend listener (Part 3.5) — add it in the same PR.
+Add `pub const LLM_APP_PROFILE_ACTIVE: &str = "llm:app-profile-active";` and emit from `resolve_at_start` (pattern: `app.emit(event_names::LLM_PROFILE_SWAP, ())`) with payload `{ ruleId, configurationId, configurationName, appExe }`. Emit only on a match. The emit-coverage test requires a frontend listener (Part 3.5) — add it in the same PR.
 
 ### 2.7 No changes needed (verify only)
 

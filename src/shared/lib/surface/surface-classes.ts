@@ -115,17 +115,6 @@ const SURFACE_BG_90: Record<Level, string> = {
 	8: "bg-surface-8/90",
 };
 
-const SURFACE_POPUP_OPEN_BG: Record<Level, string> = {
-	1: "data-[popup-open]:bg-surface-1",
-	2: "data-[popup-open]:bg-surface-2",
-	3: "data-[popup-open]:bg-surface-3",
-	4: "data-[popup-open]:bg-surface-4",
-	5: "data-[popup-open]:bg-surface-5",
-	6: "data-[popup-open]:bg-surface-6",
-	7: "data-[popup-open]:bg-surface-7",
-	8: "data-[popup-open]:bg-surface-8",
-};
-
 function clamp(level: number): Level {
 	// Guard non-finite input: Math.round(NaN) is NaN and slips past min/max,
 	// and the `as Level` cast launders it into a map miss → `bg-undefined`
@@ -175,10 +164,6 @@ export function surfaceDraggingBg(level: number): string {
 
 export function surfaceDraggingShadow(level: number): string {
 	return SURFACE_DRAGGING_SHADOW[clamp(level)];
-}
-
-export function surfacePopupOpenBg(level: number): string {
-	return SURFACE_POPUP_OPEN_BG[clamp(level)];
 }
 
 export function surfaceBg90(level: number): string {

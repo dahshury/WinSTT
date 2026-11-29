@@ -14,6 +14,7 @@ import type { SelectOption } from "@/shared/ui/select";
 import { Slider } from "@/shared/ui/slider";
 import { useOpenRouterTtsCatalogStore } from "@/entities/openrouter-catalog";
 import { TtsPreviewButton } from "./TtsPreviewButton";
+import { useTranslations } from "use-intl";
 
 export interface OpenRouterTtsControlsProps {
 	activeRequestId: string | null;
@@ -123,6 +124,7 @@ export function OpenRouterTtsControls({
 	previewVoiceId,
 	t,
 }: OpenRouterTtsControlsProps) {
+	const tTts = useTranslations("tts");
 	const cloud = useSettingsStore((s) => s.settings.tts.cloud);
 	const update = useSettingsStore((s) => s.updateTtsSettings);
 	const models = useOpenRouterTtsCatalogStore((s) => s.models);
@@ -183,7 +185,7 @@ export function OpenRouterTtsControls({
 				onReset={() =>
 					patchCloud({ openrouterVoice: CLOUD_DEFAULTS.openrouterVoice })
 				}
-				tooltip="Voices are loaded from OpenRouter's model catalog for the selected speech model."
+				tooltip={tTts("openrouterVoiceTooltip")}
 			>
 				<SearchableSelect
 					className="w-72"

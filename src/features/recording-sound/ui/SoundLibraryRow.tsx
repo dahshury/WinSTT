@@ -13,6 +13,7 @@ import { Button } from "@/shared/ui/button";
 import { TextField } from "@/shared/ui/text-field";
 import { Tooltip } from "@/shared/ui/tooltip";
 import type { SoundLibraryItem } from "../model/recording-sound";
+import { useTranslations } from "use-intl";
 
 interface SoundLibraryRowProps {
 	active: boolean;
@@ -104,6 +105,7 @@ function RowMetaEditor({
 	onCommit,
 	onEditingChange,
 }: RowMetaEditorProps): ReactNode {
+	const t = useTranslations("general");
 	const [draft, setDraft] = useState(() => initialName);
 
 	const commit = (): void => {
@@ -129,7 +131,7 @@ function RowMetaEditor({
 	return (
 		<div className="min-w-0 flex-1">
 			<TextField
-				aria-label="Rename sound"
+				aria-label={t("soundLibraryRenameAria")}
 				onBlur={commit}
 				onChange={(e) => setDraft(e.target.value)}
 				// The row wrapper turns clicks/keys into select/activate; the input

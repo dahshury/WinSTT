@@ -58,6 +58,7 @@ import {
 	type SystemInfo,
 } from "../lib/picker-helpers";
 import { DetachedOutputDevicePicker } from "./DetachedOutputDevicePicker";
+import { useTranslations } from "use-intl";
 
 /** Realtime-slot wiring, supplied by the host for the `stt-realtime` mode. The
  *  realtime select handler, download gating, main-model context, and source
@@ -296,6 +297,7 @@ function DetachedOllamaPicker({
 }
 
 function DetachedOpenRouterPicker({ mode }: { mode: DetachedOpenRouterMode }) {
+	const tLlm = useTranslations("llm");
 	const featureSnapshot = useFeatureSnapshot(mode.feature);
 	const { updatePostProcessing, updateTransforms } = useFeatureUpdaters();
 	const openrouterApiKey = useSettingsStore(
@@ -356,8 +358,8 @@ function DetachedOpenRouterPicker({ mode }: { mode: DetachedOpenRouterMode }) {
 				onChange={setModel}
 				placeholder={
 					mode.target === "fallback"
-						? "Select fallback model"
-						: "Select a model"
+						? tLlm("selectFallbackModel")
+						: tLlm("selectModel")
 				}
 				popupHeightClass={PANEL_HEIGHT}
 				popupWidthClass="w-full max-w-none"

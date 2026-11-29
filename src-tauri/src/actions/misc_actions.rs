@@ -6,14 +6,13 @@ use tauri::Manager;
 use tauri::{AppHandle, Emitter};
 
 use super::{ShortcutAction, last_transcription};
-use crate::winstt::commands::events::names;
-
+use crate::winstt::event_names;
 pub(super) struct CancelAction;
 
 impl ShortcutAction for CancelAction {
     fn start(&self, app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {
         if utils::cancel_current_operation(app) {
-            crate::winstt::commands::dictation::SttEvents::session_aborted(app);
+            crate::winstt::stt_events::SttEvents::session_aborted(app);
             return;
         }
         if crate::winstt::commands::tts::cancel_tts_playback_layer(app) {
@@ -64,7 +63,7 @@ pub(super) struct PostProcessingProfileSwapAction;
 
 impl ShortcutAction for PostProcessingProfileSwapAction {
     fn start(&self, app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {
-        let _ = app.emit(names::LLM_PROFILE_SWAP, ());
+        let _ = app.emit(event_names::LLM_PROFILE_SWAP, ());
     }
 
     fn stop(&self, _app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {}
@@ -138,7 +137,7 @@ impl ShortcutAction for ReadAloudAction {
         // Gate on tts.enabled BEFORE capturing the selection — selection capture can
         // fall back to a synthetic Ctrl+C (clipboard sandwich), which we must not fire
         // when TTS is off (mirrors tts-hotkey.ts `maybeFire` checking `isTtsEnabled`).
-        let enabled = crate::winstt::commands::settings::read_settings(app)
+        let enabled = crate::winstt::settings_store::read_settings(app)
             .tts
             .enabled;
         if !enabled {
@@ -154,7 +153,7 @@ impl ShortcutAction for ReadAloudAction {
             if text.trim().is_empty() {
                 debug!("ReadAloudAction: no selection captured after {capture_ms}ms");
                 let _ = app.emit(
-                    "tts:failed",
+                    event_names::TTS_FAILED,
                     serde_json::json!({ "requestId": "", "reason": "No text selected" }),
                 );
                 return;

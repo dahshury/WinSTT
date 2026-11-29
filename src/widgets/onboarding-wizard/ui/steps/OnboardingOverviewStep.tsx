@@ -127,9 +127,10 @@ function AbilityLink({
 	ability: Ability;
 	onOpenSettingsSection: (section: string) => void | Promise<void>;
 }) {
+	const t = useTranslations("onboarding");
 	return (
 		<MotionBaseButton
-			aria-label={`Configure ${ability.title} in Settings`}
+			aria-label={t("configureAbilityAria", { ability: ability.title })}
 			className={cn(
 				"group flex h-full w-full items-start gap-2.5 rounded-md bg-surface-4 px-3 py-2.5 text-left outline-none ring-1 ring-divider-strong transition-[background-color,box-shadow] duration-150",
 				"hover:bg-surface-5 hover:ring-border-hover",

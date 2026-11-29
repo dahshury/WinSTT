@@ -456,7 +456,7 @@ async fn resolve_cached_offline(req: &ResolveRequest) -> SttResult<ResolvedModel
             .iter()
             .map(|file| (file.file_name.replace('\\', "/"), file.file_path.clone()))
             .collect();
-        if let Ok(resolved) = resolve_snapshot(req, &cached)
+        if let Ok(resolved) = resolve_snapshot(req, &owner, &name, &cached)
             && all_onnx_complete(&resolved)
         {
             return Ok(resolved);
@@ -467,11 +467,14 @@ async fn resolve_cached_offline(req: &ResolveRequest) -> SttResult<ResolvedModel
     )))
 }
 
+/// `owner`/`name` are the repo the caller already resolved for `req` (used only in
+/// cache-miss diagnostics), so this never re-resolves (and can never panic on) the alias.
 fn resolve_snapshot(
     req: &ResolveRequest,
+    owner: &str,
+    name: &str,
     cached: &[(String, PathBuf)],
 ) -> SttResult<ResolvedModel> {
-    let (owner, name) = resolve_repo_for_quant(&req.model_id, req.effective_quant).unwrap();
     // Plan the required (logical-key) files by matching each glob against the cached file list —
     // the SAME planning logic as `resolve_remote`, just over the on-disk snapshot instead of the
     // remote tree. A missing required file is a cache miss (→ network pass).

@@ -1,6 +1,9 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { IPC } from "@test/mocks/legacy-ipc";
-import { commands } from "@/bindings";
+import { beforeEach, describe, expect, test } from "bun:test";
+import {
+	invokedCommandNames,
+	mockCommand,
+	simulateNoNativeRuntime,
+} from "@test/native";
 import type { PaginatedHistory } from "../model/transcription-history";
 import {
 	deleteHistoryRow,
@@ -9,84 +12,41 @@ import {
 	toggleHistoryRow,
 } from "./client";
 
-// ── nativeBridge harness ───────────────────────────────────────────────
-// Cover both generated commands and the legacy fake used by some suites.
-// Bun shares one module cache across files, so selecting just one transport
-// makes the tests depend on filesystem order and other suites' module mocks.
-// Every per-test override is restored after the test.
-const originalNativeBridge = window.nativeBridge;
-
+// Every history command is faked through the native harness; `invokeImpl`
+// is the per-test backend response shared by all four.
 interface InvokeCall {
 	args: unknown[];
-	channel: string;
+	command: string;
 }
 
 let invokeCalls: InvokeCall[] = [];
-let restoreCommands: (() => void)[] = [];
-let invokeImpl: (channel: string, ...args: unknown[]) => Promise<unknown> =
-	async () => undefined;
+let invokeImpl: (command: string) => Promise<unknown> = async () => undefined;
 
 async function recordInvoke(
-	channel: string,
+	command: string,
 	...args: unknown[]
-): Promise<unknown> {
-	invokeCalls.push({ channel, args });
-	return invokeImpl(channel, ...args);
-}
-
-async function commandResult<T>(
-	channel: string,
-	...args: unknown[]
-): Promise<{ status: "ok"; data: T }> {
-	return { status: "ok", data: (await recordInvoke(channel, ...args)) as T };
-}
-
-function installFakeBridge(): void {
-	invokeCalls = [];
-	window.nativeBridge = {
-		...originalNativeBridge,
-		invoke: recordInvoke,
-	};
-}
-
-function removeNativeBridge(): void {
-	// `getApi()` returns null when `window.nativeBridge` is absent. Use delete so
-	// the `?? null` guard fires (assigning undefined also works, but delete is
-	// closer to the real non-bridge context this branch exists for).
-	(window as unknown as { nativeBridge?: unknown }).nativeBridge = undefined;
+): Promise<never> {
+	invokeCalls.push({ command, args });
+	return (await invokeImpl(command)) as never;
 }
 
 beforeEach(() => {
-	installFakeBridge();
+	invokeCalls = [];
 	invokeImpl = async () => undefined;
-	// Cover both the real generated-command transport and the faithful legacy
-	// fake. Bun's process-global module mocks otherwise make this order-dependent.
-	restoreCommands = [
-		spyOn(commands, "historyList").mockImplementation((offset, limit) =>
-			commandResult(IPC.HISTORY_LIST, { offset, limit }),
-		),
-		spyOn(commands, "historyDeleteRow").mockImplementation((id) =>
-			commandResult(IPC.HISTORY_DELETE_ROW, { id }),
-		),
-		spyOn(commands, "historyToggle").mockImplementation((id) =>
-			commandResult(IPC.HISTORY_TOGGLE, { id }),
-		),
-		spyOn(commands, "historyLoadAudioByRow").mockImplementation((id) =>
-			commandResult(IPC.HISTORY_LOAD_AUDIO_BY_ROW, { id }),
-		),
-	].map((spy) => () => spy.mockRestore());
-});
-
-afterEach(() => {
-	for (const restore of restoreCommands) {
-		restore();
-	}
-	restoreCommands = [];
-	window.nativeBridge = originalNativeBridge;
+	mockCommand("history_list", (offset, limit) =>
+		recordInvoke("history_list", offset, limit),
+	);
+	mockCommand("history_delete_row", (id) =>
+		recordInvoke("history_delete_row", id),
+	);
+	mockCommand("history_toggle", (id) => recordInvoke("history_toggle", id));
+	mockCommand("history_load_audio_by_row", (id) =>
+		recordInvoke("history_load_audio_by_row", id),
+	);
 });
 
 describe("listHistoryPage", () => {
-	test("forwards the channel + options and returns the resolved page", async () => {
+	test("forwards the command + options and returns the resolved page", async () => {
 		const page: PaginatedHistory = {
 			entries: [
 				{
@@ -106,9 +66,7 @@ describe("listHistoryPage", () => {
 		invokeImpl = async () => page;
 		const result = await listHistoryPage({ offset: 10, limit: 20 });
 		expect(result).toEqual(page);
-		expect(invokeCalls).toEqual([
-			{ channel: IPC.HISTORY_LIST, args: [{ offset: 10, limit: 20 }] },
-		]);
+		expect(invokeCalls).toEqual([{ command: "history_list", args: [10, 20] }]);
 	});
 
 	test("falls back to an empty page when invoke resolves null", async () => {
@@ -117,14 +75,12 @@ describe("listHistoryPage", () => {
 		expect(result).toEqual({ entries: [], hasMore: false });
 	});
 
-	test("returns an empty page (no invoke) when nativeBridge is absent", async () => {
-		removeNativeBridge();
+	test("returns an empty page (no invoke) without a native runtime", async () => {
+		simulateNoNativeRuntime();
 		const result = await listHistoryPage({ offset: 0, limit: 5 });
 		expect(result).toEqual({ entries: [], hasMore: false });
-		// Restore so installFakeBridge's invokeCalls assertion is meaningful and
-		// the absent-API path didn't reach an invoke.
-		installFakeBridge();
 		expect(invokeCalls).toEqual([]);
+		expect(invokedCommandNames()).toEqual([]);
 	});
 });
 
@@ -133,7 +89,7 @@ describe("deleteHistoryRow", () => {
 		invokeImpl = async () => ({ deleted: true });
 		expect(await deleteHistoryRow(42)).toBe(true);
 		expect(invokeCalls).toEqual([
-			{ channel: IPC.HISTORY_DELETE_ROW, args: [{ id: 42 }] },
+			{ command: "history_delete_row", args: [42] },
 		]);
 	});
 
@@ -147,8 +103,8 @@ describe("deleteHistoryRow", () => {
 		expect(await deleteHistoryRow(42)).toBe(false);
 	});
 
-	test("returns false when nativeBridge is absent", async () => {
-		removeNativeBridge();
+	test("returns false without a native runtime", async () => {
+		simulateNoNativeRuntime();
 		expect(await deleteHistoryRow(1)).toBe(false);
 	});
 });
@@ -157,9 +113,7 @@ describe("toggleHistoryRow", () => {
 	test("returns the saved boolean from the result", async () => {
 		invokeImpl = async () => ({ saved: true });
 		expect(await toggleHistoryRow(3)).toBe(true);
-		expect(invokeCalls).toEqual([
-			{ channel: IPC.HISTORY_TOGGLE, args: [{ id: 3 }] },
-		]);
+		expect(invokeCalls).toEqual([{ command: "history_toggle", args: [3] }]);
 		invokeImpl = async () => ({ saved: false });
 		expect(await toggleHistoryRow(3)).toBe(false);
 	});
@@ -174,9 +128,10 @@ describe("toggleHistoryRow", () => {
 		expect(await toggleHistoryRow(3)).toBeNull();
 	});
 
-	test("returns null (no invoke) when nativeBridge is absent", async () => {
-		removeNativeBridge();
+	test("returns null (no invoke) without a native runtime", async () => {
+		simulateNoNativeRuntime();
 		expect(await toggleHistoryRow(3)).toBeNull();
+		expect(invokeCalls).toEqual([]);
 	});
 });
 
@@ -185,7 +140,7 @@ describe("loadHistoryAudio", () => {
 		invokeImpl = async () => "data:audio/wav;base64,AAAA";
 		expect(await loadHistoryAudio(9)).toBe("data:audio/wav;base64,AAAA");
 		expect(invokeCalls).toEqual([
-			{ channel: IPC.HISTORY_LOAD_AUDIO_BY_ROW, args: [{ id: 9 }] },
+			{ command: "history_load_audio_by_row", args: [9] },
 		]);
 	});
 
@@ -194,8 +149,8 @@ describe("loadHistoryAudio", () => {
 		expect(await loadHistoryAudio(9)).toBeNull();
 	});
 
-	test("returns null when nativeBridge is absent", async () => {
-		removeNativeBridge();
+	test("returns null without a native runtime", async () => {
+		simulateNoNativeRuntime();
 		expect(await loadHistoryAudio(9)).toBeNull();
 	});
 });

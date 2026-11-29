@@ -30,7 +30,7 @@ export interface SyncDeps {
 }
 
 // NOTE: `global.modelUnloadTimeout` is NOT pushed here via `set_parameter`. It is
-// persisted canonically via `winstt_patch_settings` (the `settingsSave` debounced write);
+// persisted canonically via `settings_patch` (the `settingsSave` debounced write);
 // the backend's on-save handler (`apply_model_runtime_settings` →
 // `sync_core_model_unload_timeout`) mirrors it into the `AppSettings` shadow AND
 // warms/reloads the model. The former `set_parameter("model_unload_timeout_seconds")`
@@ -93,7 +93,7 @@ export function syncModelParams(
 		"onnx_quantization",
 		isInitial,
 	);
-	// `model.translateTargetLanguage` is persisted canonically via `winstt_patch_settings`
+	// `model.translateTargetLanguage` is persisted canonically via `settings_patch`
 	// (the STT pipeline reads `WinsttSettings.model.translate_target_language`).
 	syncInitialPromptStatics(deps, model, prevModel, isInitial);
 }
@@ -269,7 +269,7 @@ export function syncDiarizationParams(
 }
 
 // NOTE: the Dictionary (custom words) is NOT synced here. It is persisted canonically
-// via `winstt_patch_settings` (the `settingsSave` debounced write), and the dictation
+// via `settings_patch` (the `settingsSave` debounced write), and the dictation
 // post-processor reads it straight from `WinsttSettings` at transcription time
 // (`ws.dictionary` in `actions/post_process.rs`). The former `update_custom_words` push
 // was a second write path into the AppSettings shadow that nothing read — removed so

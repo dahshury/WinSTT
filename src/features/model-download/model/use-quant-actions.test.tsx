@@ -1,39 +1,11 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { ipcClientMock } from "@test/mocks/ipc-client";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderHook } from "@testing-library/react";
-import { IPC } from "@test/mocks/legacy-ipc";
+import { commandCalls } from "@test/native";
 import type { OnnxQuantization } from "@/shared/config/defaults";
-
-// download-store's actions delegate to ipc-client, which routes through
-// `window.nativeBridge`. Install the complete behavior-faithful fake so the
-// store import chain resolves and each store action issues the real IPC
-// channel through our instrumented `window.nativeBridge` below.
-mock.module("@/shared/api/ipc-client", () => ipcClientMock());
-
-const { useDownloadStore } = await import("./download-store");
-const { useQuantActions } = await import("./use-quant-actions");
-
-import type { QuantDownloadState } from "./download-store";
+import { type QuantDownloadState, useDownloadStore } from "./download-store";
+import { useQuantActions } from "./use-quant-actions";
 
 const INITIAL_STATE = useDownloadStore.getInitialState();
-const originalNativeBridge = window.nativeBridge;
-
-// Records every `window.nativeBridge.invoke` channel + payload so we can assert
-// the handlers reach the right server command with the right envelope.
-let invokeCalls: Array<{ channel: string; payload: unknown }> = [];
-
-function installNativeBridgeStub(): void {
-	window.nativeBridge = {
-		getPathForFile: () => "",
-		send: () => undefined,
-		invoke: async (channel: string, payload?: unknown) => {
-			invokeCalls.push({ channel, payload });
-			return null;
-		},
-		secureInvoke: async () => undefined,
-		on: () => () => undefined,
-	};
-}
 
 function makeQuantEntry(
 	modelId: string,
@@ -55,13 +27,10 @@ function makeQuantEntry(
 }
 
 beforeEach(() => {
-	invokeCalls = [];
-	installNativeBridgeStub();
 	useDownloadStore.setState({ quantDownloads: {}, quantOwners: {} });
 });
 
 afterEach(() => {
-	window.nativeBridge = originalNativeBridge;
 	useDownloadStore.setState({
 		quantDownloads: INITIAL_STATE.quantDownloads,
 		quantOwners: INITIAL_STATE.quantOwners,
@@ -78,7 +47,7 @@ describe("useQuantActions", () => {
 		expect(typeof result.current.handleDownloadSnapshot).toBe("function");
 	});
 
-	test("handleDeleteQuant drops the local snapshot AND fires the delete IPC", async () => {
+	test("handleDeleteQuant drops the local snapshot AND fires stt_delete_model_quantization", async () => {
 		useDownloadStore.setState({
 			quantDownloads: {
 				"whisper-base@q4": makeQuantEntry("whisper-base", "q4", false),
@@ -93,12 +62,12 @@ describe("useQuantActions", () => {
 			useDownloadStore.getState().quantDownloads["whisper-base@q4"],
 		).toBeUndefined();
 
-		// And the IPC delete command was issued with the right envelope.
+		// And the per-quant delete command was issued with the right args.
 		await Promise.resolve();
-		expect(invokeCalls).toContainEqual({
-			channel: IPC.STT_DELETE_MODEL_QUANTIZATION,
-			payload: { modelId: "whisper-base", quantization: "q4" },
-		});
+		expect(commandCalls("stt_delete_model_quantization")).toContainEqual([
+			"whisper-base",
+			"q4",
+		]);
 	});
 
 	test("handleDownloadSnapshot returns the live entry for an existing key", () => {
@@ -135,10 +104,10 @@ describe("useQuantActions", () => {
 		expect(seeded).toBeUndefined();
 
 		await Promise.resolve();
-		expect(invokeCalls).toContainEqual({
-			channel: IPC.STT_PREDOWNLOAD_QUANT,
-			payload: { modelId: "whisper-base", quantization: "q4" },
-		});
+		expect(commandCalls("stt_predownload_quant")).toContainEqual([
+			"whisper-base",
+			"q4",
+		]);
 	});
 
 	test("action 'start' can tag the initiating selector owner", () => {
@@ -170,10 +139,10 @@ describe("useQuantActions", () => {
 		).toBe(false);
 
 		await Promise.resolve();
-		expect(invokeCalls).toContainEqual({
-			channel: IPC.STT_DOWNLOAD_PAUSE,
-			payload: { modelId: "whisper-base", quantization: "q4" },
-		});
+		expect(commandCalls("stt_pause_quant_download")).toContainEqual([
+			"whisper-base",
+			"q4",
+		]);
 	});
 
 	test("action 'pause' on an unknown entry still fires the pause IPC (no local flip to apply)", async () => {
@@ -184,10 +153,10 @@ describe("useQuantActions", () => {
 			useDownloadStore.getState().quantDownloads["ghost@q4"],
 		).toBeUndefined();
 		await Promise.resolve();
-		expect(invokeCalls).toContainEqual({
-			channel: IPC.STT_DOWNLOAD_PAUSE,
-			payload: { modelId: "ghost", quantization: "q4" },
-		});
+		expect(commandCalls("stt_pause_quant_download")).toContainEqual([
+			"ghost",
+			"q4",
+		]);
 	});
 
 	test("action 'resume' preserves authoritative state and fires resume IPC", async () => {
@@ -204,10 +173,10 @@ describe("useQuantActions", () => {
 		).toBe(true);
 
 		await Promise.resolve();
-		expect(invokeCalls).toContainEqual({
-			channel: IPC.STT_DOWNLOAD_RESUME,
-			payload: { modelId: "whisper-base", quantization: "q4" },
-		});
+		expect(commandCalls("stt_resume_quant_download")).toContainEqual([
+			"whisper-base",
+			"q4",
+		]);
 	});
 
 	test("action 'resume' on an unknown entry fires resume IPC and leaves the map empty", async () => {
@@ -217,10 +186,10 @@ describe("useQuantActions", () => {
 			useDownloadStore.getState().quantDownloads["ghost@q4"],
 		).toBeUndefined();
 		await Promise.resolve();
-		expect(invokeCalls).toContainEqual({
-			channel: IPC.STT_DOWNLOAD_RESUME,
-			payload: { modelId: "ghost", quantization: "q4" },
-		});
+		expect(commandCalls("stt_resume_quant_download")).toContainEqual([
+			"ghost",
+			"q4",
+		]);
 	});
 
 	test("action 'cancel' preserves state until cancellation and fires cancel IPC", async () => {
@@ -235,9 +204,9 @@ describe("useQuantActions", () => {
 		).toEqual(entry);
 
 		await Promise.resolve();
-		expect(invokeCalls).toContainEqual({
-			channel: IPC.STT_DOWNLOAD_CANCEL_QUANT,
-			payload: { modelId: "whisper-base", quantization: "q4" },
-		});
+		expect(commandCalls("stt_cancel_quant_download")).toContainEqual([
+			"whisper-base",
+			"q4",
+		]);
 	});
 });

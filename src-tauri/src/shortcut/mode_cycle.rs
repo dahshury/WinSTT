@@ -22,8 +22,8 @@
 #[cfg(target_os = "windows")]
 mod platform {
     use log::{debug, warn};
-    use once_cell::sync::Lazy;
     use std::collections::HashSet;
+    use std::sync::LazyLock;
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::sync::{Mutex, atomic::AtomicBool};
     use std::thread::{self, JoinHandle};
@@ -39,15 +39,15 @@ mod platform {
     };
 
     use super::super::windows_accelerator::{KeyRequirement, parse_requirements};
-    use crate::winstt::commands::events::names::RECORDING_MODE_CYCLE;
+    use crate::winstt::event_names::RECORDING_MODE_CYCLE;
 
     /// ArrowUp virtual-key — the "next mode" gesture key.
     const VK_UP: u16 = 0x26;
 
-    static LISTENER: Lazy<Mutex<Option<CycleListener>>> = Lazy::new(|| Mutex::new(None));
+    static LISTENER: LazyLock<Mutex<Option<CycleListener>>> = LazyLock::new(|| Mutex::new(None));
     /// Shared state read by the hook procedure. It is published immediately
     /// before installation and marked active only after installation succeeds.
-    static HOOK_SHARED: Lazy<Mutex<Option<CycleShared>>> = Lazy::new(|| Mutex::new(None));
+    static HOOK_SHARED: LazyLock<Mutex<Option<CycleShared>>> = LazyLock::new(|| Mutex::new(None));
 
     struct CycleListener {
         accelerator: String,
@@ -331,7 +331,7 @@ mod platform {
             if super::super::dev_hotkey_dispatch_is_suppressed() {
                 continue;
             }
-            if crate::winstt::commands::onboarding::is_onboarding_active() {
+            if crate::winstt::onboarding_state::is_onboarding_active() {
                 continue;
             }
             let _ = app.emit(RECORDING_MODE_CYCLE, ());

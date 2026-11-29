@@ -198,7 +198,7 @@ pub const MIN_CLONE_REF_SECS: f64 = 1.0;
 
 /// Reject a reference clip shorter than [`MIN_CLONE_REF_SECS`], with the message the
 /// user sees. Both entry points that accept a clip — `tts_transcribe_reference`
-/// (auto-transcribe) and `tts_prepare_reference_clip` (store it) — must apply the
+/// (auto-transcribe) and `tts_build_reference` (store it) — must apply the
 /// SAME floor and say the SAME thing, so the check lives here next to the constant
 /// rather than being retyped at each call site.
 pub fn reject_short_reference(seconds: f64) -> Result<(), String> {

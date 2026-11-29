@@ -1,8 +1,6 @@
-// PLAIN-event emit helpers for the WinSTT listen channels. These are
-// deliberately PLAIN `app.emit(name, json)` (lib_wiring §4b) rather than
-// specta-typed `collect_events!` payloads so the reused renderer's listeners
-// consume FIXED camelCase shapes via `onCast`/`onTyped` extractors in
-// `shared/api/ipc-client.ts` unchanged.
+// Emit helpers for the WinSTT listen channels: plain `app.emit(event_names::X,
+// json)` so the renderer's listeners consume FIXED camelCase shapes via the
+// `onCast`/`onTyped` extractors in `shared/api/ipc-client.ts`.
 //
 // CALL SITE (this helper is the seam, not the trigger):
 //   * `emit_device_switch_failed` — call from `managers/audio.rs`'s selected-index
@@ -18,6 +16,7 @@
 // route were deleted. Per-device sensitivity seeding on device switch survives
 // renderer-side (`useVadCalibration`).
 
+use crate::winstt::event_names;
 use tauri::{AppHandle, Emitter};
 
 /// `stt:device-switch-failed` { requestedIndex, errorMessage, fallbackIndex }.
@@ -40,7 +39,7 @@ pub fn emit_device_switch_failed(
     fallback_index: Option<i64>,
 ) {
     let _ = app.emit(
-        "stt:device-switch-failed",
+        event_names::STT_DEVICE_SWITCH_FAILED,
         serde_json::json!({
             "requestedIndex": requested_index,
             "errorMessage": error_message,

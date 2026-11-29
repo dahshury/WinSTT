@@ -2,7 +2,7 @@
 //
 // Privacy markers, history tag, learned snippets, modifier presets, learned
 // proper nouns, dictionary cleanup, and structured-text salvage. Owns
-// HISTORY_TAGS/PRIVACY_MARKERS/OLLAMA_DICTIONARY_TOOL_NAME (re-exported as
+// HISTORY_TAGS/PRIVACY_MARKERS (re-exported as
 // pub(super) where needed for the ollama request builder).
 
 use std::collections::BTreeSet;
@@ -124,8 +124,6 @@ where
         })
         .collect()
 }
-
-pub const OLLAMA_DICTIONARY_TOOL_NAME: &str = "suggest_dictionary_terms";
 
 pub const HISTORY_TAGS: &[&str] = &[
     "ai_prompt",

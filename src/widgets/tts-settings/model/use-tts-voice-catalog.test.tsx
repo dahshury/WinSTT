@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import * as realBindings from "@/bindings";
+import { mockCommand } from "@test/native";
 import type { VoiceCatalogPayload } from "@/bindings";
 
 interface PendingCatalogRequest {
@@ -19,14 +19,6 @@ function requestVoiceCatalog(
 	});
 }
 
-mock.module("@/bindings", () => ({
-	...realBindings,
-	commands: {
-		...realBindings.commands,
-		ttsListVoices: requestVoiceCatalog,
-	},
-}));
-
 const { useTtsVoiceCatalog } = await import("./use-tts-voice-catalog");
 
 function catalog(id: string, language = "en"): VoiceCatalogPayload {
@@ -38,6 +30,7 @@ function catalog(id: string, language = "en"): VoiceCatalogPayload {
 
 beforeEach(() => {
 	pendingRequests.length = 0;
+	mockCommand("tts_list_voices", requestVoiceCatalog);
 });
 
 afterEach(() => {

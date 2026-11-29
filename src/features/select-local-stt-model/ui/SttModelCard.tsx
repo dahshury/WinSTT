@@ -495,6 +495,7 @@ function LatencyShelf({
 	statesById,
 	compact = false,
 }: LatencyShelfProps) {
+	const t = useTranslations("modelPicker");
 	const variants = latencyVariantsForModel(model);
 	if (variants.length <= 1) {
 		return null;
@@ -553,7 +554,10 @@ function LatencyShelf({
 					cache?.state === "partial";
 				return (
 					<ButtonGroup
-						aria-label={`Streaming latency ${latencyLabel} for ${model.displayName}`}
+						aria-label={t("streamingLatencyGroupAria", {
+							latency: latencyLabel,
+							name: model.displayName,
+						})}
 						className={cn(
 							// 5px to match the inner badges (rounded-sm): the inset ring is a
 							// box-shadow, so a flush child with a tighter radius pokes past the
@@ -573,7 +577,9 @@ function LatencyShelf({
 						>
 							<BaseButton
 								aria-disabled={isDownloading}
-								aria-label={`Use ${latencyLabel} streaming latency`}
+								aria-label={t("useStreamingLatencyAria", {
+									latency: latencyLabel,
+								})}
 								className={cn(
 									// Mirror the precision badge exactly: a single ring lives on the
 									// enclosing ButtonGroup, so the inner button carries NO ring of

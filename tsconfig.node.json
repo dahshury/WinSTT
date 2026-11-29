@@ -20,6 +20,12 @@
     "allowUnreachableCode": false,
     "allowUnusedLabels": false
   },
-  "include": ["vite.config.ts", "tools/**/*.ts", "tools/**/*.tsx"],
+  "include": [
+    "vite.config.ts",
+    "playwright.*.config.ts",
+    "tests/**/*.ts",
+    "tools/**/*.ts",
+    "tools/**/*.tsx"
+  ],
   "exclude": ["tools/remotion-demos", "tools/benchmark", "tools/preview"]
 }

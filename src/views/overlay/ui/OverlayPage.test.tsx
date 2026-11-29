@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import { DEFAULT_SETTINGS, useSettingsStore } from "@/entities/setting";
 import { useTranscriptionStore } from "@/entities/transcription";
 import { useVisualizerStore } from "@/features/audio-visualizer";
@@ -24,22 +24,10 @@ function renderOverlay() {
 }
 
 // OverlayPage's `useTranscriptionFeed` subscribes to STT events through the
-// real ipc-client, which routes through `window.nativeBridge`. A sibling suite
-// that swaps in an instrumented `window.nativeBridge` and forgets to restore it
-// can make `onRecordingStart` fire on mount here, whose handler clears the
-// ephemeral text this suite just set — wiping the pill before we assert.
-// Pin an inert nativeBridge (and a clean transcription store) before each test.
-const originalNativeBridge = window.nativeBridge;
-const inertNativeBridge: typeof window.nativeBridge = {
-	getPathForFile: () => "",
-	send: () => undefined,
-	invoke: () => Promise.resolve(undefined),
-	secureInvoke: () => Promise.resolve(undefined),
-	on: () => () => undefined,
-};
-
+// real native boundary. The `@test/native` harness clears every listener and
+// command fake between tests, so no sibling suite can fire `onRecordingStart`
+// on mount here; this suite still pins a clean transcription store per test.
 beforeEach(() => {
-	window.nativeBridge = inertNativeBridge;
 	useTranscriptionStore.setState({
 		currentRealtime: "",
 		ephemeral: null,
@@ -69,12 +57,10 @@ beforeEach(() => {
 
 afterEach(() => {
 	// Unmount every tree this suite rendered. Without this, each render's
-	// `useTranscriptionFeed` subscription stays live on the shared
-	// window.nativeBridge; a leaked STT_RECORDING_START from a polluting
-	// sibling then fires `clearEphemeral()` on a stale subscription and
-	// wipes the ephemeral state a later test just set.
+	// `useTranscriptionFeed` subscription stays live; a later
+	// `stt:recording-start` event would then fire `clearEphemeral()` on a
+	// stale subscription and wipe the ephemeral state a later test just set.
 	cleanup();
-	window.nativeBridge = originalNativeBridge;
 	useTranscriptionStore.setState({
 		currentRealtime: "",
 		ephemeral: null,

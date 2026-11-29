@@ -21,34 +21,6 @@ pub struct WakeWordPresetPayload {
     pub phrase: String,
 }
 
-/// `wakeword_set_model` — reconfigure the wake word. Empty `name` disables it.
-#[tauri::command]
-#[specta::specta]
-pub fn wakeword_set_model(
-    wakeword: State<'_, Arc<WakeWordManager>>,
-    name: String,
-    sensitivity: f32,
-    timeout_seconds: f32,
-) -> Result<(), String> {
-    wakeword.set_wake_word(&name, sensitivity, timeout_seconds)
-}
-
-/// `wakeword_list_presets` — built-in presets for the dropdown.
-#[tauri::command]
-#[specta::specta]
-pub fn wakeword_list_presets(
-    wakeword: State<'_, Arc<WakeWordManager>>,
-) -> Vec<WakeWordPresetPayload> {
-    wakeword
-        .list_presets()
-        .into_iter()
-        .map(|p| WakeWordPresetPayload {
-            name: p.name,
-            phrase: p.phrase,
-        })
-        .collect()
-}
-
 #[tauri::command]
 #[specta::specta]
 pub fn wakeword_model_status(

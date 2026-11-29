@@ -102,6 +102,24 @@ pub fn map_timings_to_text(timed: &[WordTiming], text_words: &[String]) -> Vec<M
     out
 }
 
+/// The `equal` runs of the same diff [`map_timings_to_text`] uses, as `(timed range, text range)`
+/// pairs in order. Words outside them get interpolated, not measured, times — so few or short runs
+/// mean the mapped timings are mostly guesses.
+pub fn matched_runs(
+    timed: &[WordTiming],
+    text_words: &[String],
+) -> Vec<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+    let a: Vec<String> = timed.iter().map(|t| norm_word(&t.word)).collect();
+    let b: Vec<String> = text_words.iter().map(|w| norm_word(w)).collect();
+    diff_opcodes(&a, &b)
+        .into_iter()
+        .filter_map(|op| match op {
+            Opcode::Equal { a0, a1, b0, b1 } => Some((a0..a1, b0..b1)),
+            _ => None,
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Opcode {
     Equal {

@@ -22,9 +22,9 @@ in `lib.rs::make_specta_builder()` via `collect_commands![...]` and mounted as t
 client.
 
 ```
-renderer calls commands.winsttSetParameter(parameter, value)  (generated src/bindings.ts)
-  → TAURI_INVOKE("winstt_set_parameter", …)
-  → invoke_handler → winstt::commands::dictation::winstt_set_parameter()
+renderer calls commands.sttSetParameter(parameter, value)  (generated src/bindings.ts)
+  → TAURI_INVOKE("stt_set_parameter", …)
+  → invoke_handler → winstt::commands::dictation::stt_set_parameter()
   → Result<T, String>  →  { status: "ok", data } | { status: "error", error }
 ```
 
@@ -46,8 +46,9 @@ Two pieces make this work:
 </BentoGrid>
 
 <Callout type="info" title="One typed path, no string channels">
-  Every renderer call site calls `commands.*` directly, so a signature change in Rust
-  breaks the TypeScript build. The old string-channel funnel — `ipc-channels.ts` →
+  Renderer code calls the generated `commands.*` only from `src/shared/api/` wrappers, which
+  unwrap each `Result` with the shared `unwrapResult`; everything else imports those wrappers
+  from `@/shared/api/ipc-client`. A signature change in Rust still breaks the TypeScript build. The old string-channel funnel — `ipc-channels.ts` →
   `ipc-transport.ts` `COMMAND_INVOKERS` → `native-bridge-adapter.ts` ROUTE, all fronted
   by a `window.nativeBridge` polyfill — was deleted in `720890c6`.
   `src/shared/api/native-boundary.test.ts` now scans every non-test file under `src/`
@@ -64,19 +65,19 @@ Two pieces make this work:
   caption="Command groups in src-tauri/src/winstt/commands/, by concern."
   head={["Group", "Module", "Representative commands"]}
   rows={[
-    ["Dictation", <code>dictation.rs</code>, <><code>winstt_set_model</code>, <code>winstt_set_parameter</code>, <code>winstt_call_method</code></>],
+    ["Dictation", <code>dictation.rs</code>, <><code>stt_set_parameter</code>, <code>stt_get_parameter</code>, <code>stt_call_method</code></>],
     ["Hotkey", <code>hotkey.rs</code>, <><code>hotkey_register</code>, <code>hotkey_start_recording</code>, <code>hotkey_stop_recording</code></>],
-    ["STT models", <><code>stt.rs</code>, <code>runtime.rs</code></>, <><code>list_models</code>, <code>list_models_with_state</code>, <code>picker_quantizations_for</code>, <code>set_custom_model</code></>],
-    ["Downloads", <code>download.rs</code>, <><code>predownload_quant</code>, <code>download_pause/resume/cancel_quant</code>, <code>delete_model_quantization</code></>],
+    ["STT models", <><code>stt.rs</code>, <code>runtime.rs</code></>, <><code>stt_list_models</code>, <code>stt_list_models_with_state</code>, <code>stt_open_custom_models_folder</code></>],
+    ["Downloads", <code>download.rs</code>, <><code>stt_predownload_quant</code>, <code>stt_pause/resume/cancel_quant_download</code>, <code>stt_delete_model_quantization</code></>],
     ["TTS", <code>tts.rs</code>, <><code>tts_speak</code>, <code>tts_cancel</code>, <code>tts_list_voices</code>, <code>tts_predownload_model</code></>],
-    ["LLM", <code>llm.rs</code>, <><code>process_text</code>, <code>process_transform</code>, <code>scan_ollama_models</code>, <code>ollama_pull</code></>],
-    ["Cloud STT", <><code>cloud_stt.rs</code>, <code>verify.rs</code></>, <><code>verify_cloud_stt_credential</code>, <code>verify_integration_credential</code></>],
-    ["Settings", <><code>settings.rs</code>, <code>secret_storage.rs</code></>, <><code>winstt_get_settings</code>, <code>winstt_set_settings</code> (secrets sealed <code>enc:v1:</code>)</>],
-    ["Audio / system", <><code>audio_devices.rs</code>, <code>runtime.rs</code></>, <><code>get_audio_devices</code>, <code>gpu_get_info</code>, <code>get_runtime_info</code></>],
-    ["History", <code>history.rs</code>, <><code>history_list</code>, <code>history_load_audio</code>, <code>align_words</code></>],
-    ["Files / listen", <><code>file_transcribe.rs</code>, <code>listen.rs</code></>, <><code>file_transcribe_enqueue</code>, <code>start_listen</code>, <code>stop_listen</code></>],
-    ["Windows / tray", <><code>windows.rs</code>, <code>tray_menu.rs</code></>, <><code>open_window</code>, <code>resize_window</code>, <code>show_tray_menu</code></>],
-    ["Diagnostics", <><code>diag.rs</code>, <code>about.rs</code></>, <><code>diag_save_bundle</code>, <code>about_get_app_info</code>, <code>get_notices</code></>],
+    ["LLM", <code>llm.rs</code>, <><code>llm_process_text</code>, <code>transform_apply</code>, <code>ollama_refresh_models</code>, <code>ollama_pull</code></>],
+    ["Cloud STT", <><code>cloud_stt.rs</code>, <code>verify.rs</code></>, <><code>cloud_verify_credential</code></>],
+    ["Settings", <><code>settings.rs</code>, <code>secret_storage.rs</code></>, <><code>settings_snapshot</code>, <code>settings_patch</code> (secrets sealed <code>enc:v1:</code>)</>],
+    ["Audio / system", <><code>audio_devices.rs</code>, <code>runtime.rs</code></>, <><code>audio_list_input_devices</code>, <code>gpu_info</code>, <code>stt_runtime_info</code></>],
+    ["History", <code>history.rs</code>, <><code>history_list</code>, <code>history_load_audio</code>, <code>stt_align_words</code></>],
+    ["Files / listen", <><code>file_transcribe.rs</code>, <code>listen.rs</code></>, <><code>file_transcribe_enqueue</code>, <code>listen_start</code>, <code>listen_stop</code></>],
+    ["Windows / tray", <><code>windows.rs</code>, <code>tray_menu.rs</code></>, <><code>window_open</code>, <code>window_resize</code>, <code>tray_indicator_show</code></>],
+    ["Diagnostics", <><code>diag.rs</code>, <code>about.rs</code></>, <><code>diag_save_bundle</code>, <code>about_get_app_info</code>, <code>diag_log_renderer</code></>],
   ]}
 />
 

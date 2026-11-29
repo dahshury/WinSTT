@@ -1,7 +1,7 @@
 //! Optional native runtime. No Python, CUDA installation, or cloud transcription.
 //! SALM is currently in NVIDIA's nightly channel. Resolve and verify its published
 //! asset digest once, then retain that exact build and inventory for offline use.
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -172,23 +172,14 @@ fn inventory(root: &Path) -> Result<std::collections::BTreeMap<String, String>> 
             if ty.is_dir() {
                 directories.push(entry.path());
             } else if ty.is_file() && entry.file_name() != ".verified.json" {
-                let mut file = std::fs::File::open(entry.path())?;
-                let mut hasher = Sha256::new();
-                let mut buffer = [0u8; 65536];
-                loop {
-                    let count = file.read(&mut buffer)?;
-                    if count == 0 {
-                        break;
-                    }
-                    hasher.update(&buffer[..count]);
-                }
+                let digest = crate::helpers::hash::sha256_file_hex(&entry.path())?;
                 result.insert(
                     entry
                         .path()
                         .strip_prefix(root)?
                         .to_string_lossy()
                         .into_owned(),
-                    format!("{:x}", hasher.finalize()),
+                    digest,
                 );
             }
         }

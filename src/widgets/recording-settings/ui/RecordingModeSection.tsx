@@ -1,5 +1,6 @@
 import { LockIcon, RecordIcon } from "@hugeicons/core-free-icons";
 import type { ReactNode } from "react";
+import { useTranslations } from "use-intl";
 import {
 	DEFAULT_SETTINGS,
 	SettingField,
@@ -7,6 +8,7 @@ import {
 	SettingSection,
 } from "@/entities/setting";
 import { useModeTransitionPending } from "@/features/recording-mode-transition";
+import { ShortcutHint } from "@/features/shortcut-reveal";
 import {
 	settingsSave,
 	type WakewordModelStatusPayload,
@@ -172,6 +174,7 @@ function WakeWordControl({
 	value,
 	update,
 }: WakeWordControlProps): ReactNode {
+	const tGeneral = useTranslations("general");
 	const savedCustomWakeWords = reconcileCustomWakeWords(value, customWakeWords);
 	const selectedItemId = wakeWordValueToItemId(value);
 	const lowerAccuracy = isLowerAccuracyWakeWord(value);
@@ -235,15 +238,15 @@ function WakeWordControl({
 		>
 			<CreatableCombobox
 				className="w-full sm:w-64"
-				createLabel={(phrase) => `Save "${phrase}"`}
-				deleteAriaLabel="Delete custom wake word"
+				createLabel={(phrase) => tGeneral("wakeWordCustomSave", { phrase })}
+				deleteAriaLabel={tGeneral("wakeWordCustomDelete")}
 				disabled={disabled}
-				emptyLabel="Type to save a custom wake word"
+				emptyLabel={tGeneral("wakeWordCustomEmpty")}
 				items={buildWakeWordItems(savedCustomWakeWords, value)}
 				onCreate={handleCreate}
 				onDelete={handleDelete}
 				onSelect={handleSelect}
-				placeholder="Select or type wake word"
+				placeholder={tGeneral("wakeWordPlaceholder")}
 				value={selectedItemId}
 			/>
 			{lowerAccuracy ? (
@@ -381,6 +384,7 @@ export function RecordingModeSection({
 	// the backend can't feed it — reflect that as a locked, unselectable option
 	// with an explanatory badge rather than a mode that silently never records.
 	const listenSupport = listenModeSupport();
+	const th = useTranslations("hotkey");
 	// A committed mode change whose model is still loading. Every segment locks —
 	// not just the one being switched to: re-picking the previous mode mid-load
 	// would tear down a load the next press is about to need again, and the
@@ -470,6 +474,16 @@ export function RecordingModeSection({
 			}
 			icon={RecordIcon}
 			title={t("recordingMode")}
+			// The mode-cycle gesture is "hold the transcribe hotkey, tap Up", so
+			// the hint shows that live combo; its gear opens the transcribe row
+			// on the Shortcuts tab, which is the binding to change.
+			titleAddon={
+				<ShortcutHint
+					description={th("shortcutCycleMode")}
+					extraKey="ArrowUp"
+					target="transcribe"
+				/>
+			}
 			tooltip={t("recordingModeTooltip")}
 		>
 			{/* Hero control — sets the design template for every other

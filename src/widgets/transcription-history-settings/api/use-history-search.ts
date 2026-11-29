@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
-import {
-	commands,
-	type HistorySearchResult as BackendSearchResult,
-} from "@/bindings";
+import type { HistorySearchResult as BackendSearchResult } from "@/bindings";
+import { historySearch } from "@/shared/api/ipc-client";
 import type { DateRange } from "@/shared/ui/calendar-heatmap";
 import { dayRangeBounds } from "../lib/word-stats";
 import type {
@@ -167,18 +165,18 @@ async function searchBackend(
 	if (query.trim().length < 2) {
 		return null;
 	}
-	const response = await commands.historySearch(
-		query,
-		200,
-		0,
-		["transcription", "transform", "tts"],
-		fromTs,
-		toTs,
-	);
-	if (response.status === "error") {
-		throw new Error(response.error);
+	try {
+		return await historySearch(
+			query,
+			200,
+			0,
+			["transcription", "transform", "tts"],
+			fromTs,
+			toTs,
+		);
+	} catch (error) {
+		throw error instanceof Error ? error : new Error(String(error));
 	}
-	return response.data;
 }
 
 export interface UseHistorySearchResult {

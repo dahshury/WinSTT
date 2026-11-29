@@ -5,89 +5,32 @@
 
 
 export const commands = {
-async changeBinding(id: string, binding: string) : Promise<Result<BindingResponse, string>> {
+async hotkeyChangeBinding(id: string, binding: string) : Promise<Result<BindingResponse, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("change_binding", { id, binding }) };
+    return { status: "ok", data: await TAURI_INVOKE("hotkey_change_binding", { id, binding }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
-async resetBinding(id: string) : Promise<Result<BindingResponse, string>> {
+async hotkeyResetBinding(id: string) : Promise<Result<BindingResponse, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("reset_binding", { id }) };
+    return { status: "ok", data: await TAURI_INVOKE("hotkey_reset_binding", { id }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
-async getAvailableTypingTools() : Promise<string[]> {
-    return await TAURI_INVOKE("get_available_typing_tools");
-},
-/**
- * Temporarily unregister a binding while the user is editing it in the UI.
- * This avoids firing the action while keys are being recorded.
- */
-async suspendBinding(id: string) : Promise<Result<null, string>> {
+async windowShowMain() : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("suspend_binding", { id }) };
+    return { status: "ok", data: await TAURI_INVOKE("window_show_main") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
-/**
- * Re-register the binding after the user has finished editing.
- */
-async resumeBinding(id: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("resume_binding", { id }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async changeWhisperGpuDevice(device: number) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("change_whisper_gpu_device", { device }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
- * Return which accelerators are compiled into this build.
- *
- * Returns static, compile-time capability lists — no hardware probe, and
- * `gpu_devices` is always empty — so it is cheap; it stays on the blocking
- * pool only to keep the Tauri command async.
- */
-async getAvailableAccelerators() : Promise<Result<AvailableAccelerators, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_available_accelerators") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async triggerUpdateCheck() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("trigger_update_check") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async showMainWindowCommand() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("show_main_window_command") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async quitApp() : Promise<void> {
-    await TAURI_INVOKE("quit_app");
+async appQuit() : Promise<void> {
+    await TAURI_INVOKE("app_quit");
 },
 /**
  * Renderer acknowledgement that the splash exit animation completed. The
@@ -108,62 +51,8 @@ async splashCloseAnimationComplete(sequence: number) : Promise<Result<null, stri
  * no completed entry, its text is empty, or the clipboard write fails (the menu can
  * surface that), `true` once the text lands on the clipboard.
  */
-async copyLastTranscript() : Promise<boolean> {
-    return await TAURI_INVOKE("copy_last_transcript");
-},
-async cancelOperation() : Promise<void> {
-    await TAURI_INVOKE("cancel_operation");
-},
-async isPortable() : Promise<boolean> {
-    return await TAURI_INVOKE("is_portable");
-},
-async getAppDirPath() : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_app_dir_path") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async getLogDirPath() : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_log_dir_path") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async setLogLevel(level: LogLevel) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_log_level", { level }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async openRecordingsFolder() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("open_recordings_folder") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async openLogDir() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("open_log_dir") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async openAppDataDir() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("open_app_data_dir") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
+async historyCopyLastTranscript() : Promise<boolean> {
+    return await TAURI_INVOKE("history_copy_last_transcript");
 },
 /**
  * Per-category on-disk footprint of WinSTT's application data, so the About tab
@@ -185,131 +74,47 @@ async appDataUsage() : Promise<Result<AppDataUsageEntry[], string>> {
  * deletes rows + their WAVs), so it is intentionally not accepted here.
  * Returns the list of per-path failures (empty on full success).
  */
-async removeAppDataCategory(key: string) : Promise<Result<string[], string>> {
+async appDataRemoveCategory(key: string) : Promise<Result<string[], string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("remove_app_data_category", { key }) };
+    return { status: "ok", data: await TAURI_INVOKE("app_data_remove_category", { key }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
-async removeApplicationData(deleteOllamaModels: boolean) : Promise<Result<RemoveApplicationDataResult, string>> {
+async appDataRemoveAll(deleteOllamaModels: boolean) : Promise<Result<RemoveApplicationDataResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("remove_application_data", { deleteOllamaModels }) };
+    return { status: "ok", data: await TAURI_INVOKE("app_data_remove_all", { deleteOllamaModels }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
-async removeDownloadedModels(deleteOllamaModels: boolean) : Promise<Result<RemoveDownloadedModelsResult, string>> {
+async appDataRemoveDownloadedModels(deleteOllamaModels: boolean) : Promise<Result<RemoveDownloadedModelsResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("remove_downloaded_models", { deleteOllamaModels }) };
+    return { status: "ok", data: await TAURI_INVOKE("app_data_remove_downloaded_models", { deleteOllamaModels }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
-/**
- * Check if Apple Intelligence is available on this device.
- * Called by the frontend when the user selects Apple Intelligence provider.
- */
-async checkAppleIntelligenceAvailable() : Promise<boolean> {
-    return await TAURI_INVOKE("check_apple_intelligence_available");
-},
-/**
- * Try to initialize Enigo (keyboard/mouse simulation).
- * On macOS, this will return an error if accessibility permissions are not granted.
- */
-async initializeEnigo() : Promise<Result<null, string>> {
+async audioSetOutputDevice(deviceName: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("initialize_enigo") };
+    return { status: "ok", data: await TAURI_INVOKE("audio_set_output_device", { deviceName }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
-/**
- * Initialize keyboard shortcuts.
- * On macOS, this should be called after accessibility permissions are granted.
- * This is idempotent - calling it multiple times is safe.
- */
-async initializeShortcuts() : Promise<Result<null, string>> {
+async audioIsRecording() : Promise<boolean> {
+    return await TAURI_INVOKE("audio_is_recording");
+},
+async settingsSnapshot() : Promise<SettingsSnapshot> {
+    return await TAURI_INVOKE("settings_snapshot");
+},
+async settingsPatch(request: RevisionedSettingsPatch) : Promise<Result<SettingsPatchResponse, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("initialize_shortcuts") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async getWindowsMicrophonePermissionStatus() : Promise<WindowsMicrophonePermissionStatus> {
-    return await TAURI_INVOKE("get_windows_microphone_permission_status");
-},
-async openMicrophonePrivacySettings() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("open_microphone_privacy_settings") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async getAvailableMicrophones() : Promise<Result<AudioDevice[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_available_microphones") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async getAvailableOutputDevices() : Promise<Result<AudioDevice[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_available_output_devices") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async setSelectedOutputDevice(deviceName: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_selected_output_device", { deviceName }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async getSelectedOutputDevice() : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_selected_output_device") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async playTestSound(soundType: string) : Promise<void> {
-    await TAURI_INVOKE("play_test_sound", { soundType });
-},
-async checkCustomSounds() : Promise<CustomSounds> {
-    return await TAURI_INVOKE("check_custom_sounds");
-},
-async isRecording() : Promise<boolean> {
-    return await TAURI_INVOKE("is_recording");
-},
-/**
- * Checks if Windows reports a built-in lid switch.
- */
-async isLaptop() : Promise<Result<boolean, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("is_laptop") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-async winsttGetSettingsSnapshot() : Promise<SettingsSnapshot> {
-    return await TAURI_INVOKE("winstt_get_settings_snapshot");
-},
-async winsttPatchSettings(request: RevisionedSettingsPatch) : Promise<Result<SettingsPatchResponse, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("winstt_patch_settings", { request }) };
+    return { status: "ok", data: await TAURI_INVOKE("settings_patch", { request }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -390,7 +195,7 @@ async sttListModels() : Promise<CatalogModelInfo[]> {
  * it (e.g. Qwen3-TTS Base). Decodes via the shared symphonia path (wav/mp3/flac/… → 16 kHz mono).
  *
  * It does NOT re-validate the clip's length. The only path it accepts is the managed
- * `tts/reference-voices` folder, which nothing but `tts_prepare_reference_clip` writes into, and
+ * `tts/reference-voices` folder, which nothing but `tts_build_reference` writes into, and
  * that command already hard-trims every clip to the selected model's cap — it is the single
  * authority on that number. Re-measuring here compared two DIFFERENT measurements of the same
  * audio: a trimmed clip is stored at exactly `cap` seconds @ 24 kHz, and re-decoding it to 16 kHz
@@ -408,33 +213,12 @@ async ttsTranscribeReference(path: string) : Promise<Result<string, string>> {
 }
 },
 /**
- * `picker_quantizations_for` — the quant suffixes the picker should offer for a
- * model under the current device (CUDA drops sub-fp16; others keep the full set).
- */
-async pickerQuantizationsFor(modelId: string) : Promise<string[]> {
-    return await TAURI_INVOKE("picker_quantizations_for", { modelId });
-},
-/**
- * `get_live_resources` — CPU/RAM/GPU host snapshot for the picker fitness hints. Returns the
+ * `stt_live_resources` — CPU/RAM/GPU host snapshot for the picker fitness hints. Returns the
  * renderer's `LiveResourcesEntry` shape (ipc-client.ts). `forceRefresh` is accepted for the
  * renderer's polling contract; the snapshot itself is cheap enough to refresh on every call.
  */
-async getLiveResources(forceRefresh: boolean | null) : Promise<LiveResources> {
-    return await TAURI_INVOKE("get_live_resources", { forceRefresh });
-},
-/**
- * `set_custom_model` — register/scan a user-supplied ONNX model directory.
- * Scan the directory for the family-shaped file set (encoder/decoder/...)
- * and add it as a `Family::Custom` catalog row; the resolver treats it like any
- * off-catalog repo. Returns the inferred catalog row on success.
- */
-async setCustomModel(path: string) : Promise<Result<CatalogModelInfo, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_custom_model", { path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
+async sttLiveResources(forceRefresh: boolean | null) : Promise<LiveResources> {
+    return await TAURI_INVOKE("stt_live_resources", { forceRefresh });
 },
 /**
  * `tts_speak` — read `text` aloud (the renderer "Speak" button / dictation).
@@ -453,32 +237,12 @@ async ttsSpeak(text: string, voice: string | null, lang: string | null, speed: n
 }
 },
 /**
- * `tts_speak_selection` — read the current selection aloud (the read hotkey).
- * The selected text is captured by the caller (context sidecar / clipboard) and
- * passed in; this wraps the same source-aware synthesis path. An empty selection
- * emits `tts:failed { reason: "No text selected" }` (mirrors the reference).
- */
-async ttsSpeakSelection(text: string | null, voice: string | null, lang: string | null, speed: number | null) : Promise<Result<SpeakResult, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("tts_speak_selection", { text, voice, lang, speed }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
  * `tts_cancel` — stop one (or, with no id / empty id, every) in-flight read. The
  * renderer's `ttsCancel(requestId?)` sends `{ requestId: undefined }` for the
  * cancel-all gesture (mirrors `tts.ts` `cancel(requestId?)`).
  */
 async ttsCancel(requestId: string | null) : Promise<void> {
     await TAURI_INVOKE("tts_cancel", { requestId });
-},
-/**
- * `tts_cancel_all` — stop every read (STT force-stop / app exit).
- */
-async ttsCancelAll() : Promise<void> {
-    await TAURI_INVOKE("tts_cancel_all");
 },
 /**
  * `tts_init` — force the engine warm-up off the UI thread (download + session
@@ -522,20 +286,6 @@ async ttsListCloudVoices() : Promise<Result<CloudVoiceCatalogPayload, string>> {
 async ttsCloudSubscription() : Promise<Result<CloudSubscriptionPayload, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("tts_cloud_subscription") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
- * `tts_download_estimate` — side-effect-free estimate of what enabling local
- * Kokoro TTS will download `{ alreadyInstalled, components, totalBytes,
- * unavailable? }` (`TtsDownloadEstimatePayload`). Calling this never starts a
- * download. Cloud source reports `alreadyInstalled: true` (nothing local to fetch).
- */
-async ttsDownloadEstimate() : Promise<Result<DownloadEstimatePayload, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("tts_download_estimate") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -604,12 +354,6 @@ async ttsPreviewOpenrouter(model: string, voice: string, speed: number | null) :
 }
 },
 /**
- * `tts_list_models` — the full multi-provider TTS catalog (snake_case rows).
- */
-async ttsListModels() : Promise<TtsModelInfoDto[]> {
-    return await TAURI_INVOKE("tts_list_models");
-},
-/**
  * `tts_list_models_with_state` — catalog + per-model cache state in one call.
  */
 async ttsListModelsWithState() : Promise<TtsModelsWithStateDto> {
@@ -652,25 +396,6 @@ async ttsDeleteModel(modelId: string, quantization: string) : Promise<Result<nul
 }
 },
 /**
- * `tts_prepare_reference_clip` — normalize a picked/dropped audio file into the
- * clip the cloning engines load: decode (wav/mp3/m4a/flac/ogg/aac) to mono f32
- * @ 24 kHz, TRIM to the catalog's per-model cap rather than rejecting a long
- * file, and persist it under the app data dir. Returns the stored path plus
- * whether trimming happened, so the UI can say so.
- *
- * The path arrives from the renderer, so it is checked against the caller's
- * asset-protocol scope exactly like `file_transcribe_enqueue` — dialog picks and
- * drag-drops are both added to that scope by Tauri, anything else is not.
- */
-async ttsPrepareReferenceClip(path: string) : Promise<Result<ReferenceClipInfo, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("tts_prepare_reference_clip", { path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
  * `tts_build_reference` — build ONE cloning reference clip out of N sources.
  *
  * Each source is decoded to 24 kHz mono and persisted on its own (so the card can
@@ -678,9 +403,8 @@ async ttsPrepareReferenceClip(path: string) : Promise<Result<ReferenceClipInfo, 
  * order — separated by [`REFERENCE_GAP_SECS`] of silence — into the single
  * combined clip that goes in `settings.tts.voice`. The model's cap applies to the
  * CONCATENATION and trims rather than rejects, exactly as the single-clip path
- * does; a one-path call is equivalent to `tts_prepare_reference_clip`, down to
- * returning that same stored file and to writing NOTHING when the floor rejects
- * the build.
+ * does; a one-path call returns that single stored file, and NOTHING is written
+ * when the floor rejects the build.
  *
  * Sources arrive from the renderer, so each is checked against the caller's
  * asset-protocol scope — or, for a part this command itself stored, against the
@@ -750,7 +474,7 @@ async ttsWriteVoiceLibrary(library: StoredVoiceLibrary) : Promise<Result<null, s
 }
 },
 /**
- * `generate_voice_design_prompt` — turn a loose character description ("a
+ * `tts_generate_voice_design_prompt` — turn a loose character description ("a
  * Batman-like voice") into a voice-design instruct ("A deep, gravelly
  * middle-aged American man speaking in a low, controlled, menacing
  * near-whisper."), using the configured post-processing LLM.
@@ -759,55 +483,22 @@ async ttsWriteVoiceLibrary(library: StoredVoiceLibrary) : Promise<Result<null, s
  * `voiceDesignMaxChars` at a word boundary — the instructed limit in the prompt
  * is a hint, this is the guarantee.
  */
-async generateVoiceDesignPrompt(description: string) : Promise<Result<string, string>> {
+async ttsGenerateVoiceDesignPrompt(description: string) : Promise<Result<string, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("generate_voice_design_prompt", { description }) };
+    return { status: "ok", data: await TAURI_INVOKE("tts_generate_voice_design_prompt", { description }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
 /**
- * `insert_paralinguistic_tags` — rewrite `text` so the selected model's inline
- * tag vocabulary is used where the delivery calls for it, using the configured
- * post-processing LLM.
- *
- * `allowed_tags` are BARE names (`laugh`, `sigh`) and `syntax` selects the
- * engine's delimiters — both come from the model's catalog row
- * (`tags` / `tagSyntax`), never from a hardcoded list, because the two shipped
- * syntaxes are incompatible: Maya1 reads `<laugh>`, Chatterbox Turbo reads
- * `[laugh]`, and the wrong one is spoken aloud rather than rejected.
- *
- * The answer is filtered against `allowed_tags` and checked to confirm the
- * model only ADDED tags before it is returned.
- */
-async insertParalinguisticTags(text: string, allowedTags: string[], syntax: TagSyntax) : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("insert_paralinguistic_tags", { text, allowedTags, syntax }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
- * `process_text` — dictation cleanup/compose. Composes the full system prompt
+ * `llm_process_text` — dictation cleanup/compose. Composes the full system prompt
  * (presets + context + vocab) and runs it over the configured provider.
  * `context` is the formatted UIA fragment (may be empty).
  */
-async processText(text: string, context: string) : Promise<Result<string, string>> {
+async llmProcessText(text: string, context: string) : Promise<Result<string, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("process_text", { text, context }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
- * `process_transform` — apply a transform's preset body to the selection.
- */
-async processTransform(text: string, transformId: string) : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("process_transform", { text, transformId }) };
+    return { status: "ok", data: await TAURI_INVOKE("llm_process_text", { text, context }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -922,54 +613,19 @@ async ollamaDelete(model: string) : Promise<Result<OllamaDeleteResultPayload, st
 }
 },
 /**
- * `verify_credential` — the ONE renderer verify seam (`INTEGRATIONS_VERIFY`).
+ * `cloud_verify_credential` — the ONE renderer verify seam (`INTEGRATIONS_VERIFY`).
  * Probes the provider's cheap GET endpoint with the user-typed key and returns
  * `{ ok, code?, message? }` (the WinSTT taxonomy `code`). Covers ElevenLabs AND
  * OpenRouter; the renderer routes both through this channel. (OpenAI was removed
  * as a direct cloud STT provider.) Side-effect-free: never persists the key.
  */
-async verifyCredential(provider: string, apiKey: string) : Promise<Result<VerifyCredentialPayload, string>> {
+async cloudVerifyCredential(provider: string, apiKey: string) : Promise<Result<VerifyCredentialPayload, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("verify_credential", { provider, apiKey }) };
+    return { status: "ok", data: await TAURI_INVOKE("cloud_verify_credential", { provider, apiKey }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
-},
-/**
- * `verify_cloud_stt_credential` — probe the provider's cheap GET endpoint,
- * honoring the ElevenLabs scoped-key special-case.
- */
-async verifyCloudSttCredential(provider: string, apiKey: string) : Promise<Result<CloudSttVerifyPayload, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("verify_cloud_stt_credential", { provider, apiKey }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
- * `cloud_stt_cancel` — abort an in-flight cloud transcribe (model swap / quit).
- */
-async cloudSttCancel(requestId: string) : Promise<void> {
-    await TAURI_INVOKE("cloud_stt_cancel", { requestId });
-},
-/**
- * `wakeword_set_model` — reconfigure the wake word. Empty `name` disables it.
- */
-async wakewordSetModel(name: string, sensitivity: number, timeoutSeconds: number) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("wakeword_set_model", { name, sensitivity, timeoutSeconds }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
- * `wakeword_list_presets` — built-in presets for the dropdown.
- */
-async wakewordListPresets() : Promise<WakeWordPresetPayload[]> {
-    return await TAURI_INVOKE("wakeword_list_presets");
 },
 async wakewordModelStatus() : Promise<WakeWordModelStatusPayload> {
     return await TAURI_INVOKE("wakeword_model_status");
@@ -994,7 +650,7 @@ async recordingModeTransitionState() : Promise<ModeTransitionPayload> {
     return await TAURI_INVOKE("recording_mode_transition_state");
 },
 /**
- * `start_listen` — begin loopback capture on `device_index` (the positional
+ * `listen_start` — begin loopback capture on `device_index` (the positional
  * ordinal from `loopback_list_devices`).
  *
  * Emits `stt:loopback-started { deviceName }` on success so the renderer's
@@ -1010,23 +666,23 @@ async recordingModeTransitionState() : Promise<ModeTransitionPayload> {
  * choice is renderer policy. An in-mode restart (device or mic-mix change) finds
  * no pending phase and settles nothing.
  */
-async startListen(deviceIndex: number, modelId: string, captureMicrophone: boolean) : Promise<Result<null, string>> {
+async listenStart(deviceIndex: number, modelId: string, captureMicrophone: boolean) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("start_listen", { deviceIndex, modelId, captureMicrophone }) };
+    return { status: "ok", data: await TAURI_INVOKE("listen_start", { deviceIndex, modelId, captureMicrophone }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
 /**
- * `stop_listen` — stop loopback capture. Emits
+ * `listen_stop` — stop loopback capture. Emits
  * `stt:loopback-stopped` so the renderer clears the listen pill. Idempotent
  * (mirrors the reference server, which only emits when capture was active — but
  * the renderer's `setListening(false)` is itself idempotent, so an extra emit on
  * an already-stopped session is harmless).
  */
-async stopListen() : Promise<void> {
-    await TAURI_INVOKE("stop_listen");
+async listenStop() : Promise<void> {
+    await TAURI_INVOKE("listen_stop");
 },
 /**
  * `listen_session_snapshot` — initial snapshot for the History tab's live
@@ -1036,15 +692,15 @@ async listenSessionSnapshot() : Promise<ListenSessionSnapshot> {
     return await TAURI_INVOKE("listen_session_snapshot");
 },
 /**
- * `finalize_listen_session` — cut the session-so-far into its own history
+ * `listen_finalize_session` — cut the session-so-far into its own history
  * row WITHOUT stopping the session (no silence or mode switch needed); the
  * running session continues accumulating from empty. Returns whether a row
  * was saved (false when idle or nothing committed yet). The row lands via
  * the standard history `Added` event, so every history surface refreshes.
  */
-async finalizeListenSession() : Promise<Result<boolean, string>> {
+async listenFinalizeSession() : Promise<Result<boolean, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("finalize_listen_session") };
+    return { status: "ok", data: await TAURI_INVOKE("listen_finalize_session") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -1070,9 +726,9 @@ async historyPostProcess(id: number, instructions: string) : Promise<Result<stri
  * Returns `[]` when the entry has no audio on disk or alignment isn't available
  * yet (documented degrade: history playback falls back to no highlight).
  */
-async alignWords(entryId: string) : Promise<Result<WordResultPayload[], string>> {
+async sttAlignWords(entryId: string) : Promise<Result<WordResultPayload[], string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("align_words", { entryId }) };
+    return { status: "ok", data: await TAURI_INVOKE("stt_align_words", { entryId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -1116,16 +772,6 @@ async fileTranscribeCancel(id: string) : Promise<void> {
     await TAURI_INVOKE("file_transcribe_cancel", { id });
 },
 /**
- * `winstt_expand_snippets` — apply the user's snippet expansions to `text` and
- * return the result (reading the live settings first so a fresh edit is
- * reflected immediately). A no-op when there are no snippets. Mirrors the snippet
- * half of `applyPostProcessing`; the recorder's paste path applies the same
- * transform via `SnippetsManager::expand_cached` on the finalized transcription.
- */
-async winsttExpandSnippets(text: string) : Promise<string> {
-    return await TAURI_INVOKE("winstt_expand_snippets", { text });
-},
-/**
  * Atomically switch either STT slot. The backend validates and loads from transaction-local
  * model/precision/device inputs, waits for warmup, and only then commits the model section.
  */
@@ -1133,7 +779,7 @@ async sttSwitchModel(request: SttSwitchModelRequest) : Promise<SttSwitchModelRes
     return await TAURI_INVOKE("stt_switch_model", { request });
 },
 /**
- * `winstt_call_method` — dispatch the ~3 recorder methods the renderer invokes by
+ * `stt_call_method` — dispatch the ~3 recorder methods the renderer invokes by
  * name (ipc-client.ts `sttCallMethod`). WinSTT bundles `wakeup()` with
  * `set_microphone(true)` server-side; here `set_microphone(true)` starts the
  * dictation recording through the coordinator (which runs the TranscribeAction
@@ -1143,8 +789,8 @@ async sttSwitchModel(request: SttSwitchModelRequest) : Promise<SttSwitchModelRes
  * route into the same recorder teardown as `cancel_current_operation`, which blocks for
  * seconds on a Bluetooth device and would otherwise freeze the window.
  */
-async winsttCallMethod(method: string, args: JsonValue[] | null) : Promise<void> {
-    await TAURI_INVOKE("winstt_call_method", { method, args });
+async sttCallMethod(method: string, args: JsonValue[] | null) : Promise<void> {
+    await TAURI_INVOKE("stt_call_method", { method, args });
 },
 /**
  * Emit the one-shot "engine is up" pair once the renderer has completed its
@@ -1152,19 +798,19 @@ async winsttCallMethod(method: string, args: JsonValue[] | null) : Promise<void>
  * page-load event can fire before the React providers have loaded settings and
  * devices, so the renderer calls this command after those startup tasks settle.
  */
-async winsttEmitReady() : Promise<void> {
-    await TAURI_INVOKE("winstt_emit_ready");
+async appEmitReady() : Promise<void> {
+    await TAURI_INVOKE("app_emit_ready");
 },
 /**
- * `winstt_get_parameter` — the few readbacks the renderer issues (e.g. recorder
+ * `stt_get_parameter` — the few readbacks the renderer issues (e.g. recorder
  * state). Returns `null` for unknown keys (the renderer's typed wrapper supplies
  * its declared fallback).
  */
-async winsttGetParameter(parameter: string) : Promise<JsonValue> {
-    return await TAURI_INVOKE("winstt_get_parameter", { parameter });
+async sttGetParameter(parameter: string) : Promise<JsonValue> {
+    return await TAURI_INVOKE("stt_get_parameter", { parameter });
 },
 /**
- * `winstt_set_parameter` — the hot-swappable knob path. WU-3's slices push three:
+ * `stt_set_parameter` — the hot-swappable knob path. WU-3's slices push three:
  * - `silence_endpoint_enabled` (bool) — PTT disables the VAD silence endpoint
  * - `silence_timing` (bool)           — PTT disables smart-endpoint pause tuning
  * - `is_recording` (bool)             — recorder state mirror
@@ -1175,7 +821,7 @@ async winsttGetParameter(parameter: string) : Promise<JsonValue> {
  * the renderer's fire-and-forget `send()` never errors.
  *
  * Every persisted setting is owned SOLELY by `WinsttSettings` (written via
- * `winstt_patch_settings`, read straight from there by the STT pipeline): `language` /
+ * `settings_patch`, read straight from there by the STT pipeline): `language` /
  * `translate_target_language` / `custom_words` / `initial_prompt` from the STT config, and
  * `model_unload_timeout_seconds` whose on-save handler (`apply_model_runtime_settings`)
  * mirrors the value into the `AppSettings` shadow AND warms/reloads the model. So this
@@ -1184,8 +830,8 @@ async winsttGetParameter(parameter: string) : Promise<JsonValue> {
  * these are accepted here as no-ops so the renderer's fire-and-forget `send()` (if ever
  * sent) never errors (the reference's `set_parameter` was also best-effort).
  */
-async winsttSetParameter(parameter: string, value: JsonValue) : Promise<void> {
-    await TAURI_INVOKE("winstt_set_parameter", { parameter, value });
+async sttSetParameter(parameter: string, value: JsonValue) : Promise<void> {
+    await TAURI_INVOKE("stt_set_parameter", { parameter, value });
 },
 /**
  * `stt_recording_snapshot` — read-only reconciliation surface for the current
@@ -1214,50 +860,50 @@ async sttPredownloadQuant(modelId: string, quantization: string) : Promise<Resul
 }
 },
 /**
- * `download_pause_quant` — pause the in-flight per-quant download (.partial preserved on disk for
+ * `stt_pause_quant_download` — pause the in-flight per-quant download (.partial preserved on disk for
  * the next Range-resume). The renderer flips the badge optimistically; this confirms it.
  */
-async downloadPauseQuant(modelId: string, quantization: string) : Promise<Result<null, string>> {
+async sttPauseQuantDownload(modelId: string, quantization: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("download_pause_quant", { modelId, quantization }) };
+    return { status: "ok", data: await TAURI_INVOKE("stt_pause_quant_download", { modelId, quantization }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
 /**
- * `download_resume_quant` — resume a paused per-quant download (skips already-cached files).
+ * `stt_resume_quant_download` — resume a paused per-quant download (skips already-cached files).
  */
-async downloadResumeQuant(modelId: string, quantization: string) : Promise<Result<null, string>> {
+async sttResumeQuantDownload(modelId: string, quantization: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("download_resume_quant", { modelId, quantization }) };
+    return { status: "ok", data: await TAURI_INVOKE("stt_resume_quant_download", { modelId, quantization }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
 /**
- * `download_cancel_quant` — cancel an in-flight per-quant download; the current file's `.partial`
- * is unlinked, previously-completed files are kept (delete_model_quantization wipes those too).
+ * `stt_cancel_quant_download` — cancel an in-flight per-quant download; the current file's `.partial`
+ * is unlinked, previously-completed files are kept (stt_delete_model_quantization wipes those too).
  */
-async downloadCancelQuant(modelId: string, quantization: string) : Promise<Result<null, string>> {
+async sttCancelQuantDownload(modelId: string, quantization: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("download_cancel_quant", { modelId, quantization }) };
+    return { status: "ok", data: await TAURI_INVOKE("stt_cancel_quant_download", { modelId, quantization }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
 /**
- * `delete_model_quantization` — drop just the weight files matching `quantization` from the HF
+ * `stt_delete_model_quantization` — drop just the weight files matching `quantization` from the HF
  * cache of `model_id` (other quants intact). Re-broadcasts `stt:model-cache-changed`.
  *
  * `async` so the blocking HF-cache scan + unlink runs on the blocking pool instead of stalling
  * the main thread (async commands register identically to sync ones).
  */
-async deleteModelQuantization(modelId: string, quantization: string) : Promise<Result<null, string>> {
+async sttDeleteModelQuantization(modelId: string, quantization: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("delete_model_quantization", { modelId, quantization }) };
+    return { status: "ok", data: await TAURI_INVOKE("stt_delete_model_quantization", { modelId, quantization }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -1270,9 +916,9 @@ async deleteModelQuantization(modelId: string, quantization: string) : Promise<R
  * `async` so the blocking snapshot-dir scan + remove runs on the blocking pool instead of
  * stalling the main thread (async commands register identically to sync ones).
  */
-async deleteModelCache(modelId: string) : Promise<Result<null, string>> {
+async sttDeleteModelCache(modelId: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("delete_model_cache", { modelId }) };
+    return { status: "ok", data: await TAURI_INVOKE("stt_delete_model_cache", { modelId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -1350,7 +996,7 @@ async encoderDictUnload() : Promise<Result<null, string>> {
 }
 },
 /**
- * `get_runtime_info` — the active EP + loaded-model snapshot the GPU/CPU chip and the active-model
+ * `stt_runtime_info` — the active EP + loaded-model snapshot the GPU/CPU chip and the active-model
  * reconciliation (`useSyncActiveModel`) read. Reads the loaded model from the TranscriptionManager
  * (falling back to the persisted `model.model` when nothing is loaded yet). The EP is the LOADED
  * engine's real per-session provider list whenever one is resident — so a DML-incompatible model
@@ -1358,8 +1004,8 @@ async encoderDictUnload() : Promise<Result<null, string>> {
  * flips to CPU with the RAM fill bar. Only when nothing is loaded yet does the snapshot fall back
  * to the persisted-device derivation (the cold-boot chip shows the user's chosen device intent).
  */
-async getRuntimeInfo() : Promise<RuntimeInfoPayload> {
-    return await TAURI_INVOKE("get_runtime_info");
+async sttRuntimeInfo() : Promise<RuntimeInfoPayload> {
+    return await TAURI_INVOKE("stt_runtime_info");
 },
 /**
  * `stt_list_models_with_state` — the `{ models, states, system_info }` payload `fetchModelsWithState`
@@ -1389,31 +1035,31 @@ async sttListModelsWithState() : Promise<Result<ModelsWithState, null>> {
 }
 },
 /**
- * `assess_dictation_fit` — best-effort server fit for `(model_id, quantization, device)`. Returns
+ * `stt_assess_dictation_fit` — best-effort server fit for `(model_id, quantization, device)`. Returns
  * `None` (client mirror covers it) until the real footprint+host math lands.
  */
-async assessDictationFit(modelId: string, quantization: string | null, device: string | null) : Promise<FitAssessmentEntry | null> {
-    return await TAURI_INVOKE("assess_dictation_fit", { modelId, quantization, device });
+async sttAssessDictationFit(modelId: string, quantization: string | null, device: string | null) : Promise<FitAssessmentEntry | null> {
+    return await TAURI_INVOKE("stt_assess_dictation_fit", { modelId, quantization, device });
 },
 /**
- * `assess_ollama_fit` — best-effort server fit for an Ollama model of `size_bytes`. `None` until
+ * `ollama_assess_fit` — best-effort server fit for an Ollama model of `size_bytes`. `None` until
  * the host snapshot is wired; the renderer's `assessOllamaFitClient` mirror covers the UI.
  */
-async assessOllamaFit(sizeBytes: number) : Promise<FitAssessmentEntry | null> {
-    return await TAURI_INVOKE("assess_ollama_fit", { sizeBytes });
+async ollamaAssessFit(sizeBytes: number) : Promise<FitAssessmentEntry | null> {
+    return await TAURI_INVOKE("ollama_assess_fit", { sizeBytes });
 },
 /**
- * `gpu_get_info` — the detected GPU list (drives the GPU chip + the "DirectML available?" hint).
+ * `gpu_info` — the detected GPU list (drives the GPU chip + the "DirectML available?" hint).
  * Real DXGI adapter enumeration: a non-empty list means a DirectML-capable GPU exists, so the
  * settings device picker stops lying ("no GPU") and offers the Auto/GPU option, agreeing with the
  * main-window chip. Empty (true no-GPU box, or DXGI unavailable) → renderer shows "CPU only".
  */
-async gpuGetInfo() : Promise<GpuInfoEntry[]> {
-    return await TAURI_INVOKE("gpu_get_info");
+async gpuInfo() : Promise<GpuInfoEntry[]> {
+    return await TAURI_INVOKE("gpu_info");
 },
 /**
  * Register the PTT/toggle accelerator. The renderer sends WinSTT key names
- * (`LCtrl+LMeta`, `LCtrl+Space`, etc.); `shortcut::change_binding` translates
+ * (`LCtrl+LMeta`, `LCtrl+Space`, etc.); `shortcut::hotkey_change_binding` translates
  * normal shortcuts to Tauri's vocabulary and routes modifier-only PTT combos to
  * the WinSTT-owned Windows modifier listener.
  */
@@ -1442,49 +1088,49 @@ async hotkeyStopRecording() : Promise<void> {
     await TAURI_INVOKE("hotkey_stop_recording");
 },
 /**
- * `get_audio_devices` — enumerate audio INPUT devices for the renderer's mic
+ * `audio_list_input_devices` — enumerate audio INPUT devices for the renderer's mic
  * pickers + listen-mode device correlation. Returns `[]` on any enumeration
  * failure (the renderer's `useInputDevices` `.catch(() => undefined)` tolerates
  * it and falls back to system-default routing server-side).
  */
-async getAudioDevices() : Promise<AudioDevicePayload[]> {
-    return await TAURI_INVOKE("get_audio_devices");
+async audioListInputDevices() : Promise<AudioDevicePayload[]> {
+    return await TAURI_INVOKE("audio_list_input_devices");
 },
 /**
  * Force a fresh OS input-device enumeration from the renderer IPC surface.
  */
-async refreshAudioDevices() : Promise<AudioDevicePayload[]> {
-    return await TAURI_INVOKE("refresh_audio_devices");
+async audioRefreshInputDevices() : Promise<AudioDevicePayload[]> {
+    return await TAURI_INVOKE("audio_refresh_input_devices");
 },
 /**
- * `get_audio_output_devices` — enumerate audio OUTPUT devices for the
+ * `audio_list_output_devices` — enumerate audio OUTPUT devices for the
  * renderer's output picker. Cached like the input list and refreshed in real
  * time by the native endpoint watcher via `refresh_audio_devices_and_emit`.
  */
-async getAudioOutputDevices() : Promise<AudioOutputDevicePayload[]> {
-    return await TAURI_INVOKE("get_audio_output_devices");
+async audioListOutputDevices() : Promise<AudioOutputDevicePayload[]> {
+    return await TAURI_INVOKE("audio_list_output_devices");
 },
 /**
  * Force a fresh OS output-device enumeration from the renderer IPC surface,
  * emit the updated list, and return the refreshed output devices.
  */
-async refreshAudioOutputDevices() : Promise<AudioOutputDevicePayload[]> {
-    return await TAURI_INVOKE("refresh_audio_output_devices");
+async audioRefreshOutputDevices() : Promise<AudioOutputDevicePayload[]> {
+    return await TAURI_INVOKE("audio_refresh_output_devices");
 },
 /**
  * Start short-lived per-row microphone level sampling for the detached picker.
  * The monitor is global and picker-scoped: starting a new one stops the old
  * stream set, and callers should stop it as soon as the popup unmounts.
  */
-async startMicrophoneLevelMonitor(targets: MicrophoneLevelMonitorTarget[]) : Promise<void> {
-    await TAURI_INVOKE("start_microphone_level_monitor", { targets });
+async audioStartLevelMonitor(targets: MicrophoneLevelMonitorTarget[]) : Promise<void> {
+    await TAURI_INVOKE("audio_start_level_monitor", { targets });
 },
 /**
  * Stop the picker-scoped microphone level monitor and release every CPAL input
  * stream it opened.
  */
-async stopMicrophoneLevelMonitor() : Promise<void> {
-    await TAURI_INVOKE("stop_microphone_level_monitor");
+async audioStopLevelMonitor() : Promise<void> {
+    await TAURI_INVOKE("audio_stop_level_monitor");
 },
 /**
  * `loopback_list_devices` — enumerate WASAPI loopback-capable output devices for
@@ -1498,9 +1144,6 @@ async loopbackListDevices() : Promise<LoopbackDevicePayload[]> {
 },
 async contextListApps() : Promise<ContextAppEntry[]> {
     return await TAURI_INVOKE("context_list_apps");
-},
-async contextListWindows() : Promise<ContextWindowEntry[]> {
-    return await TAURI_INVOKE("context_list_windows");
 },
 /**
  * `tts_set_speed` — set the read-aloud speed from the pill's speed control.
@@ -1589,18 +1232,6 @@ async ollamaRefreshModelHit(model: string) : Promise<Result<OllamaLibraryHit, st
 }
 },
 /**
- * `ollama_search_library` → `LLM_SEARCH_OLLAMA_LIBRARY`. Paginated search (parity; v1 renderer
- * filters the full catalog client-side instead).
- */
-async ollamaSearchLibrary(query: string, page: number | null) : Promise<Result<OllamaLibrarySearchResult, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("ollama_search_library", { query, page }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
  * `ollama_cancel_pull` → `LLM_CANCEL_PULL_MODEL`. Flags the model's in-flight pull for the
  * streaming drain in `ollama_pull` to abort. Returns `{ cancelled: true }` on registration.
  */
@@ -1638,28 +1269,6 @@ async llmRetryWarmup() : Promise<Result<LlmWarmupStatus | null, string>> {
 }
 },
 /**
- * `verify_integration_credential` — the ONE renderer verify seam. Probes the
- * provider's cheap GET endpoint with the user-typed (possibly unsaved) key and
- * returns `{ ok, code?, message? }`. Side-effect-free: it never persists the key
- * (the renderer writes `verified`/`lastVerifiedAt` back through the settings
- * store on success). Covers OpenAI, ElevenLabs AND OpenRouter — the renderer
- * routes all three through the single `INTEGRATIONS_VERIFY` channel.
- */
-async verifyIntegrationCredential(provider: string, apiKey: string) : Promise<Result<VerifyCredentialResponse, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("verify_integration_credential", { provider, apiKey }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
- * `file_transcribe_clear` — remove every terminal row (the auto-clear path).
- */
-async fileTranscribeClear() : Promise<void> {
-    await TAURI_INVOKE("file_transcribe_clear");
-},
-/**
  * `file_transcribe_copy` `{id}` — copy a completed row's transcript to the
  * clipboard (via the clipboard-manager plugin).
  */
@@ -1673,11 +1282,11 @@ async fileTranscribeDiscardAll() : Promise<void> {
     await TAURI_INVOKE("file_transcribe_discard_all");
 },
 /**
- * `file_transcribe_get_active` — one-shot busy-flag read for windows mounted
+ * `file_transcribe_active` — one-shot busy-flag read for windows mounted
  * AFTER the edge-triggered `file:queue-active` broadcast.
  */
-async fileTranscribeGetActive() : Promise<boolean> {
-    return await TAURI_INVOKE("file_transcribe_get_active");
+async fileTranscribeActive() : Promise<boolean> {
+    return await TAURI_INVOKE("file_transcribe_active");
 },
 /**
  * `file_transcribe_retry` `{id}` — re-queue a terminal/paused row from scratch.
@@ -1700,30 +1309,6 @@ async historyList(offset: number, limit: number) : Promise<Result<PaginatedHisto
 async historySearch(query: string, limit: number, offset: number, kinds: string[], dateFrom: number | null, dateTo: number | null) : Promise<Result<HistorySearchResult, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("history_search", { query, limit, offset, kinds, dateFrom, dateTo }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
- * `history:recent` — the `n` newest rows (tray submenu / quick re-paste).
- */
-async historyRecent(value: number | null) : Promise<Result<HistoryRow[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("history_recent", { value }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
- * `history:add` — persist a row. The renderer rarely calls this directly (the
- * dictation coordinator owns saves), but the channel is routed so we honor it.
- * `{ text, postProcessedText?, postProcessPrompt?, postProcessRequested? }`.
- */
-async historyAdd(text: string | null, postProcessedText: string | null, postProcessPrompt: string | null, postProcessRequested: boolean | null) : Promise<Result<HistoryRow | null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("history_add", { text, postProcessedText, postProcessPrompt, postProcessRequested }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -1770,9 +1355,9 @@ async historyLoadAudioByRow(id: number) : Promise<Result<string | null, string>>
  * shape (STRING id, MILLIS timestamp). Oldest-first to match the legacy
  * persisted store's append order; the renderer's `HistoryTable` reverses it.
  */
-async historyGetAll() : Promise<Result<TranscriptionHistoryEntry[], string>> {
+async historyListAll() : Promise<Result<TranscriptionHistoryEntry[], string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("history_get_all") };
+    return { status: "ok", data: await TAURI_INVOKE("history_list_all") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -1815,9 +1400,9 @@ async historyLoadAudio(id: string) : Promise<Result<string | null, string>> {
  * `transform-history:get-all` — every transform row reshaped to the same table
  * shape as transcription history: final text plus `originalText` for the diff.
  */
-async transformHistoryGetAll() : Promise<Result<TransformHistoryEntry[], string>> {
+async historyListTransforms() : Promise<Result<TransformHistoryEntry[], string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("transform_history_get_all") };
+    return { status: "ok", data: await TAURI_INVOKE("history_list_transforms") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -1828,9 +1413,9 @@ async transformHistoryGetAll() : Promise<Result<TransformHistoryEntry[], string>
  * `ClearResult` envelope as transcription history so the frontend can share
  * the clear-confirm flow.
  */
-async transformHistoryClear() : Promise<Result<ClearResult, string>> {
+async historyClearTransforms() : Promise<Result<ClearResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("transform_history_clear") };
+    return { status: "ok", data: await TAURI_INVOKE("history_clear_transforms") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -1839,9 +1424,9 @@ async transformHistoryClear() : Promise<Result<ClearResult, string>> {
 /**
  * `transform-history:delete` (STRING id) — delete one transform row.
  */
-async transformHistoryDelete(id: string) : Promise<Result<DeletedResult, string>> {
+async historyDeleteTransform(id: string) : Promise<Result<DeletedResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("transform_history_delete", { id }) };
+    return { status: "ok", data: await TAURI_INVOKE("history_delete_transform", { id }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -1851,9 +1436,9 @@ async transformHistoryDelete(id: string) : Promise<Result<DeletedResult, string>
  * `tts-history:get-all` — every TTS read-aloud row reshaped for the settings
  * History tab (STRING id, MILLIS timestamp, camelCase).
  */
-async ttsHistoryGetAll() : Promise<Result<TtsHistoryEntry[], string>> {
+async historyListTts() : Promise<Result<TtsHistoryEntry[], string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("tts_history_get_all") };
+    return { status: "ok", data: await TAURI_INVOKE("history_list_tts") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -1863,9 +1448,9 @@ async ttsHistoryGetAll() : Promise<Result<TtsHistoryEntry[], string>> {
  * `tts-history:clear` — delete all TTS rows. Same `ClearResult` envelope as
  * the other history clears so the frontend shares the confirm flow.
  */
-async ttsHistoryClear() : Promise<Result<ClearResult, string>> {
+async historyClearTts() : Promise<Result<ClearResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("tts_history_clear") };
+    return { status: "ok", data: await TAURI_INVOKE("history_clear_tts") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -1874,9 +1459,9 @@ async ttsHistoryClear() : Promise<Result<ClearResult, string>> {
 /**
  * `tts-history:delete` (STRING id) — delete one TTS row.
  */
-async ttsHistoryDelete(id: string) : Promise<Result<DeletedResult, string>> {
+async historyDeleteTts(id: string) : Promise<Result<DeletedResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("tts_history_delete", { id }) };
+    return { status: "ok", data: await TAURI_INVOKE("history_delete_tts", { id }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -1886,9 +1471,9 @@ async ttsHistoryDelete(id: string) : Promise<Result<DeletedResult, string>> {
  * `tts-history:load-audio` (STRING id) — saved synthesis audio for a TTS row
  * as a data URI (`audio/wav` or `audio/mpeg` by extension), or null.
  */
-async ttsHistoryLoadAudio(id: string) : Promise<Result<string | null, string>> {
+async historyLoadTtsAudio(id: string) : Promise<Result<string | null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("tts_history_load_audio", { id }) };
+    return { status: "ok", data: await TAURI_INVOKE("history_load_tts_audio", { id }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -1899,18 +1484,6 @@ async ttsHistoryLoadAudio(id: string) : Promise<Result<string | null, string>> {
  */
 async aboutGetAppInfo() : Promise<AboutAppInfo> {
     return await TAURI_INVOKE("about_get_app_info");
-},
-/**
- * `about_get_license` — the bundled EULA / LICENSE text.
- */
-async aboutGetLicense() : Promise<string> {
-    return await TAURI_INVOKE("about_get_license");
-},
-/**
- * `about_get_notices` — the bundled third-party notices.
- */
-async aboutGetNotices() : Promise<string> {
-    return await TAURI_INVOKE("about_get_notices");
 },
 /**
  * `diag_open_logs_folder` — create and open the log directory, returning the
@@ -1958,21 +1531,6 @@ async diagSetLogStreaming(enabled: boolean) : Promise<Result<boolean, string>> {
 }
 },
 /**
- * `diag_cloud_metrics` - per-(provider, operation) cloud latency/outcome
- * aggregates (count, avg/min/max ms, error count + last error). Complements
- * the issue timeline with the latency side of every cloud round-trip.
- */
-async diagCloudMetrics() : Promise<CloudOpStats[]> {
-    return await TAURI_INVOKE("diag_cloud_metrics");
-},
-/**
- * `diag_clear_cloud_metrics` - reset the cloud latency aggregates. Returns the
- * number of (provider, operation) rows removed.
- */
-async diagClearCloudMetrics() : Promise<number> {
-    return await TAURI_INVOKE("diag_clear_cloud_metrics");
-},
-/**
  * Add a picker/drag-drop path that Tauri granted to this webview's asset scope.
  * Scope is checked before metadata/decode so this cannot probe arbitrary paths.
  */
@@ -2003,23 +1561,23 @@ async soundLibraryRemove(path: string) : Promise<SoundLibraryRemoveResult> {
     return await TAURI_INVOKE("sound_library_remove", { path });
 },
 /**
- * `apply_transform` — end-to-end Transforms pipeline (renderer `applyTransform()`
+ * `transform_apply` — end-to-end Transforms pipeline (renderer `applyTransform()`
  * + the `transforms.hotkey` global-hotkey path). Delegates to
  * [`run_transform_pipeline`] so the command and the hotkey are byte-identical.
  *
  * NEVER throws past this layer — the renderer's tolerant command wrapper would mask it
  * and the toast would never fire.
  */
-async applyTransform() : Promise<Result<TransformApplyResult, string>> {
+async transformApply() : Promise<Result<TransformApplyResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("apply_transform") };
+    return { status: "ok", data: await TAURI_INVOKE("transform_apply") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
 /**
- * `apply_transform_preview` — Playground preview (renderer `runLlmPreview`).
+ * `transform_apply_preview` — Playground preview (renderer `runLlmPreview`).
  * Runs `text` through the chosen feature's full composed pipeline WITHOUT
  * touching selection / clipboard / paste. `feature` is "dictation" | "transforms";
  * an explicit `config` overrides the feature's saved presets/modifiers/model AND
@@ -2027,9 +1585,9 @@ async applyTransform() : Promise<Result<TransformApplyResult, string>> {
  * which routes through `runProcessText` (provider-aware), so the preview honors
  * the selected provider exactly like the runtime path.
  */
-async applyTransformPreview(text: string, feature: string, config: LlmPreviewConfig | null) : Promise<Result<string, string>> {
+async transformApplyPreview(text: string, feature: string, config: LlmPreviewConfig | null) : Promise<Result<string, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("apply_transform_preview", { text, feature, config }) };
+    return { status: "ok", data: await TAURI_INVOKE("transform_apply_preview", { text, feature, config }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -2042,9 +1600,9 @@ async applyTransformPreview(text: string, feature: string, config: LlmPreviewCon
  * the auto-paste epilogue in `TranscribeAction::stop` that this feature
  * deferred.
  */
-async confirmPaste(text: string) : Promise<Result<null, string>> {
+async previewConfirmPaste(text: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("confirm_paste", { text }) };
+    return { status: "ok", data: await TAURI_INVOKE("preview_confirm_paste", { text }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -2054,9 +1612,9 @@ async confirmPaste(text: string) : Promise<Result<null, string>> {
  * Dismiss the preview WITHOUT pasting (Esc / dismiss button, or a superseding
  * recording). Tears down the preview overlay and drops the captured target.
  */
-async cancelPreview() : Promise<Result<null, string>> {
+async previewCancel() : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("cancel_preview") };
+    return { status: "ok", data: await TAURI_INVOKE("preview_cancel") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -2080,9 +1638,9 @@ async overlayAckHideTransition(generation: string) : Promise<Result<null, string
  * than the visual pill so the renderer has layout room, but this command clips
  * the native window to only the currently painted pill/control rectangles.
  */
-async setOverlayHitRegions(rects: OverlayHitRect[]) : Promise<Result<null, string>> {
+async overlaySetHitRegions(rects: OverlayHitRect[]) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("set_overlay_hit_regions", { rects }) };
+    return { status: "ok", data: await TAURI_INVOKE("overlay_set_hit_regions", { rects }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -2105,33 +1663,18 @@ async contextPlaygroundArmDeep() : Promise<void> {
     await TAURI_INVOKE("context_playground_arm_deep");
 },
 /**
- * One-shot capture (kept for parity with `debug_read_context`'s mode probe; the
- * live loop is the primary path). Returns the full report so a caller can read
- * it synchronously without subscribing to the push channel.
- */
-async contextPlaygroundCapture(deep: boolean) : Promise<ContextDebugReport> {
-    return await TAURI_INVOKE("context_playground_capture", { deep });
-},
-/**
- * One-shot capture against a specific top-level HWND. This lets the context
- * harness target a Chrome window without bringing it to the OS foreground.
- */
-async contextPlaygroundCaptureHwnd(hwnd: string, deep: boolean) : Promise<ContextDebugReport> {
-    return await TAURI_INVOKE("context_playground_capture_hwnd", { hwnd, deep });
-},
-/**
- * `winstt_diag` — webview → backend log bridge. The secondary windows (settings /
+ * `diag_log_renderer` — webview → backend log bridge. The secondary windows (settings /
  * model-picker / …) are separate webviews whose console + uncaught errors are
  * invisible to the Rust log, so a blank/non-rendering window leaves no trace. The
  * renderer entries install `window.onerror` + an "mounted" beacon that call this,
  * surfacing renderer crashes (the usual cause of a blank secondary window) in
  * winstt.log where we can see them. Diagnostic; harmless to keep.
  */
-async winsttDiag(label: string, level: string, message: string) : Promise<void> {
-    await TAURI_INVOKE("winstt_diag", { label, level, message });
+async diagLogRenderer(label: string, level: string, message: string) : Promise<void> {
+    await TAURI_INVOKE("diag_log_renderer", { label, level, message });
 },
 /**
- * `open_window` — create-if-needed, then show + focus the labelled window.
+ * `window_open` — create-if-needed, then show + focus the labelled window.
  *
  * For the anchored pickers the renderer passes the trigger's viewport rect
  * (`x`/`y`/`width`/`height`); we convert it to a screen anchor via the CALLING
@@ -2141,37 +1684,37 @@ async winsttDiag(label: string, level: string, message: string) : Promise<void> 
  * construction can block the event loop. The async command body runs on
  * Tauri's worker runtime and lets Wry marshal native creation safely.
  */
-async openWindow(name: string, x: number | null, y: number | null, width: number | null, height: number | null, pickerKind: string | null, pickerFeature: string | null, pickerTarget: string | null) : Promise<Result<null, string>> {
+async windowOpen(name: string, x: number | null, y: number | null, width: number | null, height: number | null, pickerKind: string | null, pickerFeature: string | null, pickerTarget: string | null) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("open_window", { name, x, y, width, height, pickerKind, pickerFeature, pickerTarget }) };
+    return { status: "ok", data: await TAURI_INVOKE("window_open", { name, x, y, width, height, pickerKind, pickerFeature, pickerTarget }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
 /**
- * `close_window` — HIDE the labelled keep-alive windows so re-open keeps state.
+ * `window_close` — HIDE the labelled keep-alive windows so re-open keeps state.
  * Debug-only context-playground is destroyed on close to force a fresh
  * live-capture renderer on next open.
  */
-async closeWindow(name: string) : Promise<Result<null, string>> {
+async windowClose(name: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("close_window", { name }) };
+    return { status: "ok", data: await TAURI_INVOKE("window_close", { name }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
 /**
- * `close_self_window` — hide the CALLING window (resolved from its own webview
+ * `window_close_self` — hide the CALLING window (resolved from its own webview
  * label), the Rust-side equivalent of the renderer's `getCurrentWindow().hide()`.
  * Self-closing secondary windows route their close button here instead of a bare
  * webview hide so main-pill modals can release the input lock as they close. For
  * non-modal callers this is a plain hide, identical to the old behaviour.
  */
-async closeSelfWindow() : Promise<Result<null, string>> {
+async windowCloseSelf() : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("close_self_window") };
+    return { status: "ok", data: await TAURI_INVOKE("window_close_self") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -2204,7 +1747,7 @@ async windowModelPickerCloseComplete(sequence: number) : Promise<Result<null, st
 }
 },
 /**
- * `resize_window` — set the desired footprint of the labelled window.
+ * `window_resize` — set the desired footprint of the labelled window.
  *
  * For the pickers the renderer's ResizeObserver reports the real content size
  * after mount; we store it and, if the popup is currently up, re-place it so it
@@ -2212,21 +1755,9 @@ async windowModelPickerCloseComplete(sequence: number) : Promise<Result<null, st
  * picker re-emits its anchor). For other dynamically-sized windows we just set
  * the inner size.
  */
-async resizeWindow(name: string, width: number, height: number) : Promise<Result<null, string>> {
+async windowResize(name: string, width: number, height: number) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("resize_window", { name, width, height }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
- * `anchor_window` — move the labelled window's top-left to (x, y) in logical
- * screen px. Used to place a detached window next to its trigger directly.
- */
-async anchorWindow(name: string, x: number, y: number) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("anchor_window", { name, x, y }) };
+    return { status: "ok", data: await TAURI_INVOKE("window_resize", { name, width, height }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -2298,46 +1829,6 @@ async permissionRequestAccessibility() : Promise<Result<PermissionPreflightStatu
 }
 },
 /**
- * `show_tray_menu` — open the custom HTML tray menu anchored at (x, y) in
- * logical screen px, or at the cursor when omitted. Stores the anchor so a
- * later resize can re-anchor. Mirrors the reference's `showTrayMenuAt`.
- */
-async showTrayMenu(x: number | null, y: number | null) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("show_tray_menu", { x, y }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
- * `reanchor_tray_menu` — re-run placement from the stored anchor. The
- * `tray-menu:resize` path calls this (via the resize handler) so the menu,
- * once it knows its true content size, stays glued to the original click point
- * instead of remaining clamped against its initial (larger) size. No-op when
- * the menu was never shown.
- */
-async reanchorTrayMenu() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("reanchor_tray_menu") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
- * `hide_tray_menu` — hide (not destroy) the tray menu and clear the stored
- * anchor, matching the reference's `hideTrayMenu` (window keep-alive semantics).
- */
-async hideTrayMenu() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("hide_tray_menu") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return __commandError__(e);
-}
-},
-/**
  * Show the tray-indicator pill anchored at the notification-area corner. Returns
  * `true` if it was actually shown, `false` when suppressed (a WinSTT window is
  * focused, so the switch is already visible).
@@ -2362,22 +1853,13 @@ async trayIndicatorHide() : Promise<Result<null, string>> {
 }
 },
 /**
- * `sound_get_data` — serve the ACTIVE recording chime's bytes to the renderer's
- * Web Audio preloader. Returns `None` when the chime is disabled or the file is
- * missing/unreadable (the renderer treats null as "no sound"). Mirrors the
- * `ipcMain.handle("sound:get-data", ...)` body in `sound.ts`.
- */
-async soundGetData() : Promise<number[] | null> {
-    return await TAURI_INVOKE("sound_get_data");
-},
-/**
  * `cancel_current_operation` — abort the in-flight dictation session and reset
  * renderer state. Routes from `STT_ABORT_OPERATION` (overlay X / Escape).
  * Runs the centralized cancel path, then broadcasts `stt:session-aborted` so the
  * renderer drops its local "session active" state. Mirrors `handleAbortOperation`.
  */
-async cancelCurrentOperation() : Promise<void> {
-    await TAURI_INVOKE("cancel_current_operation");
+async sttCancelCurrentOperation() : Promise<void> {
+    await TAURI_INVOKE("stt_cancel_current_operation");
 },
 /**
  * `stt_skip_post_processing` — cancel only the active dictation LLM cleanup
@@ -2388,47 +1870,39 @@ async sttSkipPostProcessing(restoreFocus: boolean) : Promise<boolean> {
     return await TAURI_INVOKE("stt_skip_post_processing", { restoreFocus });
 },
 /**
- * `open_custom_models_folder` — return the absolute path of the per-user
+ * `stt_open_custom_models_folder` — return the absolute path of the per-user
  * custom-models directory (`<appData>/models/custom`), creating it if absent. The
  * renderer's opener-plugin route reveals it in the OS file manager. Mirrors
  * `getCustomModelsFolder` + `handleOpenCustomModelsFolder` in `custom-models.ts`.
  */
-async openCustomModelsFolder() : Promise<Result<string, string>> {
+async sttOpenCustomModelsFolder() : Promise<Result<string, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("open_custom_models_folder") };
+    return { status: "ok", data: await TAURI_INVOKE("stt_open_custom_models_folder") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
-},
-/**
- * `cancel_download` — cancel the legacy single-slot whole-model swap-download (no quantization).
- * The renderer's `cancelDownload()` sends no args, so this stays a distinct arg-less command
- * rather than sharing the per-model/per-quantization cancel routes.
- */
-async winsttCancelDownload() : Promise<void> {
-    await TAURI_INVOKE("winstt_cancel_download");
 },
 async sttModelLifecycleSnapshots() : Promise<SttModelLifecycleSnapshot[]> {
     return await TAURI_INVOKE("stt_model_lifecycle_snapshots");
 },
-async winsttUpdaterCheckAndDownload(includePrereleaseUpdates: boolean | null) : Promise<Result<UpdaterCommandResult, string>> {
+async updaterCheckAndDownload(includePrereleaseUpdates: boolean | null) : Promise<Result<UpdaterCommandResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("winstt_updater_check_and_download", { includePrereleaseUpdates }) };
+    return { status: "ok", data: await TAURI_INVOKE("updater_check_and_download", { includePrereleaseUpdates }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
 }
 },
-async winsttUpdaterClearStatusHistory() : Promise<ClearUpdaterHistoryResult> {
-    return await TAURI_INVOKE("winstt_updater_clear_status_history");
+async updaterClearStatusHistory() : Promise<ClearUpdaterHistoryResult> {
+    return await TAURI_INVOKE("updater_clear_status_history");
 },
-async winsttUpdaterGetStatusHistory() : Promise<UpdaterStatusEntry[]> {
-    return await TAURI_INVOKE("winstt_updater_get_status_history");
+async updaterStatusHistory() : Promise<UpdaterStatusEntry[]> {
+    return await TAURI_INVOKE("updater_status_history");
 },
-async winsttUpdaterInstall() : Promise<Result<UpdaterCommandResult, string>> {
+async updaterInstall() : Promise<Result<UpdaterCommandResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("winstt_updater_install") };
+    return { status: "ok", data: await TAURI_INVOKE("updater_install") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return __commandError__(e);
@@ -2439,13 +1913,6 @@ async winsttUpdaterInstall() : Promise<Result<UpdaterCommandResult, string>> {
 /** user-defined events **/
 
 
-export const events = __makeEvents__<{
-historyUpdatePayload: HistoryUpdatePayload,
-realtimeUpdatePayload: RealtimeUpdatePayload
-}>({
-historyUpdatePayload: "history-update-payload",
-realtimeUpdatePayload: "realtime-update-payload"
-})
 
 /** user-defined constants **/
 
@@ -2496,7 +1963,6 @@ export type AppProfileRule = { id?: string; enabled?: boolean; appExe?: string; 
  */
 configurationId?: string; configurationName?: string; config?: AppProfileConfig }
 export type AppProfilesSettings = { rules?: AppProfileRule[] }
-export type AudioDevice = { index: string; name: string; is_default: boolean }
 /**
  * One audio input device in the WinSTT spec `AudioDevice` shape (camelCase).
  */
@@ -2600,7 +2066,6 @@ extraRecordingBufferMs?: number }
  * `general.autoSubmitKey`.
  */
 export type AutoSubmitKey = "enter" | "ctrl_enter"
-export type AvailableAccelerators = { whisper: string[]; ort: string[]; gpu_devices: GpuDeviceOption[] }
 export type BindingResponse = { success: boolean; binding: ShortcutBinding | null; error: string | null }
 export type CancelPullResult = { cancelled: boolean }
 /**
@@ -2649,22 +2114,6 @@ accuracy_score: number }
 export type ClearResult = { cleared: boolean }
 export type ClearUpdaterHistoryResult = { cleared: boolean }
 /**
- * Rolling aggregate for one `(provider, operation)` pair.
- */
-export type CloudOpStats = { provider: string; operation: string; count: number; errorCount: number; lastMs: number; avgMs: number; minMs: number; maxMs: number;
-/**
- * Unix ms of the most recent sample.
- */
-lastAtMs: number;
-/**
- * Most recent failure message (trimmed), if any sample failed.
- */
-lastError?: string | null }
-/**
- * Verify-credential outcome surfaced to the renderer.
- */
-export type CloudSttVerifyPayload = { ok: boolean; code: string | null; message: string | null }
-/**
  * `{ tier, creditsExhausted }` — the `ttsCloudSubscription` wire shape.
  */
 export type CloudSubscriptionPayload = { tier: string | null; creditsExhausted: boolean }
@@ -2688,19 +2137,6 @@ export type ContextAppEntry = { id: string; label: string; exe: string; title: s
  * except the deny-list or only apps/sites explicitly selected by the user.
  */
 export type ContextAppMode = "all-except-denied" | "selected-only"
-export type ContextDebugReport = { asrPromptTail: string; asrPromptTailRaw: string; capturedAt: number; contentless: boolean; contextAwarenessEnabled: boolean; deep: boolean; denied: boolean; deniedReason: string | null; durationMs: number; filteredSnapshot: ContextSnapshotView; hasCaret: boolean; isIde: boolean; isTerminal: boolean; metrics: ContextMetrics; modes?: ContextModeResult[] | null; ocrUsed: boolean; promptFragment: string; rawSnapshot: ContextSnapshotView }
-export type ContextMetrics = { axHtmlCap: number; axHtmlChars: number; denyListSize: number; focusedTextChars: number; promptFragmentChars: number; textAfterChars: number; textBeforeChars: number }
-export type ContextModeResult = { durationMs: number;
-/**
- * "tree" | "split" | "default" | "selection"
- */
-mode: string; ok: boolean; snapshot: ContextSnapshotView }
-export type ContextSnapshotView = { appExe?: string | null; axHtml?: string | null; elementName: string; focusedText: string; ocrText?: string | null; textAfter?: string | null; textBefore?: string | null; url?: string | null; windowTitle: string }
-/**
- * One visible top-level window that can be targeted by HWND-scoped context
- * capture in debug/harness workflows.
- */
-export type ContextWindowEntry = { hwnd: string; processId: number; label: string; exe: string; title: string }
 /**
  * `customModifierSchema` — user-authored cleanup modifier. Persists the full
  * definition even while `enabled` is false so the authored name/prompt survives
@@ -2712,7 +2148,6 @@ export type CustomModifier = { id: string; name?: string; prompt?: string; enabl
  * Caveman is reserved for the built-in Concise modifier.
  */
 levelsEnabled?: boolean; level?: PresetLevel | null }
-export type CustomSounds = { start: boolean; stop: boolean }
 /**
  * `{ deleted }` envelope for `history_delete` / `history_delete_row`.
  */
@@ -2746,15 +2181,6 @@ export type DictionaryEntry = { id: string; term: string;
  * typed manually in Settings. Omitted for manually added entries.
  */
 autoAdded?: boolean | null; replacement?: string | null }
-/**
- * One install component — `{ id, label, bytes, installed }` (the estimate dialog).
- */
-export type DownloadComponent = { id: string; label: string; bytes: number; installed: boolean }
-/**
- * `{ alreadyInstalled, components, totalBytes, unavailable? }` —
- * the `TtsDownloadEstimatePayload` wire shape (`ttsDownloadEstimate`).
- */
-export type DownloadEstimatePayload = { alreadyInstalled: boolean; components: DownloadComponent[]; totalBytes: number; unavailable: boolean }
 /**
  * One dropped file: its native path + display name (resolved renderer-side via
  * the `getPathForFile` drag-drop bridge). Mirrors the reference enqueue payload.
@@ -3024,61 +2450,11 @@ export type GlobalSettings = {
  * Ollama keep-alive. HOT-SWAP. Zod `.catch("min15")`.
  */
 modelUnloadTimeout?: ModelUnloadTimeout }
-export type GpuDeviceOption = { id: number; name: string; total_vram_mb: number }
 /**
- * One GPU as the renderer's `GpuInfo` rows expect. `gpu_get_info` powers the model picker /
- * quality settings GPU chip. Enumerate adapters via DXGI; empty list = "no GPU detected".
+ * One GPU as the renderer's `GpuInfo` rows expect. The `gpu_info` command powers the model
+ * picker / quality settings GPU chip. Enumerate adapters via DXGI; empty list = "no GPU detected".
  */
 export type GpuInfoEntry = { name: string; total_vram_bytes: number }
-export type HistoryEntry = { id: number; file_name: string; timestamp: number; saved: boolean; title: string; transcription_text: string; post_processed_text: string | null; post_process_prompt: string | null; post_process_requested: boolean;
-/**
- * JSON telemetry of the LLM pass (`{model, processingMs, tokens}`), or
- * `None` when no LLM ran. Carried verbatim; parsed by the renderer-facing
- * mapping in `winstt::commands::history`.
- */
-llm_meta: string | null;
-/**
- * Number of dictionary replacement-pair substitutions applied to this
- * transcription. `None` for legacy rows (column added later); `Some(0)`
- * when the pass ran but nothing matched. Summed into the History
- * "AI Impact" → dictionary-fixes stat.
- */
-dictionary_fixes: number | null;
-/**
- * Fixed classification tag for the transcription, when an LLM classified it.
- */
-history_tag: string | null;
-/**
- * JSON array of fixed privacy marker categories. Raw sensitive values are
- * never stored here.
- */
-privacy_markers_json: string | null;
-/**
- * Identifier of the STT ("main") model that produced this transcription —
- * a catalog key (e.g. `tiny`) or a `provider:model` cloud-STT id. `None`
- * on legacy rows (column added later) and renderer-driven manual adds.
- */
-stt_model: string | null;
-/**
- * Wall-clock time spent by the STT model finalizing this transcription.
- * `None` for legacy rows and renderer-driven manual adds.
- */
-stt_processing_ms: number | null;
-/**
- * USD billed for the cloud STT upload. `None` for local decodes and rows
- * written before cost tracking shipped.
- */
-stt_cost_usd: number | null;
-/**
- * `true` when `stt_cost_usd` is a client-side estimate (providers that
- * report no billed amount) rather than a provider-billed figure.
- */
-stt_cost_is_estimate: boolean;
-/**
- * Where the transcription came from: `None` = mic dictation (also every
- * legacy row), `Some("listen")` = a finished listen-mode session.
- */
-source: string | null }
 /**
  * Entity `HistoryEntry` (entities/transcription-history/model) — the dedicated
  * history window + paginated list. NUMBER id, epoch-SECONDS timestamp.
@@ -3089,7 +2465,6 @@ export type HistoryRow = { id: number; fileName: string; timestamp: number; save
  */
 source?: string | null }
 export type HistorySearchResult = { transcriptions: TranscriptionHistorySearchHit[]; transforms: TransformHistorySearchHit[]; tts: TtsHistorySearchHit[]; hasMore: boolean; ftsActive: boolean }
-export type HistoryUpdatePayload = { action: "added"; entry: HistoryEntry } | { action: "updated"; entry: HistoryEntry } | { action: "deleted"; id: number } | { action: "toggled"; id: number }
 export type HotkeySettings = {
 /**
  * Primary PTT/toggle hotkey (uiohook accelerator). HOT-SWAP (passive).
@@ -3264,12 +2639,11 @@ export type LlmWarmupStatus = { endpoint: string; inProgress: boolean; models: L
  * One local Kokoro voice — `{ id, label, language, gender }`.
  */
 export type LocalVoicePayload = { id: string; label: string; language: string; gender: string }
-export type LogLevel = "trace" | "debug" | "info" | "warn" | "error"
 /**
  * One loopback-capable output device, in the renderer's expected shape.
  *
  * `index` is the positional ordinal in the WASAPI render-device enumeration
- * (NOT a PyAudio host-API index — there's no PyAudio here). `start_listen`
+ * (NOT a PyAudio host-API index — there's no PyAudio here). `listen_start`
  * resolves it back to the endpoint id by re-enumerating in the same order.
  */
 export type LoopbackDevicePayload = { id: string; index: number; name: string;
@@ -3439,7 +2813,6 @@ export type OllamaDeleteResultPayload = { success: boolean; model: string; error
 export type OllamaDetectResultPayload = { installed: boolean; path?: string | null }
 export type OllamaLibraryCatalogResult = { hits: OllamaLibraryHit[]; error?: string | null }
 export type OllamaLibraryHit = { name: string; description?: string | null; pulls?: string | null; updated?: string | null; capabilities?: string[] | null }
-export type OllamaLibrarySearchResult = { hits: OllamaLibraryHit[]; hasMore: boolean; page: number; query: string; error?: string | null }
 export type OllamaLibraryTag = { name: string; sizeBytes?: number | null; sizeLabel?: string | null; contextWindow?: string | null; quantization?: string | null; parameterSize?: string | null; isLatest?: boolean | null }
 export type OllamaLibraryTagsResult = { model: string; tags: OllamaLibraryTag[]; error?: string | null }
 /**
@@ -3527,7 +2900,7 @@ export type OverlayPosition = "auto" | "none" | "top" | "bottom"
  */
 export type PaginatedHistory = { entries: HistoryRow[]; hasMore: boolean }
 /**
- * The partial section patch the renderer posts to `winstt_patch_settings`.
+ * The partial section patch the renderer posts to `settings_patch`.
  *
  * The renderer (`collectChangedSections` in `features/update-settings`) diffs
  * against its last-saved baseline and sends only the changed top-level sections
@@ -3540,7 +2913,6 @@ export type PaginatedHistory = { entries: HistoryRow[]; hasMore: boolean }
  * value), so an `Option<Section>` round-trips losslessly.
  */
 export type PartialWinsttSettings = { global?: GlobalSettings | null; model?: ModelSettings | null; quality?: QualitySettings | null; audio?: AudioSettings | null; general?: GeneralSettings | null; hotkey?: HotkeySettings | null; dictionary?: DictionaryEntry[] | null; snippets?: SnippetEntry[] | null; llm?: LlmSettings | null; tts?: TtsSettings | null; integrations?: IntegrationsSettings | null }
-export type PermissionAccess = "allowed" | "denied" | "unknown"
 export type PermissionGrantState = "not_required" | "granted" | "required"
 export type PermissionPlatform = "macos" | "windows" | "other"
 export type PermissionPreflightStatus = { platform: PermissionPlatform; microphone: PermissionGrantState; accessibility: PermissionGrantState; ready: boolean }
@@ -3634,10 +3006,6 @@ midSentenceDetectionPause?: number;
  */
 unknownSentenceDetectionPause?: number }
 /**
- * Raw realtime preview (pre-stabilization) — drives the noise-break heuristic.
- */
-export type RealtimeUpdatePayload = { text: string; isFinal: boolean }
-/**
  * `general.recordingMode`. HOT-SWAP: crossing into/out of wakeword arms or
  * disarms the detector in-process.
  */
@@ -3676,28 +3044,6 @@ maxSecs: number;
  * The parts, in the order they were welded.
  */
 parts: ReferencePart[] }
-/**
- * What the cloning UI needs after a clip is picked or dropped.
- */
-export type ReferenceClipInfo = {
-/**
- * Length of the STORED clip (already trimmed), seconds.
- */
-seconds: number;
-/**
- * True when the source ran past `max_secs` and its tail was dropped.
- */
-trimmed: boolean;
-/**
- * The normalized 24 kHz mono WAV the engine loads. Persist THIS in
- * `settings.tts.voice`, not the user's original file: it survives the
- * original being moved, and it is the form both engines read fastest.
- */
-storedPath: string;
-/**
- * The cap that was applied — echoed so the UI never re-types the number.
- */
-maxSecs: number }
 /**
  * One source clip inside a multi-clip voice, as it was stored.
  */
@@ -3984,7 +3330,7 @@ export type TranscriptionHistorySearchHit = { entry: TranscriptionHistoryEntry;
  */
 row: HistoryRow; tier: number }
 /**
- * Returned by `apply_transform` and mirrored on the `transforms:applied` event.
+ * Returned by `transform_apply` and mirrored on the `transforms:applied` event.
  * Field shape matches the renderer's `TransformApplyResult` exactly so the
  * generated-command round-trip + the toast's `onTransformApplied` reshape are
  * both identities.
@@ -4119,7 +3465,7 @@ voice_design_max_chars: number;
 voice_instruct: boolean;
 /**
  * Longest cloning reference clip in seconds, `0` when the row does not
- * clone. Longer clips are trimmed by `tts_prepare_reference_clip`.
+ * clone. Longer clips are trimmed by `tts_build_reference`.
  */
 max_ref_clip_secs: number;
 /**
@@ -4208,14 +3554,6 @@ export type UpdaterStatusEntry = { bytesPerSecond?: number | null; message?: str
  */
 export type VerifyCredentialPayload = { ok: boolean; code?: string | null; message?: string | null }
 /**
- * Verify-credential outcome surfaced to the renderer. Field names match the
- * WinSTT `VerifyResponse` interface (`{ ok, code?, message? }`) so the
- * verify-credentials feature + IntegrationsSettingsPanel consume it unchanged.
- * `code` is the WinSTT error taxonomy string — `network` maps to the "offline"
- * pill, anything else to "invalid".
- */
-export type VerifyCredentialResponse = { ok: boolean; code?: string | null; message?: string | null }
-/**
  * `general.visualizerAuraShape`.
  */
 export type VisualizerAuraShape = "circle" | "line"
@@ -4233,11 +3571,6 @@ export type VisualizerType = "bar" | "grid" | "radial" | "wave" | "aura"
 export type VoiceCatalogPayload = { voices: LocalVoicePayload[]; languages: LanguagePayload[] }
 export type WakeWordDownloadPhase = "idle" | "downloading" | "paused" | "complete" | "failed"
 export type WakeWordModelStatusPayload = { available: boolean; artifactLabel: string; downloadedBytes: number | null; downloadSizeLabel: string; downloading: boolean; engine: string; engineLabel: string; etaSeconds: number | null; error: string | null; phase: WakeWordDownloadPhase; progress: number | null; qualityLabel: string; speedBps: number | null; totalBytes: number | null }
-/**
- * One wake-word preset for the renderer dropdown.
- */
-export type WakeWordPresetPayload = { name: string; phrase: string }
-export type WindowsMicrophonePermissionStatus = { supported: boolean; overall_access: PermissionAccess; device_access: PermissionAccess; app_access: PermissionAccess; desktop_app_access: PermissionAccess }
 /**
  * The complete WinSTT settings tree, nested by the settings sections, ported
  * 1:1 from `appSettingsSchema` (Zod). Serializes to the exact camelCase JSON
@@ -4264,20 +3597,6 @@ export type WordResultPayload = { text: string; start: number; end: number }
 /** tauri-specta globals **/
 
 import { invoke as TAURI_INVOKE } from "@tauri-apps/api/core";
-import * as TAURI_API_EVENT from "@tauri-apps/api/event";
-import { type WebviewWindow as __WebviewWindow__ } from "@tauri-apps/api/webviewWindow";
-
-type __EventObj__<T> = {
-	listen: (
-		cb: TAURI_API_EVENT.EventCallback<T>,
-	) => ReturnType<typeof TAURI_API_EVENT.listen<T>>;
-	once: (
-		cb: TAURI_API_EVENT.EventCallback<T>,
-	) => ReturnType<typeof TAURI_API_EVENT.once<T>>;
-	emit: null extends T
-		? (payload?: T) => ReturnType<typeof TAURI_API_EVENT.emit>
-		: (payload: T) => ReturnType<typeof TAURI_API_EVENT.emit>;
-};
 
 export type Result<T, E> =
 	| { status: "ok"; data: T }
@@ -4285,52 +3604,4 @@ export type Result<T, E> =
 
 function __commandError__<E>(error: unknown): { status: "error"; error: E } {
 	return { status: "error", error: error as E };
-}
-
-type __EventAccessor__<T> = __EventObj__<T> & {
-	(handle: __WebviewWindow__): __EventObj__<T>;
-};
-
-type __EventMap__<T extends object> = {
-	[K in keyof T]: __EventAccessor__<T[K]>;
-};
-
-function __makeWindowEventObj__<T>(
-	name: string,
-	window: __WebviewWindow__,
-): __EventObj__<T> {
-	return {
-		listen: (cb) => window.listen<T>(name, cb),
-		once: (cb) => window.once<T>(name, cb),
-		emit: ((payload?: T) =>
-			window.emit(name, payload)) as __EventObj__<T>["emit"],
-	};
-}
-
-function __makeGlobalEventObj__<T>(name: string): __EventObj__<T> {
-	return {
-		listen: (cb) => TAURI_API_EVENT.listen<T>(name, cb),
-		once: (cb) => TAURI_API_EVENT.once<T>(name, cb),
-		emit: ((payload?: T) =>
-			TAURI_API_EVENT.emit(name, payload)) as __EventObj__<T>["emit"],
-	};
-}
-
-function __makeEventAccessor__<T>(name: string): __EventAccessor__<T> {
-	const eventObj = __makeGlobalEventObj__<T>(name);
-	const accessor = ((window: __WebviewWindow__) =>
-		__makeWindowEventObj__<T>(name, window)) as __EventAccessor__<T>;
-	accessor.listen = eventObj.listen;
-	accessor.once = eventObj.once;
-	accessor.emit = eventObj.emit;
-	return accessor;
-}
-
-function __makeEvents__<T extends object>(
-	mappings: Record<keyof T, string>,
-): __EventMap__<T> {
-	return new Proxy({} as __EventMap__<T>, {
-		get: (_, event: string | symbol) =>
-			__makeEventAccessor__<T[keyof T]>(mappings[event as keyof T]),
-	});
 }

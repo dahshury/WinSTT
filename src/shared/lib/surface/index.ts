@@ -8,7 +8,6 @@ export {
 	surfaceDraggingShadow,
 	surfaceHighlightedBg,
 	surfaceHoverBg,
-	surfacePopupOpenBg,
 	surfaceShadow,
 } from "./surface-classes";
 export { SurfaceProvider } from "./SurfaceProvider";

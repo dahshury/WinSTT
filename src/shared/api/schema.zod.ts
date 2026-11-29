@@ -17,7 +17,7 @@ const AllowedParameterSchema = z.enum([
 	"last_transcription_bytes",
 	"last_transcription_bytes_b64",
 	"speech_end_silence_start",
-	"is_recording",
+	"audio_is_recording",
 	"use_wake_words",
 	"silence_timing",
 	"silence_endpoint_enabled",

@@ -8,8 +8,7 @@ pushing to the renderer. The backend emits them with Tauri's `Emitter`; windows 
 `listen`.
 
 <StatGrid>
-  <Stat value="2" label="Event flavors" />
-  <Stat value="7" label="Typed payloads" />
+  <Stat value="1" label="Names module" />
   <Stat value="0" label="Network hops" />
   <Stat value="0" label="Open sockets" />
 </StatGrid>
@@ -19,40 +18,24 @@ pushing to the renderer. The backend emits them with Tauri's `Emitter`; windows 
   relay. The UI subscribes to these event names with Tauri's `listen`.
 </Callout>
 
-## Two flavors
+## One names module
 
-<BentoGrid cols={2}>
-  <BentoCell span={1} icon="pipeline" title="Typed payloads">
-    Declared in `src-tauri/src/winstt/commands/events.rs`, registered in `collect_events![...]`,
-    and mounted via `mount_events(app)`. They derive `specta::Type` + `tauri_specta::Event`, so
-    their shapes appear in `bindings.ts` and are type-checked on both sides.
-  </BentoCell>
-  <BentoCell span={1} icon="waveform" title="Plain string events">
-    High-frequency or legacy channels emitted as `app.emit(name, payload)`, matching the
-    listener names the renderer subscribes to — e.g. `stt:audio-level` fires per audio frame.
-  </BentoCell>
-</BentoGrid>
+Every event name is a `pub const` in `src-tauri/src/winstt/event_names.rs`, named after its
+value (`WAKEWORD_DETECTED = "wakeword:detected"`). Emitters call
+`app.emit(event_names::WAKEWORD_DETECTED, payload)`; the renderer subscribes through
+`NATIVE_EVENTS` in `src/shared/api/native-events.ts`, whose keys match the Rust const names.
+Payloads are serde structs (e.g. `WakeWordDetectedPayload`, `OllamaPullProgress`); there is no
+`collect_events!` typed-event export.
 
-## Typed payloads
+<Callout type="info" title="Guarded by a test">
+  `src/shared/api/emit-coverage.test.ts` fails when an event literal appears outside
+  `event_names.rs`, a renderer channel has no backend const, or a backend const has neither a
+  renderer listener nor an allowlist entry with a reason.
+</Callout>
 
-Declared in `events.rs` and type-checked end to end through `bindings.ts`.
+## Event catalog
 
-<ModelTable
-  head={["Event payload", "Fields", "Meaning"]}
-  rows={[
-    [<code>RealtimeUpdatePayload</code>, <code>text</code>, "Raw live-preview text (pre-stabilization)"],
-    [<code>RealtimeStabilizedPayload</code>, <code>text</code>, "Live preview past the committed watermark"],
-    [<code>WakeWordDetectedPayload</code>, <><code>word</code>, <code>word_index</code></>, "A configured wake word matched"],
-    [<code>WordAlignmentPayload</code>, "word timings", "Per-word timestamps for history playback"],
-    [<code>TtsLifecyclePayload</code>, <><code>request_id</code>, <code>phase</code>, <code>progress?</code></>, "TTS started / completed / failed / download-progress"],
-    [<code>FileTranscribeProgressPayload</code>, <><code>id</code>, <code>path</code>, <code>status</code>, <code>progress</code>, <code>text?</code></>, "Batch file-transcribe progress"],
-  ]}
-  caption="Typed events from src-tauri/src/winstt/commands/events.rs"
-/>
-
-## Plain string events
-
-High-frequency and legacy channels, grouped by concern.
+Grouped by concern.
 
 ### Recording lifecycle
 

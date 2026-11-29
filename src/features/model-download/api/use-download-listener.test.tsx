@@ -1,15 +1,17 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { renderHook } from "@testing-library/react";
-import { IPC } from "@test/mocks/legacy-ipc";
-import { commands } from "@/bindings";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { renderHook, waitFor } from "@testing-library/react";
+import {
+	commandCalls,
+	emitNativeEvent,
+	mockCommand,
+	nativeListenerCount,
+	simulateNoNativeRuntime,
+} from "@test/native";
+import { NATIVE_EVENTS } from "@/shared/api/native-events";
 import { useDownloadStore } from "../model/download-store";
 import { useDownloadListener } from "./use-download-listener";
 
-const originalApi = window.nativeBridge;
-const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
-
 beforeEach(() => {
-	listeners.clear();
 	useDownloadStore.setState({
 		isDownloading: false,
 		modelName: null,
@@ -20,94 +22,85 @@ beforeEach(() => {
 		etaSeconds: 0,
 		cancelled: false,
 		quantDownloads: {},
+		lifecycles: {},
+		quantOwners: {},
 	});
-	window.nativeBridge = {
-		...originalApi,
-		on: (channel: string, cb: (...args: unknown[]) => void) => {
-			const list = listeners.get(channel) ?? [];
-			list.push(cb);
-			listeners.set(channel, list);
-			return () => {
-				listeners.set(
-					channel,
-					(listeners.get(channel) ?? []).filter((x) => x !== cb),
-				);
-			};
-		},
-	};
 });
-
-afterEach(() => {
-	window.nativeBridge = originalApi;
-});
-
-function fire(channel: string, ...args: unknown[]) {
-	for (const cb of listeners.get(channel) ?? []) {
-		cb(...args);
-	}
-}
 
 describe("useDownloadListener", () => {
 	test("does not query or subscribe outside a native runtime", () => {
-		const maybeWindow = window as Window & {
-			__TAURI_INTERNALS__?: unknown;
-		};
-		const previousInternals = maybeWindow.__TAURI_INTERNALS__;
-		const previousBridge = window.nativeBridge;
-		const previousSnapshots = commands.sttModelLifecycleSnapshots;
-		let snapshotCalls = 0;
-		Reflect.deleteProperty(maybeWindow, "__TAURI_INTERNALS__");
-		Reflect.deleteProperty(window, "nativeBridge");
-		commands.sttModelLifecycleSnapshots = async () => {
-			snapshotCalls += 1;
-			return [];
-		};
+		simulateNoNativeRuntime();
+		renderHook(() => useDownloadListener());
+		expect(commandCalls("stt_model_lifecycle_snapshots")).toEqual([]);
+		expect(nativeListenerCount(NATIVE_EVENTS.STT_MODEL_LIFECYCLE)).toBe(0);
+		expect(nativeListenerCount(NATIVE_EVENTS.STT_MODEL_DOWNLOAD_START)).toBe(0);
+	});
 
-		try {
-			renderHook(() => useDownloadListener());
-			expect(snapshotCalls).toBe(0);
-			expect(listeners.size).toBe(0);
-		} finally {
-			maybeWindow.__TAURI_INTERNALS__ = previousInternals;
-			window.nativeBridge = previousBridge;
-			commands.sttModelLifecycleSnapshots = previousSnapshots;
-		}
+	test("hydrates lifecycle snapshots inside the native runtime", async () => {
+		mockCommand("stt_model_lifecycle_snapshots", () => [
+			lifecycle(1, "downloading") as never,
+		]);
+		renderHook(() => useDownloadListener());
+		await waitFor(() => {
+			expect(
+				useDownloadStore.getState().quantDownloads["whisper-base@int8"]
+					?.progress,
+			).toBe(40);
+		});
+		expect(commandCalls("stt_model_lifecycle_snapshots")).toEqual([[]]);
 	});
 
 	test("subscribes to all three model-download channels", () => {
 		renderHook(() => useDownloadListener());
-		expect(listeners.has(IPC.STT_MODEL_DOWNLOAD_START)).toBe(true);
-		expect(listeners.has(IPC.STT_MODEL_DOWNLOAD_PROGRESS)).toBe(true);
-		expect(listeners.has(IPC.STT_MODEL_DOWNLOAD_COMPLETE)).toBe(true);
+		expect(nativeListenerCount(NATIVE_EVENTS.STT_MODEL_DOWNLOAD_START)).toBe(1);
+		expect(nativeListenerCount(NATIVE_EVENTS.STT_MODEL_DOWNLOAD_PROGRESS)).toBe(
+			1,
+		);
+		expect(nativeListenerCount(NATIVE_EVENTS.STT_MODEL_DOWNLOAD_COMPLETE)).toBe(
+			1,
+		);
 	});
 
 	test("download start updates the store", () => {
 		renderHook(() => useDownloadListener());
-		fire(IPC.STT_MODEL_DOWNLOAD_START, { model: "tiny" });
+		emitNativeEvent(NATIVE_EVENTS.STT_MODEL_DOWNLOAD_START, { model: "tiny" });
 		expect(useDownloadStore.getState().isDownloading).toBe(true);
 		expect(useDownloadStore.getState().modelName).toBe("tiny");
 	});
 
 	test("download progress updates the store", () => {
 		renderHook(() => useDownloadListener());
-		fire(IPC.STT_MODEL_DOWNLOAD_PROGRESS, { progress: 0.5, model: "tiny" });
+		emitNativeEvent(NATIVE_EVENTS.STT_MODEL_DOWNLOAD_PROGRESS, {
+			progress: 0.5,
+			model: "tiny",
+		});
 		expect(useDownloadStore.getState().progress).toBe(50);
 	});
 
 	test("download complete clears the download state", () => {
 		renderHook(() => useDownloadListener());
 		useDownloadStore.getState().setDownloadStart("tiny");
-		fire(IPC.STT_MODEL_DOWNLOAD_COMPLETE, { model: "tiny", cancelled: false });
+		emitNativeEvent(NATIVE_EVENTS.STT_MODEL_DOWNLOAD_COMPLETE, {
+			model: "tiny",
+			cancelled: false,
+		});
 		expect(useDownloadStore.getState().isDownloading).toBe(false);
 		expect(useDownloadStore.getState().modelName).toBeNull();
 	});
 
-	test("unsubscribes on unmount", () => {
+	test("unsubscribes on unmount", async () => {
 		const { unmount } = renderHook(() => useDownloadListener());
 		unmount();
-		expect(listeners.get(IPC.STT_MODEL_DOWNLOAD_START)?.length ?? 0).toBe(0);
-		expect(listeners.get(IPC.STT_MODEL_DOWNLOAD_PROGRESS)?.length ?? 0).toBe(0);
-		expect(listeners.get(IPC.STT_MODEL_DOWNLOAD_COMPLETE)?.length ?? 0).toBe(0);
+		await waitFor(() => {
+			for (const event of [
+				NATIVE_EVENTS.STT_MODEL_LIFECYCLE,
+				NATIVE_EVENTS.STT_MODEL_DOWNLOAD_START,
+				NATIVE_EVENTS.STT_MODEL_DOWNLOAD_PROGRESS,
+				NATIVE_EVENTS.STT_MODEL_DOWNLOAD_COMPLETE,
+			]) {
+				expect(nativeListenerCount(event)).toBe(0);
+			}
+		});
 	});
 });
 
@@ -136,19 +129,25 @@ function lifecycle(
 describe("useDownloadListener authoritative per-quant lifecycle", () => {
 	test("projects progress, pause, resume, and terminal readiness", () => {
 		renderHook(() => useDownloadListener());
-		fire("stt:model-lifecycle", lifecycle(1, "downloading"));
+		emitNativeEvent(
+			NATIVE_EVENTS.STT_MODEL_LIFECYCLE,
+			lifecycle(1, "downloading"),
+		);
 		expect(
 			useDownloadStore.getState().quantDownloads["whisper-base@int8"]?.progress,
 		).toBe(40);
-		fire("stt:model-lifecycle", lifecycle(2, "paused"));
+		emitNativeEvent(NATIVE_EVENTS.STT_MODEL_LIFECYCLE, lifecycle(2, "paused"));
 		expect(
 			useDownloadStore.getState().quantDownloads["whisper-base@int8"]?.paused,
 		).toBe(true);
-		fire("stt:model-lifecycle", lifecycle(3, "downloading"));
+		emitNativeEvent(
+			NATIVE_EVENTS.STT_MODEL_LIFECYCLE,
+			lifecycle(3, "downloading"),
+		);
 		expect(
 			useDownloadStore.getState().quantDownloads["whisper-base@int8"]?.paused,
 		).toBe(false);
-		fire("stt:model-lifecycle", lifecycle(4, "ready"));
+		emitNativeEvent(NATIVE_EVENTS.STT_MODEL_LIFECYCLE, lifecycle(4, "ready"));
 		expect(
 			useDownloadStore.getState().quantDownloads["whisper-base@int8"],
 		).toBeUndefined();
@@ -156,7 +155,7 @@ describe("useDownloadListener authoritative per-quant lifecycle", () => {
 
 	test("ignores legacy per-quant events", () => {
 		renderHook(() => useDownloadListener());
-		fire(IPC.STT_MODEL_DOWNLOAD_PROGRESS, {
+		emitNativeEvent(NATIVE_EVENTS.STT_MODEL_DOWNLOAD_PROGRESS, {
 			model: "whisper-base",
 			quantization: "int8",
 			progress: 0.9,
@@ -168,7 +167,10 @@ describe("useDownloadListener authoritative per-quant lifecycle", () => {
 
 	test("legacy whole-model progress remains isolated to the singleton", () => {
 		renderHook(() => useDownloadListener());
-		fire(IPC.STT_MODEL_DOWNLOAD_PROGRESS, { model: "tiny", progress: 0.4 });
+		emitNativeEvent(NATIVE_EVENTS.STT_MODEL_DOWNLOAD_PROGRESS, {
+			model: "tiny",
+			progress: 0.4,
+		});
 		expect(useDownloadStore.getState().progress).toBe(40);
 	});
 });

@@ -14,6 +14,8 @@ import type {
 import { StatTile, type StatTileData } from "./StatTile";
 
 interface VoiceProfileProps {
+	/** Stats still computing: tiles keep their labels, values show bars. */
+	loading?: boolean;
 	stats: VoiceProfileStats;
 }
 
@@ -46,7 +48,7 @@ function wordTile(
  * {@link StatTile} so it sits flush with the stat rows above; a two-column grid
  * gives the word/time values room to breathe.
  */
-export function VoiceProfile({ stats }: VoiceProfileProps) {
+export function VoiceProfile({ loading = false, stats }: VoiceProfileProps) {
 	const t = useTranslations("history");
 	const locale = useLocaleStore((s) => s.locale);
 
@@ -75,8 +77,13 @@ export function VoiceProfile({ stats }: VoiceProfileProps) {
 
 	return (
 		<div className="grid grid-cols-2 gap-2">
-			{tiles.map((tile, i) => (
-				<StatTile key={tile.label} {...tile} hoverEffect={false} index={i} />
+			{tiles.map((tile) => (
+				<StatTile
+					key={tile.label}
+					{...tile}
+					hoverEffect={false}
+					loading={loading}
+				/>
 			))}
 		</div>
 	);

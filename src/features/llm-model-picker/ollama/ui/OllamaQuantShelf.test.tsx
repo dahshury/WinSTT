@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { render, screen } from "@/shared/ui/model-picker/test/render-with-intl";
+import { render, screen } from "@test/render";
 import { OllamaQuantShelf } from "./OllamaQuantShelf";
 
 describe("OllamaQuantShelf", () => {

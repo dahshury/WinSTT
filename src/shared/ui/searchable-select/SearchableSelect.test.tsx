@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render as renderUi, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { IntlProvider } from "@/app/providers/IntlProvider";
+import { IntlProvider } from "@test/render";
 import type { SelectOption } from "@/shared/ui/select";
 import { SearchableSelect, type SelectOptionGroup } from "./SearchableSelect";
 

@@ -1,18 +1,12 @@
-import { commands, type OverlayHitRect, type Result } from "@/bindings";
+import { commands, type OverlayHitRect } from "@/bindings";
+import { unwrapResult } from "../native-boundary";
 
 export type { OverlayHitRect };
-
-function unwrapResult<T>(result: Result<T, string>): T {
-	if (result.status === "error") {
-		throw new Error(result.error);
-	}
-	return result.data;
-}
 
 export async function setOverlayHitRegions(
 	rects: OverlayHitRect[],
 ): Promise<void> {
-	unwrapResult(await commands.setOverlayHitRegions(rects));
+	unwrapResult(await commands.overlaySetHitRegions(rects));
 }
 
 export async function acknowledgeOverlayHideTransition(

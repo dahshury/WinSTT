@@ -15,6 +15,7 @@ import {
 	getVariantLabel,
 	hasActiveFilters,
 } from "./active-filters-bar-helpers";
+import { useTranslations } from "use-intl";
 
 export interface ActiveFiltersBarProps {
 	className?: string;
@@ -66,6 +67,7 @@ export function ActiveFiltersBar({
 	onRemoveParameter,
 	className,
 }: ActiveFiltersBarProps) {
+	const t = useTranslations("modelPicker");
 	if (
 		!hasActiveFilters(
 			selectedMakers,
@@ -79,7 +81,7 @@ export function ActiveFiltersBar({
 
 	return (
 		<section
-			aria-label="Active filters"
+			aria-label={t("activeFilters")}
 			className={cn(
 				"flex flex-wrap items-center gap-1.5 border-border/60 border-b px-2 py-2",
 				className,
@@ -92,7 +94,7 @@ export function ActiveFiltersBar({
 					{selectedMakers.map((maker) => (
 						<AnimatedBadge id={`maker-${maker}`} key={`maker-${maker}`}>
 							<ActiveFilterBadge
-								label="Author"
+								label={t("filterAuthor")}
 								onRemove={() => onMakerToggle(maker)}
 								value={formatMaker(maker)}
 							/>
@@ -104,7 +106,7 @@ export function ActiveFiltersBar({
 							key={`variant-${selectedVariant}`}
 						>
 							<ActiveFilterBadge
-								label="Variant"
+								label={t("variant")}
 								onRemove={() => onVariantSelect(null)}
 								value={getVariantLabel(selectedVariant)}
 							/>
@@ -116,7 +118,7 @@ export function ActiveFiltersBar({
 							key={`endpoint-${selectedEndpointProvider}`}
 						>
 							<ActiveFilterBadge
-								label="Provider"
+								label={t("filterProvider")}
 								onRemove={() => onEndpointProviderSelect(null)}
 								value={formatProviderName(selectedEndpointProvider)}
 							/>
@@ -125,7 +127,7 @@ export function ActiveFiltersBar({
 					{selectedParameters.map((param) => (
 						<AnimatedBadge id={`param-${param}`} key={`param-${param}`}>
 							<ActiveFilterBadge
-								label="Param"
+								label={t("filterParam")}
 								onRemove={() => onRemoveParameter(param)}
 								value={PARAMETER_INFO[param].label}
 							/>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@test/render";
 import { useRef } from "react";
 import { ScrollArea } from "./ScrollArea";
 

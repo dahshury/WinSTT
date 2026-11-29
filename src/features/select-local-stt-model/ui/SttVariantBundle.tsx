@@ -17,6 +17,7 @@ import type { QuantDownloadCallbacks } from "@/shared/ui/model-picker/core/model
 import type { VariantBundle } from "../lib/family-helpers";
 import { SttModelCard } from "./SttModelCard";
 import type { MouseEvent } from "react";
+import { useTranslations } from "use-intl";
 
 export interface SttVariantBundleProps
 	extends QuantDownloadCallbacks<OnnxQuantization> {
@@ -86,6 +87,7 @@ function ExpandTrigger({
 	siblingCount: number;
 	compact?: boolean;
 }) {
+	const t = useTranslations("modelPicker");
 	const toggleVariantExpansion = (e: MouseEvent<HTMLButtonElement>) => {
 		// Lives visually inside the primary card; intercept so the
 		// Combobox.Item doesn't also fire its "select" action.
@@ -106,8 +108,8 @@ function ExpandTrigger({
 				aria-expanded={expanded}
 				aria-label={
 					expanded
-						? `Collapse ${primaryName} variants`
-						: `Expand ${primaryName} variants`
+						? t("collapseVariants", { name: primaryName })
+						: t("expandVariants", { name: primaryName })
 				}
 				className={cn(
 					"inline-flex shrink-0 cursor-pointer items-center rounded font-medium leading-none transition-[transform,background-color,color,box-shadow] duration-150 ease-out",

@@ -5,6 +5,7 @@ import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
+import { useTranslations } from "use-intl";
 
 /**
  * The bar at the top of every view. At the root it is just a caption plus an
@@ -25,11 +26,12 @@ export function NavPopoverHeader({
 	title: string;
 	trailing?: ReactNode;
 }) {
+	const t = useTranslations("common");
 	return (
 		<div className="flex min-h-8 items-center justify-between gap-2 px-2 py-1.5">
 			{onBack ? (
 				<BaseButton
-					aria-label={backLabel ?? `Back to ${title}`}
+					aria-label={backLabel ?? t("backTo", { title })}
 					className={cn(
 						"-mx-1 flex min-w-0 items-center gap-1 rounded-sm px-1 py-0.5 outline-none transition-colors",
 						"text-foreground-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent",
