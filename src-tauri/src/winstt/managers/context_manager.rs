@@ -11,6 +11,7 @@
 // failure gives up for that capture. The child is killed on drop (clean app
 // exit). ALWAYS resolves to a snapshot — failure → empty_context().
 
+#[cfg(windows)]
 use crate::winstt::sync_ext::MutexExt;
 use std::path::PathBuf;
 #[cfg(windows)]

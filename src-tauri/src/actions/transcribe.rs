@@ -460,7 +460,7 @@ impl ShortcutAction for TranscribeAction {
                     let history_enabled = crate::winstt::settings_store::read_settings_raw(&ah)
                         .general
                         .history_enabled;
-                    let file_name = format!("winstt-{}.wav", chrono::Utc::now().timestamp());
+                    let file_name = format!("winstt-{}.wav", crate::helpers::time::now_secs());
                     let wav_path = hm.recordings_dir().join(&file_name);
                     let wav_path_for_verify = wav_path.clone();
                     let samples_for_wav = Arc::clone(&samples);

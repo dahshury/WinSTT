@@ -77,6 +77,23 @@ One setting, in the **Output** tab, decides what gets written.
   caption="The selected formats apply to every file you transcribe until you change them. SRT, VTT, and CSV use segment timings. JSON includes word timings when the selected model and runtime provide them; otherwise each segment has an empty words array."
 />
 
+### How segments are timed
+
+Files are decoded in chunks of about 28 seconds, and every model produces
+sentence-sized segments, so a cue never spans a whole chunk:
+
+- **Whisper and Nemotron** time their own segments.
+- **CTC and transducer models** (Parakeet, SenseVoice, and similar) and
+  Audio8-ASR-Infinite are cut at sentence ends and pauses using the time each
+  token was emitted. This costs no extra decoding.
+- **Other models** report text only. WinSTT splits it into sentences, places
+  them on the chunk's speech timeline, and snaps each boundary to the nearest
+  real pause. If a boundary has no clear pause to land in, the word aligner
+  measures that chunk instead.
+
+A very short sentence such as "Yes." joins the next one, and a long run with no
+punctuation is split at a word boundary.
+
 ## Speakers and ASR instructions
 
 In **Output → File Transcription**, enable **Identify speakers** to get speaker

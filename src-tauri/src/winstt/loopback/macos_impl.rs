@@ -585,8 +585,7 @@ unsafe fn extract_mono_i16(sample_buffer: &CMSampleBuffer) -> Option<(Vec<i16>, 
         // Non-interleaved / planar: one buffer per channel; average per frame.
         let frames = (list.buffers[0].data_byte_size as usize) / core::mem::size_of::<f32>();
         let mut planes: Vec<&[f32]> = Vec::with_capacity(nbuf);
-        for i in 0..nbuf {
-            let b = list.buffers[i];
+        for &b in list.buffers.iter().take(nbuf) {
             let n = (b.data_byte_size as usize) / core::mem::size_of::<f32>();
             if b.data.is_null() {
                 planes.push(&[]);

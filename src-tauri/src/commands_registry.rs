@@ -270,7 +270,7 @@ mod command_registry_tests {
                 let registry_path =
                     expected_registry_path(&relative, &name).unwrap_or_else(|err| panic!("{err}"));
                 if exclusions.contains(registry_path.as_str()) {
-                    seen_exclusions.insert(registry_path.clone());
+                    seen_exclusions.insert(registry_path);
                 } else if !registered.contains(registry_path.as_str()) {
                     missing.push(format!("{relative}:{line} -> {registry_path}"));
                 }

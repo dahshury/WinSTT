@@ -136,6 +136,15 @@ try {
     # Fatal here (unlike dev): a release that ships without the sidecar is broken.
     $SidecarManifest = Join-Path $RepoRoot "src-tauri\context-sidecar\Cargo.toml"
     $TargetDir = Join-Path $RepoRoot "src-tauri\target"
+    # ort-sys's build script copies DirectML.dll into OUT_DIR's third ancestor and
+    # its examples\ + deps\ subdirs, panicking if one is missing. That ancestor is
+    # target\release on Cargo's classic build-dir layout but target\release\build on
+    # the newer one (build\<crate>\<hash>\out), whose subdirs no fresh build creates.
+    foreach ($Root in @("release", "release\build")) {
+        foreach ($Sub in @("examples", "deps")) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $TargetDir "$Root\$Sub") | Out-Null
+        }
+    }
     $SidecarStopwatch = [Diagnostics.Stopwatch]::StartNew()
     cargo build --release --manifest-path $SidecarManifest --target-dir $TargetDir --bin winstt_context
     $SidecarStopwatch.Stop()
@@ -165,6 +174,10 @@ try {
     )
     foreach ($Dll in $OrtRuntimeDlls) {
         $Source = Join-Path $ReleaseDir $Dll
+        if (-not (Test-Path -LiteralPath $Source)) {
+            # Newer Cargo build-dir layout: ort-sys lands the DLL in target\release\build.
+            $Source = Join-Path $ReleaseDir "build\$Dll"
+        }
         if (-not (Test-Path -LiteralPath $Source)) {
             throw "Missing native runtime DLL: $Source (expected from the ort build script)"
         }

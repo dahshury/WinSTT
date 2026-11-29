@@ -377,7 +377,7 @@ async fn resolve_remote(
             download_one(&repo, &pf.repo_path, cache_only, revision).await?
         };
         if let Some(key) = pf.key {
-            files.insert(key.to_string(), local.clone());
+            files.insert(key.to_string(), local);
         } else if pf.repo_path == "config.json" {
             config_local = Some(local);
         }

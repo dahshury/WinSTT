@@ -1,5 +1,98 @@
 # Changelog
 
+## [0.1.3-beta.3] - 2026-11-30
+
+Changes since `v0.1.3-beta.2`. Curated notes: [`docs/releases/0.1.3-beta.3.md`](docs/releases/0.1.3-beta.3.md).
+
+### Added
+
+- Added sentence-level segment timing to file transcripts from engines that report no timestamps of their own. CTC and transducer engines and Audio8-ASR-Infinite cut segments from token emission times. Other encoder-decoder and speech-LLM engines estimate sentence boundaries on the voice-activity timeline, snap them to real pauses, and fall back to the word aligner when a boundary is ambiguous. SRT, VTT, and CSV previously got one cue per ~28-second decode chunk.
+- Added shortcut hint chips to the Recording, Output, Processing, and Text-to-Speech settings. Each shows the live binding and jumps to the matching Shortcuts-tab recorder row, highlighting it.
+- Added loading skeletons for history cards and the History tab's stat tiles, gauge, streak banner, and voice profile, and precompute history statistics off-thread whenever history changes.
+- Added 153 translated strings across all 20 locales for screen-reader labels, tooltips, placeholders, and toast messages. `check-no-literal-string` now also flags literal user-visible JSX attributes, label-type props, and toast messages.
+
+### Changed
+
+- Renamed 64 native commands to the `domain_verb_object` convention and regenerated `src/bindings.ts`. Moved every event name into `winstt/event_names.rs`; the renderer's `NATIVE_EVENTS` keys mirror those consts, the renderer alias map and the unused `collect_events!` export are gone, and `emit-coverage.test.ts` enforces both directions.
+- Routed every renderer backend call through the `shared/api` wrappers with a single `unwrapResult`, enforced by a boundary test. `AGENTS.md` documents the IPC, event, and layering rules.
+- Made 24 slow synchronous commands async so they no longer block the main thread, recovered poisoned locks at about 119 sites, and moved shared logic out of the commands layer (GPU discovery, STT cache probing, LLM settings conversions).
+- Split large modules and components (`tts_voice`, `settings_transfer`, `catalog_data`, settings and model-picker views) and consolidated duplicated helpers (time, hashing, text, ONNX, resampling, WAV encoding, percentage clamping, error text).
+- Replaced the fake IPC test layer with a typed harness (`@test/native`, `@test/render`) keyed by the generated command names. Test files are now type-checked in `prepush` and CI.
+- Data-grid paste no longer coerces values to other types, and byte sizes use one unit base everywhere.
+
+### Removed
+
+- Removed 57 native commands nothing called, including the dead whole-model download-cancel chain and the vestigial hotkey-recording events.
+- Removed unused renderer components and helpers (model-picker filter submenus, the old dropdown menu, fuzzy matching, `TranscriptionLine`, loopback-device and cache helpers), unused constants, the `ctl.rs` helper, 21 diagnostic probe examples, `tailwind.config.js`, and the empty `vendor/vad-rs`.
+- Removed unused dependencies: `double-metaphone`, `cmdk`, `@tanstack/react-virtual`, `once_cell`, `num_cpus`, `objc2-application-services`, and `chrono` (replaced by `jiff` and the standard library clock).
+
+### Fixed
+
+- Fixed Windows builds on Rust 1.100, whose Cargo build-directory layout made `ort-sys` copy `DirectML.dll` into folders a fresh build never creates. `tauri-build.ps1`, `tauri-dev.ps1`, and Rust CI now create them and pick the DLL up from either layout.
+- Fixed Rust 1.100 Clippy lints and Linux/macOS-only leftovers from the command cleanup.
+- Fixed the tone resampler dropping the end of its input, NaN speech speeds from invalid input, and the Shortcuts-tab reveal flash rendering behind its row.
+
+### Security
+
+- Updated `openssl` to 0.10.82 (RUSTSEC-2026-0463, -0473 to -0479), `cookie` to 0.18.3 (RUSTSEC-2026-0594), `url` to 2.5.9 (RUSTSEC-2026-0592), and `rusqlite` to 0.43 with bundled SQLite 3.54 (RUSTSEC-2026-0459). Replaced the unmaintained `chrono` (RUSTSEC-2026-0543) and updated the yanked `async-executor`.
+
+### Maintenance
+
+- Regenerated `.nix/bun.nix`, which had been stale since June because `check-nix-deps` skipped every Windows machine; it now skips only on Windows CI.
+- Dropped the redundant `cargo fmt`/`cargo check` steps from the cross-platform Rust CI job, moved knip to its v6 schema, and moved Playwright into `tsconfig.node.json`.
+- Bumped the application and context-sidecar versions from `0.1.3-beta.2` to `0.1.3-beta.3`.
+
+## [0.1.3-beta.2] - 2026-10-30
+
+Changes since `v0.1.3-beta.1`. Curated notes: [`docs/releases/0.1.3-beta.2.md`](docs/releases/0.1.3-beta.2.md).
+
+### Added
+
+- Added the optional Nemotron 3.5 Transcribe 30B-A4B CPU IQ4 model, which accepts direct ASR instructions and can reuse Processing cleanup presets; native ASR cleanup skips the separate cleanup model by default.
+- Added **Identify speakers** and **Speaker prefixes** for file transcription. Speaker IDs and word timings propagate into TXT, SRT, VTT, JSON, and CSV exports.
+- Added a lightweight native-streaming live preview, in its own supervised worker, for final-only main models.
+
+### Changed
+
+- File transcription always uses the dedicated file decode path and never runs the dictation cleanup model or dictation formatting.
+- Native child processes are terminated with their supervised worker through Windows job objects or Unix process groups.
+
+### Security
+
+- Updated ZIP handling, the Tauri updater, TLS, certificate trust, async-runtime, and Windows clipboard dependencies for the RustSec audit.
+
+### Maintenance
+
+- Stabilized the history-client and hotkey-recorder tests against process-global mocks and Linux test ordering.
+- Bumped the application and context-sidecar versions from `0.1.3-beta.1` to `0.1.3-beta.2`.
+
+## [0.1.3-beta.1] - 2026-10-12
+
+Changes since `v0.1.3-alpha.11`; the first beta. Curated notes: [`docs/releases/0.1.3-beta.1.md`](docs/releases/0.1.3-beta.1.md).
+
+### Added
+
+- Added dictionary and snippet import/export (versioned WinSTT JSON, CSV, word lists, and VoiceInk dictionaries).
+- Added a back-to-top control to scrolled Settings pages.
+
+### Changed
+
+- Local speech recognition and word alignment run in supervised child processes with request deadlines, cancellation, and a one-time CPU retry after a GPU worker failure.
+- Streaming recovery retains audio and finalization order, with a disk-backed replay buffer for long recordings. The capture callback uses a bounded, preallocated ring buffer.
+- Managed STT downloads resolve pinned revisions and validate file sizes and SHA-256 hashes.
+- Dictation and Listen mode share one microphone selection policy, and device changes refresh capture even with no renderer window open.
+- Startup schedules work so the main window appears sooner, and quitting no longer waits for background initialization.
+
+### Fixed
+
+- Clipboard restoration on Windows and macOS confirms the paste before restoring prior contents.
+- Shared cloud API requests reject redirects so private audio, text, or credentials are never replayed to another endpoint.
+
+### Maintenance
+
+- The release pipeline accepts numbered alpha and beta versions and publishes curated notes.
+- Bumped the application and context-sidecar versions from `0.1.3-alpha.11` to `0.1.3-beta.1`.
+
 ## [0.1.3-alpha.11] - 2026-10-09
 
 Changes since `v0.1.3-alpha.10`.

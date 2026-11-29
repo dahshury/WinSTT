@@ -5,7 +5,6 @@
 //! [`HistoryUpdatePayload`] events for real-time frontend updates.
 
 use anyhow::{Context, Result, anyhow};
-use chrono::{DateTime, Local, Utc};
 use log::{debug, error};
 use rusqlite::params;
 use std::fs;
@@ -50,7 +49,7 @@ impl HistoryManager {
         stt_cost_is_estimate: bool,
         source: Option<String>,
     ) -> Result<HistoryEntry> {
-        let timestamp = Utc::now().timestamp();
+        let timestamp = crate::helpers::time::now_secs();
         let title = self.format_timestamp_title(timestamp);
 
         let conn = self.get_connection()?;
@@ -135,7 +134,7 @@ impl HistoryManager {
         source: String,
         llm_meta: Option<String>,
     ) -> Result<TransformHistoryDbEntry> {
-        let timestamp = Utc::now().timestamp();
+        let timestamp = crate::helpers::time::now_secs();
         let title = self.format_timestamp_title(timestamp);
 
         let conn = self.get_connection()?;
@@ -193,7 +192,7 @@ impl HistoryManager {
         cost_is_estimate: bool,
         audio_file_name: Option<String>,
     ) -> Result<TtsHistoryDbEntry> {
-        let timestamp = Utc::now().timestamp();
+        let timestamp = crate::helpers::time::now_secs();
         let title = self.format_timestamp_title(timestamp);
 
         let conn = self.get_connection()?;
@@ -493,9 +492,11 @@ impl HistoryManager {
     }
 
     fn format_timestamp_title(&self, timestamp: i64) -> String {
-        if let Some(utc_datetime) = DateTime::from_timestamp(timestamp, 0) {
-            let local_datetime = utc_datetime.with_timezone(&Local);
-            local_datetime.format("%B %e, %Y - %l:%M%p").to_string()
+        if let Ok(instant) = jiff::Timestamp::from_second(timestamp) {
+            instant
+                .to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%B %e, %Y - %l:%M%p")
+                .to_string()
         } else {
             format!("Recording {}", timestamp)
         }

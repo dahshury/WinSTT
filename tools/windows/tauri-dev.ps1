@@ -140,9 +140,24 @@ function Test-ExternalTerminationNoiseLine {
 Write-Host "Building + staging the context sidecar (winstt_context)..."
 $sidecarManifest = Join-Path $repoRoot 'src-tauri\context-sidecar\Cargo.toml'
 $targetDir = Join-Path $repoRoot 'src-tauri\target'
+# ort-sys copies DirectML.dll into OUT_DIR's third ancestor + its examples\ and deps\,
+# panicking if one is missing: target\debug on Cargo's classic build-dir layout,
+# target\debug\build on the newer one (see tauri-build.ps1).
+foreach ($root in @('debug', 'debug\build')) {
+    foreach ($sub in @('examples', 'deps')) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $targetDir "$root\$sub") | Out-Null
+    }
+}
 $sidecarStopwatch = [Diagnostics.Stopwatch]::StartNew()
 & cargo build --manifest-path $sidecarManifest --target-dir $targetDir --bin winstt_context
 $sidecarStopwatch.Stop()
+# winstt.exe load-time imports DirectML.dll from its own dir; on the newer layout ort
+# left it in target\debug\build instead.
+$devDml = Join-Path $targetDir 'debug\DirectML.dll'
+$layoutDml = Join-Path $targetDir 'debug\build\DirectML.dll'
+if (-not (Test-Path -LiteralPath $devDml) -and (Test-Path -LiteralPath $layoutDml)) {
+    Copy-Item -Force -LiteralPath $layoutDml -Destination $devDml
+}
 Write-Host ("Context sidecar build check: {0:N2}s" -f $sidecarStopwatch.Elapsed.TotalSeconds)
 if ($LASTEXITCODE -eq 0) {
     $binDir = Join-Path $repoRoot 'src-tauri\binaries'

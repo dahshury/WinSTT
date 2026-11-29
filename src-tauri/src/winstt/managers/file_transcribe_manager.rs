@@ -776,7 +776,7 @@ impl FileTranscribeManager {
             .then(|| language.to_string());
         let document = TranscriptDocument::from_transcription(
             transcription,
-            chrono::Utc::now().to_rfc3339(),
+            jiff::Timestamp::now().to_string(),
             settings.model.model.clone(),
             language,
             duration_secs,

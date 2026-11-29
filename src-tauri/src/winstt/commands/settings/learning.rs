@@ -87,7 +87,7 @@ fn auto_learning_entry_id(kind: &str, value: &str, index: usize, fallback: &str)
     let slug = slugify_or(value, fallback);
     format!(
         "auto-{kind}-{}-{index}-{slug}",
-        chrono::Utc::now().timestamp_millis()
+        crate::helpers::time::now_ms()
     )
 }
 

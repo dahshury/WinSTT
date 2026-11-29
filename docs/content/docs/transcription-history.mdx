@@ -48,6 +48,12 @@ The hero row at the top of the tab is three cards. Everything here aggregates wh
   it stays a stable "recent activity" signal even when you filter the rest of the tab to a past window.
 </Callout>
 
+Statistics are computed off the main thread and refreshed in the background
+whenever history changes, so the tab usually opens with real numbers. While
+history or a recalculation is still loading, each card keeps its final size and
+shows a placeholder bar in place of its numbers, so nothing shifts when they
+arrive.
+
 The headline figures in plain numbers:
 
 <StatGrid>

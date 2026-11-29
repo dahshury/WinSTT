@@ -6,7 +6,6 @@
 //! read/cleanup helpers.
 
 use anyhow::Result;
-use chrono::Utc;
 use log::{debug, error};
 use rusqlite::params;
 use std::fs;
@@ -183,7 +182,7 @@ impl HistoryManager {
     }
 
     fn cleanup_tts_by_time(&self, retention_period: RecordingRetention) -> Result<()> {
-        let now = Utc::now().timestamp();
+        let now = crate::helpers::time::now_secs();
         let cutoff_timestamp = match retention_period {
             RecordingRetention::Days3 => now - (3 * 24 * 60 * 60),
             RecordingRetention::Weeks2 => now - (2 * 7 * 24 * 60 * 60),
@@ -220,7 +219,7 @@ impl HistoryManager {
         let conn = self.get_connection()?;
 
         // Calculate cutoff timestamp (current time minus retention period)
-        let now = Utc::now().timestamp();
+        let now = crate::helpers::time::now_secs();
         let cutoff_timestamp = match retention_period {
             RecordingRetention::Days3 => now - (3 * 24 * 60 * 60), // 3 days in seconds
             RecordingRetention::Weeks2 => now - (2 * 7 * 24 * 60 * 60), // 2 weeks in seconds
@@ -258,7 +257,7 @@ impl HistoryManager {
     }
 
     fn cleanup_transforms_by_time(&self, retention_period: RecordingRetention) -> Result<()> {
-        let now = Utc::now().timestamp();
+        let now = crate::helpers::time::now_secs();
         let cutoff_timestamp = match retention_period {
             RecordingRetention::Days3 => now - (3 * 24 * 60 * 60),
             RecordingRetention::Weeks2 => now - (2 * 7 * 24 * 60 * 60),

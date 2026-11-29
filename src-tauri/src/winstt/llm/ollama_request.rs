@@ -263,10 +263,7 @@ pub fn thinking_flag_for(
         };
         return serde_json::Value::String(level.to_string());
     }
-    if effort == ThinkingEffort::Off {
-        return serde_json::Value::Bool(false);
-    }
-    serde_json::Value::Bool(true)
+    serde_json::Value::Bool(effort != ThinkingEffort::Off)
 }
 
 /// Lite-tier structured-output schema: the transformed text and nothing else.

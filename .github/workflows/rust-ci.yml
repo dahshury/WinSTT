@@ -89,6 +89,15 @@ jobs:
           foreach ($path in $paths) {
             Remove-Item -Recurse -Force $path -ErrorAction SilentlyContinue
           }
+          # ort-sys copies DirectML.dll into OUT_DIR's third ancestor and its
+          # examples\ + deps\ subdirs, panicking if one is missing. On Cargo's
+          # newer build-dir layout (build\<crate>\<hash>\out) that ancestor is
+          # target\debug\build, whose subdirs a fresh build never creates.
+          foreach ($root in @("debug", "debug\build")) {
+            foreach ($sub in @("examples", "deps")) {
+              New-Item -ItemType Directory -Force -Path "src-tauri\target\$root\$sub" | Out-Null
+            }
+          }
 
       # bun for any renderer setup tauri codegen leans on. We don't run the
       # frontend gate here (that's the renderer's own workflow); this just
@@ -123,7 +132,8 @@ jobs:
           # The test exe runs from target/debug/deps/, but the native ort /
           # onnxruntime / sherpa-onnx DLLs land in target/debug/. Put that on
           # PATH so the test harness can load them (else STATUS_ENTRYPOINT_NOT_FOUND).
-          $env:PATH = "$PWD\target\debug;$env:PATH"
+          # Newer Cargo build-dir layouts leave ort's copy in target/debug/build.
+          $env:PATH = "$PWD\target\debug;$PWD\target\debug\build;$env:PATH"
           cargo test --locked
 
   # Build and inspect the exact shipped Windows layouts. Package completeness is

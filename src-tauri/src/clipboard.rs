@@ -320,29 +320,6 @@ fn try_direct_typing_linux(text: &str, preferred_tool: TypingTool) -> Result<boo
     Ok(false)
 }
 
-/// Returns the list of available typing tools on this system.
-/// Always includes "auto" as the first entry.
-#[cfg(target_os = "linux")]
-pub fn get_available_typing_tools() -> Vec<String> {
-    let mut tools = vec!["auto".to_string()];
-    if command_available("wtype") {
-        tools.push("wtype".to_string());
-    }
-    if command_available("kwtype") {
-        tools.push("kwtype".to_string());
-    }
-    if command_available("dotool") {
-        tools.push("dotool".to_string());
-    }
-    if command_available("ydotool") {
-        tools.push("ydotool".to_string());
-    }
-    if command_available("xdotool") {
-        tools.push("xdotool".to_string());
-    }
-    tools
-}
-
 #[cfg(target_os = "linux")]
 pub(crate) fn command_available(name: &str) -> bool {
     Command::new("which")

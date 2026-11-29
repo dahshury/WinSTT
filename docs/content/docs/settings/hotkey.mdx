@@ -17,6 +17,13 @@ The hotkey recorder UI sits in the **Shortcuts** tab — that's where you record
   caption="The push-to-talk recorder and the live shortcuts legend, on the Shortcuts tab."
 />
 
+You don't have to remember where each binding lives. Settings that a hotkey
+drives (the recording mode, re-paste output, read-aloud, transforms, and the
+cleanup-profile swap) show the current combo as a small chip, or **Not set**.
+The chip's gear switches to the **Shortcuts** tab, scrolls to that recorder row,
+and highlights it so you can rebind it right away. Rebinding updates every chip
+at once.
+
 Every binding is a uiohook-style combo string — physical-key tokens joined with `+`, with left/right-specific modifiers (`LCtrl`, `RCtrl`, `LShift`, `RShift`, `LAlt`, `RAlt`, `LMeta`). Because each token names a specific physical key, picking `LMeta` over a generic `Meta` cuts down on conflicts.
 
 ## The four hotkeys
